@@ -7,13 +7,13 @@
 
 use std::collections::BTreeMap;
 
-use core_lib::{
+use engine_core::{
     video_language_operation_allowed, ContainerCapabilityKind,
     CONTAINER_MAX_CAPABILITY_OPERATION_BYTES, CONTAINER_MAX_CAPABILITY_PAYLOAD_BYTES,
     CONTAINER_MAX_CAPABILITY_TARGET_BYTES, CONTAINER_MAX_EXECUTION_INPUT_BYTES, PUBLIC_HTTP_TARGET,
     VIDEO_CAPABILITY_TARGET_PREFIX,
 };
-use service_runtime::{service_capability_name_allowed, SERVICE_CAPABILITY_TARGET_PREFIX};
+use service_controller::{service_capability_name_allowed, SERVICE_CAPABILITY_TARGET_PREFIX};
 use sha2::{Digest, Sha256};
 use wasm_encoder::{
     CodeSection, ConstExpr, DataSection, EntityType, ExportKind, ExportSection, Function,
@@ -1115,7 +1115,7 @@ mod tests {
     use super::*;
     use crate::lexer::Lexer;
     use crate::parser::Parser;
-    use execution_engine::{CapabilityHost, ExecutionLimits, WasmExecutor};
+    use container_execute::{CapabilityHost, ExecutionLimits, WasmExecutor};
 
     fn parse(source: &str) -> RouteFile {
         let tokens = Lexer::new(source).tokenize().unwrap();
@@ -1284,7 +1284,7 @@ mod tests {
         let expected =
             br#"{"status":200,"ok":true,"headers":{},"body":"ok","contentType":"text/plain"}"#;
         let host: CapabilityHost = Box::new(|request| {
-            assert_eq!(request.kind, core_lib::ContainerCapabilityKind::Network);
+            assert_eq!(request.kind, engine_core::ContainerCapabilityKind::Network);
             assert_eq!(request.target, PUBLIC_HTTP_TARGET);
             assert_eq!(request.operation, "get");
             assert_eq!(
@@ -1320,7 +1320,7 @@ mod tests {
             panic!("direct HTTP route should compile natively");
         };
         let host: CapabilityHost = Box::new(|request| {
-            assert_eq!(request.kind, core_lib::ContainerCapabilityKind::Network);
+            assert_eq!(request.kind, engine_core::ContainerCapabilityKind::Network);
             assert_eq!(request.target, PUBLIC_HTTP_TARGET);
             assert_eq!(request.operation, "get");
             Err("CAPABILITY_DENIED: test denial".into())

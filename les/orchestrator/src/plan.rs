@@ -16,7 +16,7 @@ use rbe_package_attestation::{
     attest, AttestationError, AttestationPolicy, AttestationResult, KastrickPackageFailureReport,
     PackageAttestationInput,
 };
-use rbe_package_manager::InstallEvent;
+use package_manager::InstallEvent;
 use rbe_project_package::{
     LockedProjectPackage, PackageRequirement, ProjectCacheLayout, ProjectPackageError,
     ProjectPackageLock, ProjectPackageManifest,

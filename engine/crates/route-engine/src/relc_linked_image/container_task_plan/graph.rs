@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use core_lib::CtiNodeKind;
+use engine_core::CtiNodeKind;
 
 use crate::ast::ImportTarget;
 use crate::oid_link::LinkedRelSymbolSpec;

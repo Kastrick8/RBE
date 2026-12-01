@@ -65,7 +65,7 @@ pub fn identity() -> serde_json::Value {
     serde_json::json!({"version": env!("RBE_VERSION"), "base_version": env!("RBE_BASE_VERSION"),
 		"source": env!("RBE_SOURCE_COMMIT"), "target": env!("RBE_TARGET"),
 		"update_protocol": 1, "credential_format": 1,
-		"deferred_admin_setup": api::admin_credentials::deferred()})
+		"deferred_admin_setup": engine_server::admin_credentials::deferred()})
 }
 fn safe_tag(tag: &str) -> bool {
     tag == LATEST_TAG
@@ -239,7 +239,7 @@ fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
     Ok(())
 }
 fn guard(root: &Path) -> Result<File> {
-    api::admin_credentials::private_directory(&state(root))?;
+    engine_server::admin_credentials::private_directory(&state(root))?;
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -338,7 +338,7 @@ pub fn stage(root: &Path, tag: &str, args: Vec<String>) -> Result<Option<Prepare
     if stage.exists() {
         fs::remove_dir_all(&stage)?;
     }
-    api::admin_credentials::private_directory(&stage)?;
+    engine_server::admin_credentials::private_directory(&stage)?;
     let files = &manifest.targets[env!("RBE_TARGET")];
     let http = client()?;
     let download_deadline = Instant::now() + Duration::from_secs(600);
@@ -457,10 +457,10 @@ pub fn stage(root: &Path, tag: &str, args: Vec<String>) -> Result<Option<Prepare
 /// pipe writer deliberately: OS process exit closes it after Tokio/child cleanup.
 pub fn handoff(prepared: Prepared, recover: bool) -> Result<()> {
     if !recover {
-        api::admin_credentials::prepare_for_update()?;
+        engine_server::admin_credentials::prepare_for_update()?;
     }
     let directory = state(&prepared.root);
-    api::admin_credentials::private_directory(&directory)?;
+    engine_server::admin_credentials::private_directory(&directory)?;
     let helper = directory.join(format!(
         "worker-{}{}",
         token(),
@@ -547,7 +547,7 @@ fn install(p: &Prepared) -> Result<BTreeMap<String, String>> {
     if backup.exists() {
         fs::remove_dir_all(&backup)?;
     }
-    api::admin_credentials::private_directory(&backup)?;
+    engine_server::admin_credentials::private_directory(&backup)?;
     write_json(
         &journal(&p.root),
         &Journal {
@@ -789,8 +789,8 @@ pub fn mark_ready(args: &[String]) -> Result<()> {
         if nonce.len() != 32 || !nonce.bytes().all(|b| b.is_ascii_hexdigit()) {
             bail!("invalid updater readiness token");
         }
-        let root = runtime_paths::binary_dir();
-        api::admin_credentials::private_directory(&state(&root))?;
+        let root = paths_global::binary_dir();
+        engine_server::admin_credentials::private_directory(&state(&root))?;
         let mut value = identity();
         value["nonce"] = nonce.clone().into();
         value["pid"] = std::process::id().into();
@@ -799,16 +799,16 @@ pub fn mark_ready(args: &[String]) -> Result<()> {
     Ok(())
 }
 pub fn interrupted() -> bool {
-    journal(&runtime_paths::binary_dir()).exists()
+    journal(&paths_global::binary_dir()).exists()
 }
 pub fn recovery() -> Result<Prepared> {
-    recovery_at(&runtime_paths::binary_dir())
+    recovery_at(&paths_global::binary_dir())
 }
 /// The retained copied helper can restore even if interruption left backend
 /// itself absent. The journal is private, bounded, and tied to this root.
 pub fn recovery_at(root: &Path) -> Result<Prepared> {
     let root = root.canonicalize()?;
-    api::admin_credentials::private_directory(&state(&root))?;
+    engine_server::admin_credentials::private_directory(&state(&root))?;
     let mut bytes = Vec::new();
     File::open(journal(&root))?
         .take(2 * 1024 * 1024 + 1)
@@ -858,7 +858,7 @@ fn rollback_args(args: &[String]) -> Vec<String> {
 /// admin initialization. Only the candidate's compiler examines the live project.
 pub fn preflight(root: &Path, settings: &Path) -> Result<serde_json::Value> {
     let root = root.canonicalize()?;
-    let mut config = config::Config::load(settings)?;
+    let mut config = engine_global_config::Config::load(settings)?;
     let io = atomic_io::AtomicIo::new();
     let catalog = crate::service_boot::compile_from_root(&config.services, &io, &root)?;
     let compiled = crate::runtime_image_boot::compile_at_root(&config, catalog.as_ref(), &root)?;

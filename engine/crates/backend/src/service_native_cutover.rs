@@ -11,16 +11,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, Context};
 use serde_json::Value;
-use service_runtime::ServiceCatalog;
+use service_controller::ServiceCatalog;
 
-use route_engine::rel_native_link::ServiceNativeLinkInput;
-use route_engine::service_native::DynamicOidPinRegistry;
-use route_engine::service_native_build::{
+use engine_rel::rel_native_link::ServiceNativeLinkInput;
+use engine_rel::service_native::DynamicOidPinRegistry;
+use engine_rel::service_native_build::{
     build_native_runtime_image_from_rel_link, prepare_native_runtime_image_activation,
     NativeRuntimeImageActivation, NativeServiceWorkerBootstrapLease,
 };
-use route_engine::service_native_lifetime::NativeServiceLifetimeRegistry;
-use route_engine::{
+use engine_rel::service_native_lifetime::NativeServiceLifetimeRegistry;
+use engine_rel::{
     discover_linked_rel_from_runtime_image, discover_physical_rel_sources,
     open_service_oid_cache_with_vault, select_native_services, OidTarget, OidVaultAuthority,
     RuntimeImage, SourceId,
@@ -83,7 +83,7 @@ pub fn prepare_native_service_cutover(
 
     // Keep the compiler/cache root identical to Runtime Image boot. Source bytes
     // are used only for stable SHA identities; linked meaning comes from `image`.
-    let project_root = runtime_paths::binary_dir();
+    let project_root = paths_global::binary_dir();
     let server_path = project_root.join("server.server");
     let server_source = if server_path.is_file() {
         std::fs::read_to_string(&server_path).with_context(|| {
@@ -96,8 +96,8 @@ pub fn prepare_native_service_cutover(
         "server Main {}\n".to_string()
     };
     let physical = discover_physical_rel_sources(
-        &route_engine::default_api_dir(),
-        &route_engine::default_module_dir(),
+        &engine_rel::default_api_dir(),
+        &engine_rel::default_module_dir(),
         Some(catalog),
     )?;
     let discovery = discover_linked_rel_from_runtime_image(image, &server_source, &physical)

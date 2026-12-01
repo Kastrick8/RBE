@@ -12,7 +12,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use rbe_package_idtid::{
+use engine_global_idtid::{
 	IdtidError, IdtidTransportPolicy, SealedMachineIdentity, HEADER_IDTID, HEADER_IDTID_META,
 	HEADER_IDTID_SIG, HEADER_IDTID_TS,
 };
@@ -351,7 +351,7 @@ pub fn parse_sse_data_line(line: &str) -> Result<Option<RegistrySseEvent>, Packa
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use rbe_package_idtid::MachineTelemetry;
+	use engine_global_idtid::MachineTelemetry;
 
 	#[test]
 	fn client_config_routes_scoped_and_default_registries() {

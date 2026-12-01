@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use super::{rel_error, FreshWorkspace};
 use rbe_install_runtime::workspace_archive as zip;
-use route_engine::{
+use engine_rel::{
     ArchiveFormat, ArchivePlan, ModuleEvalError, Value, WorkspacePath, WorkspaceRoot,
 };
 use tokio::sync::Semaphore;
@@ -222,7 +222,7 @@ fn path_error(error: ModuleEvalError) -> zip::WorkspaceArchiveError {
 mod tests {
     use super::super::BackendRelHostExecutor;
     use super::*;
-    use route_engine::{RelHostExecutor, RelHostRequest};
+    use engine_rel::{RelHostExecutor, RelHostRequest};
     struct Root(PathBuf);
     impl Root {
         fn new() -> Self {

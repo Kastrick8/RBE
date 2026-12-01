@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use route_engine::service_native_build::{
+use engine_rel::service_native_build::{
     NativeServiceWorkerBootstrap, NativeServiceWorkerBootstrapEntry,
     NATIVE_SERVICE_WORKER_BOOTSTRAP_PROTOCOL,
 };

@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::Value as JsonValue;
-use service_runtime::{
+use service_controller::{
     ServiceExecutionError, ServiceExecutionFuture, ServiceExecutor, ServiceLifecycle,
     ServiceLifecycleFuture, ServiceManager, ServiceMemory,
 };
@@ -843,7 +843,7 @@ mod tests {
     #[test]
     fn rel_memory_quota_failure_preserves_existing_value() {
         let program = crate::parse_service_source(":import[memory]\n:service[name = bounded]\nexport function remember(value) { memory.set(\"key\", value); return true; }").unwrap();
-        let memory = ServiceMemory::with_limits(service_runtime::ServiceMemoryLimits {
+        let memory = ServiceMemory::with_limits(service_controller::ServiceMemoryLimits {
             max_entries: 1,
             max_bytes: 200,
             max_entry_bytes: 100,

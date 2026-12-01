@@ -4,14 +4,14 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use atomic_io::AtomicIo;
-use route_engine::service_bin::{
+use engine_rel::service_bin::{
     assemble_service_bin, write_service_bin_atomic, AssemblyRecordKind, RequiredOid,
     ServiceAssemblyPlan, VerifiedAssemblyOidRecord, SERVICE_PLAN_FORMAT,
 };
-use route_engine::service_cache_invalidation::{
+use engine_rel::service_cache_invalidation::{
     invalidate_service_cache_for_dependency_hashes, ServiceCacheProtection,
 };
-use route_engine::service_oid_adapter::write_service_plan_atomic;
+use engine_rel::service_oid_adapter::write_service_plan_atomic;
 
 fn sha(ch: char) -> String {
     std::iter::repeat_n(ch, 64).collect()

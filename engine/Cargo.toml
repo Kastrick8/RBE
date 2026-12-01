@@ -11,7 +11,6 @@ members = [
     "crates/logger",
     "crates/route-engine",
     "crates/rel-lsp",
-    "crates/service-runtime",
     "crates/video-manager",
     "crates/cloud-node",
 ]

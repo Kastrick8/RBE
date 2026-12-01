@@ -1,15 +1,15 @@
 [package]
-name = "route-engine"
+name = "engine-rel"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-core-lib = { path = "../core" }
-service-runtime = { path = "../service-runtime" }
+engine-core = { path = "../core" }
+service-controller = { path = "../../../service/controller" }
 atomic-io = { path = "../../../atomic-io" }
-container-runtime-core = { path = "../../../container/crates/container-runtime-core" }
-ipc-protocol = { path = "../../../container/crates/ipc-protocol" }
+container-controller = { path = "../../../container/controller" }
+container-ipc = { path = "../../../container/ipc" }
 axum = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -29,4 +29,4 @@ wasm-encoder = "0.248"
 
 [dev-dependencies]
 wasmparser = "0.248"
-execution-engine = { path = "../../../container/crates/execution-engine" }
+container-execute = { path = "../../../container/execute" }

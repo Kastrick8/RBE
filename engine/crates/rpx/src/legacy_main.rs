@@ -8,7 +8,7 @@ use rpx::compiler_execution::{
 use rpx::project::{find_project_root, ProjectManifest};
 use rpx::registry_client::RegistryClient;
 use rpx::toolchain::{verify_managed_program, CompilerResolver};
-use sdk_package::{
+use engine_sdk_package::{
     check_package, check_target, CheckedComponent, CheckedPackage, JsRuntime, PackageLanguage,
 };
 use std::fs;

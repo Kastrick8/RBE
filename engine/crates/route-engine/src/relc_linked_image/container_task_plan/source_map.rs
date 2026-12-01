@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use core_lib::{CtiEventClass, CtiLogLevel, CtiNodeKind, TaskEventDescriptor, TaskEventDictionary};
+use engine_core::{CtiEventClass, CtiLogLevel, CtiNodeKind, TaskEventDescriptor, TaskEventDictionary};
 use sha2::{Digest, Sha256};
 
 use crate::embedded_rel::extract_embedded_rel;

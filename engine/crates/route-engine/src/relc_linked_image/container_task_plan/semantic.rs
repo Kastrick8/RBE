@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use core_lib::{TaskEventDictionary, CONTAINER_CAPABILITY_ABI_VERSION};
+use engine_core::{TaskEventDictionary, CONTAINER_CAPABILITY_ABI_VERSION};
 use sha2::{Digest, Sha256};
 
 use crate::ast::{BinaryOp, Expr, Statement};

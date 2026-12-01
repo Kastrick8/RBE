@@ -3,7 +3,7 @@
 //! Keeps in-flight HTTP requests and streaming/WebSocket connections on the
 //! previous snapshot via `ArcSwap`, watches `.route`, `.module`, `.service`,
 //! `.field`, and `server.server` files with a 75 ms debounce window, computes
-//! affected reverse dependents via `route_engine::SymbolDependencyGraph`, and
+//! affected reverse dependents via `engine_rel::SymbolDependencyGraph`, and
 //! preserves the last known-good table whenever a save contains syntax or type
 //! errors.
 
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwap;
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
-use route_engine::{SourceId, SymbolDependencyGraph};
+use engine_rel::{SourceId, SymbolDependencyGraph};
 
 /// Default debounce duration (75 ms) to coalesce rapid editor save bursts.
 pub const DEFAULT_DEBOUNCE_MS: u64 = 75;
@@ -221,7 +221,7 @@ where
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use route_engine::{RelSourceKind, SymbolId};
+	use engine_rel::{RelSourceKind, SymbolId};
 
 	#[test]
 	fn swaps_table_on_clean_compile_and_preserves_last_good_on_error() {

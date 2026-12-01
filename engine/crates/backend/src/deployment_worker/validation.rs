@@ -1,7 +1,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use sdk_package::check_package;
+use engine_sdk_package::check_package;
 
 #[derive(Debug, Clone)]
 pub struct ValidationSummary {

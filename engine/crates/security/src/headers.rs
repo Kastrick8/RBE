@@ -6,7 +6,7 @@
 use axum::extract::{Request, State};
 use axum::middleware::Next;
 use axum::response::Response;
-use config::Config;
+use engine_global_config::Config;
 use std::sync::Arc;
 
 /// Requires the app's `Config` (for `security.csp_policy`) via

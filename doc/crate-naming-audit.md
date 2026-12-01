@@ -2,7 +2,7 @@
 
 **Source inspected:** `Kastrick8/RBE` `main`, commit `623a750f65b6a27c006dc6bcfea8a170bbcee0cd` (2026-12-01).
 **Scope:** every Cargo manifest in the repository. 59 `Cargo.toml` files were found: 4 virtual workspace roots and 55 package manifests. The 55 package manifests were inspected alongside their crate entrypoints / library roots where present, and the repository's architecture documents and build component registry were checked.
-**Status:** audit and proposed names only. No crate has been renamed or moved by this document.
+**Status:** Approved crate renames and structural reconstructions (`vault/{core,client}`, `container/{bin,controller,environment,execute,ipc,integration/engine}`, `service/{core,controller}`) applied across all workspaces and standalone crates. `les/*`, RPX crates (`rpx`, `rbe-rpx-cli`), and `rbe-logger` remain untouched.
 
 ## Naming rules to adopt
 

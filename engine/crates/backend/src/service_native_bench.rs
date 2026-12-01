@@ -84,10 +84,10 @@ impl Drop for Fixture {
 
 pub async fn run(raw_args: &[String]) -> anyhow::Result<()> {
     let args = parse_args(raw_args)?;
-    let root = runtime_paths::binary_dir();
+    let root = paths_global::binary_dir();
     require_disposable_root(&root)?;
     let fixture = create_fixture(&root)?;
-    let config = config::Config::load(&fixture.settings_path)
+    let config = engine_global_config::Config::load(&fixture.settings_path)
         .with_context(|| format!("load native Service benchmark settings {}", fixture.settings_path.display()))?;
     let io = atomic_io::AtomicIo::new();
     let catalog = crate::service_boot::compile_from_root(&config.services, &io, &root)?
@@ -312,7 +312,7 @@ fn machine_info() -> MachineInfo {
     MachineInfo {
         os: std::env::consts::OS.into(),
         arch: std::env::consts::ARCH.into(),
-        target: route_engine::OidTarget::current().label(),
+        target: engine_rel::OidTarget::current().label(),
         logical_parallelism: std::thread::available_parallelism()
             .map(|value| value.get())
             .unwrap_or(1),

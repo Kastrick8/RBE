@@ -10,7 +10,7 @@ pub mod diagnostics;
 pub mod navigation;
 pub mod server;
 
-use route_engine::RelSourceKind;
+use engine_rel::RelSourceKind;
 use tower_lsp::lsp_types::Url;
 
 /// Infers the REL source role from an LSP document URI.

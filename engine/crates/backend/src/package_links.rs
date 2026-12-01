@@ -17,12 +17,12 @@ use std::pin::Pin;
 use std::sync::{Mutex, OnceLock};
 
 use anyhow::{bail, Context};
-use core_lib::{
+use engine_core::{
     LibraryCapabilityGrant, LibraryHostCall, LibraryHostCallReply, LibrarySessionBinding,
 };
 use rbe_install_runtime::{ProjectInstallRecovery, VerifiedRpxRootIndex, VerifiedRpxRootSnapshot};
-use route_engine::oid_link::canonical_package_export_id;
-use route_engine::relc::{
+use engine_rel::oid_link::canonical_package_export_id;
+use engine_rel::relc::{
     PackageExportLink, PackageLinkContext, PackageRootLink, PACKAGE_LINK_FORMAT,
 };
 use serde::Deserialize;
@@ -549,7 +549,7 @@ mod tests {
         let session = sessions.get("advancenet").unwrap();
         assert_eq!(
             session.binding.state(),
-            core_lib::LibrarySessionState::AwaitHello
+            engine_core::LibrarySessionState::AwaitHello
         );
         assert!(std::ptr::fn_addr_eq(
             session.dispatcher,

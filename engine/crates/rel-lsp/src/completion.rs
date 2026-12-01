@@ -3,15 +3,15 @@
 //! Combines three sources of completion items:
 //! 1. Local symbols declared in the active document (`fn`, `class`, `const`, `let`, `:import[...]`).
 //! 2. Role-permitted host builtins (`workspace`, `script`, `archive`) and their member functions
-//!    from `route_engine::rel_host_builtins`, plus core REL runtime modules.
-//! 3. Installed or workspace-local SDK packages discovered via `sdk_package::check_package`.
+//!    from `engine_rel::rel_host_builtins`, plus core REL runtime modules.
+//! 3. Installed or workspace-local SDK packages discovered via `engine_sdk_package::check_package`.
 
-use route_engine::rel_host_builtins::{
+use engine_rel::rel_host_builtins::{
 	allowed_for_role, ARCHIVE_BUILTIN, ARCHIVE_FUNCTIONS, SCRIPT_BUILTIN, SCRIPT_FUNCTIONS,
 	WORKSPACE_BUILTIN, WORKSPACE_FUNCTIONS,
 };
-use route_engine::RelSourceKind;
-use sdk_package::check_package;
+use engine_rel::RelSourceKind;
+use engine_sdk_package::check_package;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -147,7 +147,7 @@ fn complete_member_functions(receiver: &str, kind: RelSourceKind) -> Vec<Complet
 }
 
 /// Scans `workspace_root` (and `packages/` / `.rbe/packages/`) for valid `package.rbe.toml`
-/// packages using `sdk_package::check_package` and emits `:import[component from package]` items.
+/// packages using `engine_sdk_package::check_package` and emits `:import[component from package]` items.
 fn discover_sdk_package_completions(workspace_root: &Path) -> Vec<CompletionItem> {
 	let mut candidate_dirs = vec![workspace_root.to_path_buf()];
 	for subdir in ["packages", ".rbe/packages", "sdk/packages"] {
@@ -163,7 +163,7 @@ fn discover_sdk_package_completions(workspace_root: &Path) -> Vec<CompletionItem
 
 	let mut items = Vec::new();
 	for dir in candidate_dirs {
-		if !dir.join(sdk_package::PACKAGE_MANIFEST).is_file() {
+		if !dir.join(engine_sdk_package::PACKAGE_MANIFEST).is_file() {
 			continue;
 		}
 		if let Ok(checked) = check_package(&dir) {

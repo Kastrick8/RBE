@@ -13,16 +13,16 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use service_runtime::{
+use service_controller::{
     ServiceExecutionError, ServiceExecutor, ServiceLifecycle, ServiceMemory, ServiceMode,
     ServiceRequest, ServiceResponse,
 };
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 
-use route_engine::service_native_build::NativeServiceWorkerBootstrap;
-use route_engine::service_native_worker::NativeServiceExecutor;
-use route_engine::{verify_native_service_worker_bootstrap, RelSourceKind, SourceId};
+use engine_rel::service_native_build::NativeServiceWorkerBootstrap;
+use engine_rel::service_native_worker::NativeServiceExecutor;
+use engine_rel::{verify_native_service_worker_bootstrap, RelSourceKind, SourceId};
 
 pub const NATIVE_SERVICE_RUNTIME_ENV_KEY: &str = "__rbeNativeServiceWorkerV1";
 pub const NATIVE_SERVICE_HOST_PROTOCOL: &str = "RBE-SERVICE-NATIVE-HOST/1";
@@ -190,7 +190,7 @@ pub async fn run_native_service_host(
         .await
         .map_err(|error| lifecycle_start_error(expected_service_name, error))?;
 
-    let ready = service_runtime::ServiceReady {
+    let ready = service_controller::ServiceReady {
         service: expected_service_name.to_string(),
         pid: std::process::id(),
         address: listener.local_addr()?,
@@ -199,7 +199,7 @@ pub async fn run_native_service_host(
     use std::io::Write as _;
     std::io::stdout().flush()?;
 
-    let mut parent_liveness = service_runtime::parent_liveness_signal_if_configured()?;
+    let mut parent_liveness = service_controller::parent_liveness_signal_if_configured()?;
     let mut accept_failures = 0u32;
     loop {
         let accepted = match parent_liveness.as_mut() {
@@ -689,7 +689,7 @@ fn apply_native_memory_limit(memory_limit_mb: u64) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use route_engine::service_native_build::NativeServiceWorkerBootstrapEntry;
+    use engine_rel::service_native_build::NativeServiceWorkerBootstrapEntry;
 
     #[tokio::test]
     async fn native_memory_ipc_reports_quota_failures_instead_of_success() {
@@ -699,11 +699,11 @@ mod tests {
                 &'a self,
                 _: &'a str,
                 _: Vec<Value>,
-            ) -> service_runtime::ServiceExecutionFuture<'a> {
+            ) -> service_controller::ServiceExecutionFuture<'a> {
                 Box::pin(async { panic!("MemorySet must not invoke a service export") })
             }
         }
-        let memory = ServiceMemory::with_limits(service_runtime::ServiceMemoryLimits {
+        let memory = ServiceMemory::with_limits(service_controller::ServiceMemoryLimits {
             max_entries: 1,
             max_bytes: 100,
             max_entry_bytes: 100,
@@ -731,19 +731,19 @@ mod tests {
     fn native_transport_is_removed_before_runtime_env_exposure() {
         let source_id = SourceId::physical(RelSourceKind::Service, "demo").unwrap();
         let bootstrap = NativeServiceWorkerBootstrap {
-            protocol: route_engine::service_native_build::NATIVE_SERVICE_WORKER_BOOTSTRAP_PROTOCOL
+            protocol: engine_rel::service_native_build::NATIVE_SERVICE_WORKER_BOOTSTRAP_PROTOCOL
                 .to_string(),
             runtime_image_id: "image-a".into(),
             source_id: source_id.as_str().to_string(),
             oid_index_generation: 7,
             plan_hash: "a".repeat(64),
             assembly_hash: "b".repeat(64),
-            target_fingerprint: route_engine::OidTarget::current().label(),
+            target_fingerprint: engine_rel::OidTarget::current().label(),
             bin_path: std::env::temp_dir().join(format!("{}.bin", "b".repeat(64))),
             exports: BTreeMap::from([(
                 "run".into(),
                 NativeServiceWorkerBootstrapEntry {
-                    oid: route_engine::OID_REL_START,
+                    oid: engine_rel::OID_REL_START,
                     entry_offset: 0,
                 },
             )]),
@@ -770,19 +770,19 @@ mod tests {
     fn native_frame_rejects_supervised_name_drift() {
         let source_id = SourceId::physical(RelSourceKind::Service, "demo").unwrap();
         let bootstrap = NativeServiceWorkerBootstrap {
-            protocol: route_engine::service_native_build::NATIVE_SERVICE_WORKER_BOOTSTRAP_PROTOCOL
+            protocol: engine_rel::service_native_build::NATIVE_SERVICE_WORKER_BOOTSTRAP_PROTOCOL
                 .to_string(),
             runtime_image_id: "image-a".into(),
             source_id: source_id.as_str().to_string(),
             oid_index_generation: 7,
             plan_hash: "a".repeat(64),
             assembly_hash: "b".repeat(64),
-            target_fingerprint: route_engine::OidTarget::current().label(),
+            target_fingerprint: engine_rel::OidTarget::current().label(),
             bin_path: std::env::temp_dir().join(format!("{}.bin", "b".repeat(64))),
             exports: BTreeMap::from([(
                 "run".into(),
                 NativeServiceWorkerBootstrapEntry {
-                    oid: route_engine::OID_REL_START,
+                    oid: engine_rel::OID_REL_START,
                     entry_offset: 0,
                 },
             )]),

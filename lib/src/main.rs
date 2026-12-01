@@ -9,7 +9,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use rbe_logger::{LogLevel, LoggerClient, MachineBanner};
-use rbe_package_idtid::{MachineTelemetry, SealedMachineIdentity};
+use engine_global_idtid::{MachineTelemetry, SealedMachineIdentity};
 use rbe_package_server::host_config::PackageHostConfig;
 use rbe_package_server::{control_gateway_router, distribution_router, PackageHostState};
 use tokio::net::TcpListener;

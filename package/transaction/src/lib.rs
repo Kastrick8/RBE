@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use rbe_library_installer::{
+use package_installer::{
     HostTarget, InstallPlan, InstallerError, PackageRequest, ResolvedEnvironment, VersionCatalog,
 };
 use rbe_library_lock::{LockedPackage, ProjectLayout};

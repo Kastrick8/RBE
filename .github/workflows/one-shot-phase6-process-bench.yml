@@ -40,7 +40,7 @@ jobs:
         run: cargo clippy -p backend --bin backend --locked -- -D warnings
 
       - name: Test Service memory-limit accounting
-        run: cargo test -p service-runtime service_memory_limit_budget --locked
+        run: cargo test --manifest-path ../service/Cargo.toml -p service-controller service_memory_limit_budget --locked
 
       - name: Test benchmark helpers
         run: cargo test -p backend --bin backend service_native_bench --locked

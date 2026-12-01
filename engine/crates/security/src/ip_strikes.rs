@@ -5,7 +5,7 @@ use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use config::IpBanConfig;
+use engine_global_config::IpBanConfig;
 
 use crate::real_ip::normalize_key;
 

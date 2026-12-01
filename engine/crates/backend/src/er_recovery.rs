@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
-use service_runtime::{
+use service_controller::{
     RestartPolicy, ServiceExitReport, ServiceRestartAuthority, ServiceRestartAuthorityFuture,
     ServiceRestartDirective,
 };
@@ -116,7 +116,7 @@ pub struct ErRecoveryClient {
 impl ErRecoveryClient {
     pub fn new(key: ErControlKey) -> Self {
         Self {
-            root: runtime_paths::default_admin_dir().join("er-recovery"),
+            root: paths_global::default_admin_dir().join("er-recovery"),
             key,
         }
     }
@@ -719,7 +719,7 @@ fn now_unix_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use service_runtime::ServiceMode;
+    use service_controller::ServiceMode;
 
     fn report(restart: RestartPolicy, success: bool, attempts: u32) -> ServiceExitReport {
         ServiceExitReport {

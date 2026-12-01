@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use service_runtime::ServiceRestartDirective;
+use service_controller::ServiceRestartDirective;
 
 pub struct VaultErRecoveryAuthority {
     client: crate::er_recovery::ErRecoveryClient,
@@ -17,11 +17,11 @@ impl VaultErRecoveryAuthority {
     }
 }
 
-impl vault_process::VaultRecoveryAuthority for VaultErRecoveryAuthority {
+impl vault_client::VaultRecoveryAuthority for VaultErRecoveryAuthority {
     fn decide(
         &self,
-        report: vault_process::VaultProcessExitReport,
-    ) -> anyhow::Result<vault_process::VaultRecoveryAdvice> {
+        report: vault_client::VaultProcessExitReport,
+    ) -> anyhow::Result<vault_client::VaultRecoveryAdvice> {
         let mut context = BTreeMap::new();
         context.insert("supervision_scope".into(), "credential-runtime".into());
         context.insert("transport".into(), "stdio-json".into());
@@ -58,19 +58,19 @@ impl vault_process::VaultRecoveryAuthority for VaultErRecoveryAuthority {
             Ok(Ok(ServiceRestartDirective::Restart {
                 minimum_backoff_ms,
                 reason,
-            })) => Ok(vault_process::VaultRecoveryAdvice {
+            })) => Ok(vault_client::VaultRecoveryAdvice {
                 minimum_backoff: Duration::from_millis(minimum_backoff_ms),
                 reason: Some(reason),
             }),
             Ok(Ok(ServiceRestartDirective::Default)) => {
-                Ok(vault_process::VaultRecoveryAdvice::default())
+                Ok(vault_client::VaultRecoveryAdvice::default())
             }
             Ok(Ok(ServiceRestartDirective::Stop { reason })) => {
                 tracing::error!(
                     authority_reason = %reason,
                     "CONTROL ER requested Stop for unexpected critical Vault exit; ignoring unsafe stop directive"
                 );
-                Ok(vault_process::VaultRecoveryAdvice {
+                Ok(vault_client::VaultRecoveryAdvice {
                     minimum_backoff: Duration::ZERO,
                     reason: Some(format!("unsafe CONTROL ER stop ignored: {reason}")),
                 })

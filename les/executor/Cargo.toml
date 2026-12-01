@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-ipc-protocol = { path = "../../container/crates/ipc-protocol" }
+container-ipc = { path = "../../container/ipc" }
 rbe-install-request = { path = "../request" }
 rbe-library-package = { path = "../../package/format" }
 rbe-project-package = { path = "../../package/project" }

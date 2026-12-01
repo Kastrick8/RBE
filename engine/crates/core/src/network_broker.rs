@@ -6,7 +6,7 @@ use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
-use ipc_protocol::MAX_CAPABILITY_PAYLOAD_BYTES;
+use container_ipc::MAX_CAPABILITY_PAYLOAD_BYTES;
 use serde_json::{Map, Value};
 
 pub const PUBLIC_HTTP_TARGET: &str = "public-http";

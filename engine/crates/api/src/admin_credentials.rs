@@ -42,7 +42,7 @@ pub fn configured() -> bool {
 pub fn directory() -> PathBuf {
     std::env::var_os("RBE_CONFIG_HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(runtime_paths::default_admin_dir)
+        .unwrap_or_else(paths_global::default_admin_dir)
         .join("control-room")
 }
 fn compiled_record() -> Option<Record> {

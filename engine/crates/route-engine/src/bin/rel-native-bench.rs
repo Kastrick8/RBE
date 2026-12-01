@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::Context;
-use route_engine::service_bin::{
+use engine_rel::service_bin::{
     assemble_service_bin, decode_cached_service_bin, encode_cached_service_bin, AssemblyRecordKind,
     RequiredOid, ServiceAssemblyPlan, VerifiedAssemblyOidRecord, DONE_OID, SERVICE_PLAN_FORMAT,
 };
-use route_engine::{
+use engine_rel::{
     discover_linked_rel_symbols, optimize_function, BinaryOp, Expr, FunctionDef,
     LinkedRelSourceUnit, ModuleFile, OidTarget, ServiceProgram, Statement,
 };
@@ -329,7 +329,7 @@ fn discovery_fixture() -> (ModuleFile, ServiceProgram) {
         ],
         exports: vec!["live".into(), "dead".into()],
     };
-    let service = route_engine::parse_service_source(
+    let service = engine_rel::parse_service_source(
         r#":import["module/bench.module".live, "module/bench.module".dead]
 :service[name = bench]
 export function run() {

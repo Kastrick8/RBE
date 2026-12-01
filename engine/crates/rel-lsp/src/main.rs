@@ -4,7 +4,7 @@
 //! editor (VS Code, Neovim, Helix, Zed) or `rpx lsp` can spawn it with zero
 //! custom transport configuration.
 
-use rel_lsp::server::RelLanguageServer;
+use engine_server_lsp::server::RelLanguageServer;
 use tower_lsp::{LspService, Server};
 
 #[tokio::main]

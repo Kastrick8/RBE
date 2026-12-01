@@ -11,7 +11,7 @@ use axum::extract::{ConnectInfo, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use config::{RateLimitTierConfig, SecurityConfig};
+use engine_global_config::{RateLimitTierConfig, SecurityConfig};
 
 use crate::counter::WindowedCounter;
 use crate::real_ip::{extract_real_ip, normalize_key};

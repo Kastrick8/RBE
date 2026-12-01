@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rbe_package_idtid::{DEFAULT_REPLAY_WINDOW_MS, HEADER_IDTID};
+use engine_global_idtid::{DEFAULT_REPLAY_WINDOW_MS, HEADER_IDTID};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 

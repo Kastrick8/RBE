@@ -8,7 +8,7 @@ use rbe_install_runtime::{
     read_verified_package_services, read_verified_rpx_root_snapshots, VerifiedPackageServiceSource,
     PACKAGE_SERVICE_CAPABILITY,
 };
-use service_runtime::ServiceCatalog;
+use service_controller::ServiceCatalog;
 
 const PACKAGE_LOCK: &str = "package.lock.rbe.yaml";
 const SERVICE_CATALOG_STATE_DIR: &str = "service-catalog";
@@ -146,7 +146,7 @@ pub fn stage_if_needed(
     let mut package_roots = Vec::new();
     let mut package_service_count = 0usize;
     for (package, sources) in packages {
-        let package_key = service_runtime::service_source_digest_hex(&package);
+        let package_key = service_controller::service_source_digest_hex(&package);
         let package_root = root.join("packages").join(package_key);
         ensure_directory(&package_root)?;
         write_package_services(&package, &sources, &package_root, io)?;
@@ -301,7 +301,7 @@ fn write_package_services(
                 source.archive_path
             );
         }
-        let actual_sha256 = service_runtime::service_source_digest_hex(&source.source);
+        let actual_sha256 = service_controller::service_source_digest_hex(&source.source);
         if !actual_sha256.eq_ignore_ascii_case(&source.source_sha256) {
             bail!(
                 "verified package Service source changed before staging for {:?}: expected {}, got {}",

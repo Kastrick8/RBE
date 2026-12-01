@@ -2,16 +2,17 @@
 
 ## 1. Repository Map
 
-- `engine/crates/route-engine/` — REL language frontend (`lexer.rs`, `parser.rs`, `analyzer.rs`), `relc`, optimizer, WASM/native lowering, `quickdb`, `field_manager`.
-- `engine/crates/rel-lsp/` — REL Language Server (`rel-lsp --stdio`) for live diagnostics, autocomplete, hover, and go-to-definition.
+- `engine/crates/route-engine/` (`engine-rel`) — REL language frontend (`lexer.rs`, `parser.rs`, `analyzer.rs`), `relc`, optimizer, WASM/native lowering, `quickdb`, `field_manager`.
+- `engine/crates/rel-lsp/` (`engine-server-lsp`) — REL Language Server (`rel-lsp --stdio`) for live diagnostics, autocomplete, hover, and go-to-definition.
 - `engine/crates/backend/` — Main RBE server, `package_links`, `deployment_worker`, `service_mother`, `hot_reload`, CLI entrypoints.
-- `engine/crates/core/` — Shared networking (`network_broker`, `dns_broker`, `public_https`), `metrics`, `container_client`, `library_host`.
-- `engine/crates/api/` — Admin/health routes and embedded web dashboard.
-- `engine/crates/sdk-backend/` & `engine/crates/sdk-package/` — SDK toolchain activation, packaging, and local authoring.
+- `engine/crates/core/` (`engine-core`) — Shared networking (`network_broker`, `dns_broker`, `public_https`), `metrics`, `container_client`, `library_host`.
+- `engine/crates/api/` (`engine-server`) — Admin/health routes and embedded web dashboard.
+- `engine/crates/sdk-backend/` (`engine-sdk`) & `engine/crates/sdk-package/` (`engine-sdk-package`) — SDK toolchain activation, packaging, and local authoring.
 - `engine/crates/rpx/` — Package/application CLI and registry client (including `rpx lsp` and `rpx dev`).
 - `engine/crates/cloud-node/` — Peer sync, provider sync, and local sync node.
-- `engine/crates/service-runtime/`, `security/`, `supervisor/`, `video-manager/`, `config/`, `logging/` — Core runtime subsystems.
-- `container-runtime/` — Sandboxed execution workspace (`landlock`, `ipc-protocol`, `resource-limits`).
+- `service/core/` (`service-core`) & `service/controller/` (`service-controller`) — `.service` compiler/runtime core and Service Mother/worker controller.
+- `engine/crates/security/` (`engine-server-security`), `supervisor/` (`supervisor-global`), `video-manager/` (`engine-server-video-assist`), `config/` (`engine-global-config`), `logging/` (`engine-global-logger`) — Core runtime subsystems.
+- `container/` — Sandboxed execution workspace (`container/bin/` `container`, `container/controller/` `container-controller`, `container/environment/` `container-environment`, `container/execute/` `container-execute`, `container/ipc/` `container-ipc`, `container/integration/engine/` `container-integration-engine`, plus `resource-limits`, `sandbox-primitives`, `container-les-integration`, `container-service-integration`).
 - `atomic-io/` — Atomic file I/O crate.
 - `editors/vscode-rel/` — Minimal VS Code extension for REL wired to `rpx lsp`.
 - `doc/` — **THE ONLY canonical documentation directory.**
@@ -34,8 +35,8 @@
 ## 4. Build, Test & Low-Memory QOL
 
 - Prefer targeted crate builds and tests over full-workspace rebuilds:
-	- `cargo check -p route-engine`
-	- `cargo test -p route-engine -- <test_name>`
+	- `cargo check -p engine-rel`
+	- `cargo test -p engine-rel -- <test_name>`
 - Use the repo's cross-platform `python3 build.py` (interactive TUI or CLI flags, e.g. `python3 build.py --build-sdk --build-linux --arch-x64`) or legacy `build-select.sh` / `build.sh` / `build.ps1` scripts rather than inventing ad-hoc build commands.
 - Always run `cargo test` on the modified crate(s) before finishing a task.
 

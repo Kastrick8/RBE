@@ -5,7 +5,7 @@
 //!
 //! One deliberate design change (per "probably improve on the design"):
 //! the module name is attached as a structured `tracing` field, not
-//! string-interpolated into the message. That means `logging::terminal`
+//! string-interpolated into the message. That means `engine_global_logger::terminal`
 //! renders it as `[MODULE]` for humans (§below) *and* a JSON-format log
 //! line gets a real, filterable `module` key — the original's
 //! `[${this.module}]` was baked into the message text, which loses that

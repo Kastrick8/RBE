@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use ipc_protocol::{
+use container_ipc::{
     decode_response, read_frame, write_frame, ActivateTaskImageRequest, AwaitResultRequest,
     BindArtifactRequest, CancelRequest, CapabilityGrant, ExecuteRequest, ExecuteTaskRequest,
     HealthRequest, InspectRequest, PrepareRefreshRequest, RegisterArtifactRequest,

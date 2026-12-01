@@ -1,0 +1,22 @@
+[package]
+name = "container-controller"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+container-environment = { path = "../environment" }
+paths-global = { path = "../../runtime-paths" }
+atomic-io = { path = "../../atomic-io" }
+storage-sync-journal = { path = "../../storage-sync-journal" }
+resource-limits = { path = "../crates/resource-limits" }
+sandbox-primitives = { path = "../crates/sandbox-primitives" }
+container-ipc = { path = "../ipc" }
+container-execute = { path = "../execute" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+anyhow = "1"
+sha2 = "0.10"
+hex = "0.4"
+fs2 = "0.4"

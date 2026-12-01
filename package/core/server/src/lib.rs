@@ -30,8 +30,8 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use rbe_package_client::{IndexListSnapshot, PackageReleaseRecord, RegistrySseEvent};
-use rbe_package_idtid::{
+use package_client::{IndexListSnapshot, PackageReleaseRecord, RegistrySseEvent};
+use engine_global_idtid::{
 	verify_signed_request, MachineTelemetry, RegisteredMachine, HEADER_IDTID_META,
 	HEADER_IDTID_SIG, HEADER_IDTID_TS,
 };
@@ -809,9 +809,9 @@ fn map_am_error(err: AmError) -> (StatusCode, String) {
 mod tests {
 	use super::*;
 	use crate::host_config::{HostMode, HostStorageConfig};
-	use rbe_package_client::{ClientRegistryTarget, PackageClient};
+	use package_client::{ClientRegistryTarget, PackageClient};
 	use rbe_package_downloader::{DownloadPhase, DownloadRequest, PackageDownloader};
-	use rbe_package_idtid::{IdtidTransportPolicy, SealedMachineIdentity};
+	use engine_global_idtid::{IdtidTransportPolicy, SealedMachineIdentity};
 	use tokio::net::TcpListener;
 	use url::Url;
 

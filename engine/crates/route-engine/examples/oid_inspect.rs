@@ -1,7 +1,7 @@
 use std::env;
 use std::path::PathBuf;
 
-use route_engine::{prepare_service_oid_cache, OidCache};
+use engine_rel::{prepare_service_oid_cache, OidCache};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut project_root = env::current_dir()?;

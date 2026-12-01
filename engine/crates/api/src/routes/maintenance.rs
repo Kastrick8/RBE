@@ -4,7 +4,7 @@
 //! task-engine jobs with a trigger endpoint in front of them.
 
 use axum::Router;
-use core_lib::AppState;
+use engine_core::AppState;
 
 use super::not_yet_implemented;
 

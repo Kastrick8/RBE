@@ -9,7 +9,7 @@ description = "Resumable, SHA-256-verified RBE package downloader with IDTID spe
 futures-util = "0.3"
 hex = "0.4"
 rbe-logger = { path = "../../../engine/crates/logger" }
-rbe-package-idtid = { path = "../idtid" }
+engine-global-idtid = { path = "../idtid" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"

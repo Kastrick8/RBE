@@ -5,9 +5,9 @@
 use std::path::PathBuf;
 
 use rbe_logger::{LogLevel, LoggerClient, MachineBanner};
-use rbe_package_client::{ClientPackageConfig, ClientRegistryTarget, PackageClient};
+use package_client::{ClientPackageConfig, ClientRegistryTarget, PackageClient};
 use rbe_package_downloader::{DownloadRequest, PackageDownloader};
-use rbe_package_idtid::{IdtidTransportPolicy, MachineTelemetry, SealedMachineIdentity};
+use engine_global_idtid::{IdtidTransportPolicy, MachineTelemetry, SealedMachineIdentity};
 use rbe_rpx_cli::{
 	plan_rbe_acquisition, InstallOs, MachineWideInstallPlan, RbeAcquireMode,
 	DEFAULT_RBE_GITHUB_REPO,
@@ -113,7 +113,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 				.windows(2)
 				.find(|w| w[0] == "--registry")
 				.map(|w| w[1].clone())
-				.unwrap_or_else(|| rbe_package_client::DEFAULT_GLOBAL_REGISTRY.to_string());
+				.unwrap_or_else(|| package_client::DEFAULT_GLOBAL_REGISTRY.to_string());
 			let allow_local = args.iter().any(|a| a == "--allow-insecure-local");
 
 			let id = SealedMachineIdentity::load_or_create_once(

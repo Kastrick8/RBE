@@ -129,7 +129,7 @@ foreach ($target in $targets) {
         'backend' { $p = Build-WorkspaceBinary $EngineDir 'backend' 'backend' $target; Copy-Binary $p (Join-Path $out 'backend') $target }
         'service' { $p = Build-WorkspaceBinary $EngineDir 'backend' 'service' $target; Copy-Binary $p (Join-Path $out 'service') $target }
         {$_ -in @('cloud-node','cloud_node')} { $p = Build-WorkspaceBinary $EngineDir 'cloud-node' 'cloud_node' $target; Copy-Binary $p (Join-Path $out 'cloud_node') $target }
-        {$_ -in @('container','container-bin','container_bin')} { $p = Build-WorkspaceBinary $ContainerDir 'container-bin' 'container-bin' $target; Copy-Binary $p (Join-Path $out 'container') $target }
+        {$_ -in @('container','container-bin','container_bin')} { $p = Build-WorkspaceBinary $ContainerDir 'container' 'container-bin' $target; Copy-Binary $p (Join-Path $out 'container') $target }
         'rpx' { $p = Build-Standalone (Join-Path $EngineDir 'crates/rpx') 'rpx' $target; Copy-Binary $p (Join-Path $out 'rpx') $target }
         default { $p = Build-WorkspaceBinary $EngineDir $OnlyBinary $OnlyBinary $target; Copy-Binary $p (Join-Path $out $OnlyBinary) $target }
     }

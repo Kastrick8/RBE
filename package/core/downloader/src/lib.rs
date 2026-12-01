@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use rbe_logger::{LogLevel, LoggerClient};
-use rbe_package_idtid::{
+use engine_global_idtid::{
 	IdtidError, IdtidTransportPolicy, SealedMachineIdentity, HEADER_IDTID, HEADER_IDTID_META,
 	HEADER_IDTID_SIG, HEADER_IDTID_TS,
 };
@@ -424,7 +424,7 @@ async fn hash_file(path: &Path) -> Result<(String, u64), std::io::Error> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use rbe_package_idtid::MachineTelemetry;
+	use engine_global_idtid::MachineTelemetry;
 
 	#[tokio::test]
 	async fn rejects_plaintext_remote_before_network() {

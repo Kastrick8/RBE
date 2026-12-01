@@ -1,5 +1,5 @@
 [package]
-name = "rbe-package-idtid"
+name = "engine-global-idtid"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

@@ -6,11 +6,11 @@
 //! - Module/service/field imports (`:import[foo]` or `:import[foo from bar]`) to their
 //!   corresponding `.module`, `.service`, or `.field` source files on disk.
 
-use route_engine::rel_host_builtins::{
+use engine_rel::rel_host_builtins::{
 	allowed_for_role, ARCHIVE_BUILTIN, ARCHIVE_FUNCTIONS, SCRIPT_BUILTIN, SCRIPT_FUNCTIONS,
 	WORKSPACE_BUILTIN, WORKSPACE_FUNCTIONS,
 };
-use route_engine::RelSourceKind;
+use engine_rel::RelSourceKind;
 use std::path::Path;
 use tower_lsp::lsp_types::{
 	Hover, HoverContents, Location, MarkupContent, MarkupKind, Position, Range, Url,

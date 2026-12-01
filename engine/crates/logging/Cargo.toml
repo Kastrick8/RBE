@@ -1,11 +1,11 @@
 [package]
-name = "logging"
+name = "engine-global-logger"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-config = { path = "../config" }
+engine-global-config = { path = "../config" }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 anyhow = { workspace = true }

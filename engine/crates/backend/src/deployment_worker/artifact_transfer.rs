@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use core_lib::{resolve_public_https_target, ResolvedPublicHttpsTarget};
+use engine_core::{resolve_public_https_target, ResolvedPublicHttpsTarget};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;

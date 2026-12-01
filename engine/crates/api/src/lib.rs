@@ -16,7 +16,7 @@ use axum::http::{header::CONTENT_TYPE, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::Router;
-use core_lib::AppState;
+use engine_core::AppState;
 use tower::ServiceBuilder;
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::CorsLayer;
@@ -26,20 +26,20 @@ use tower_http::trace::TraceLayer;
 pub fn build_router(
     state: AppState,
     _api_dir: &Path,
-    service_interfaces: &route_engine::ServiceInterfaces,
-    runtime_image: Arc<route_engine::RuntimeImageSlot>,
+    service_interfaces: &engine_rel::ServiceInterfaces,
+    runtime_image: Arc<engine_rel::RuntimeImageSlot>,
 ) -> anyhow::Result<Router> {
     let cors = build_cors_layer(&state);
     let image = runtime_image.snapshot();
     if state.config.dashboards.enabled {
-        route_engine::validate_runtime_image_reserved_namespace(
+        engine_rel::validate_runtime_image_reserved_namespace(
             image.as_ref(),
             &state.config.dashboards.admin_path_prefix,
             "dashboard",
         )?;
     }
     let dot_route_routes =
-        route_engine::build_routes_from_image(image.as_ref(), service_interfaces)?;
+        engine_rel::build_routes_from_image(image.as_ref(), service_interfaces)?;
 
     // Backend metrics and request timing are outermost so rejected requests are
     // visible too, not just requests that made it through the security stack.
@@ -54,21 +54,21 @@ pub fn build_router(
         ))
         .layer(axum::middleware::from_fn_with_state(
             state.config.clone(),
-            security::request_timing,
+            engine_server_security::request_timing,
         ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            security::ban_check::<AppState>,
+            engine_server_security::ban_check::<AppState>,
         ))
-        .layer(axum::middleware::from_fn(security::correlation_id))
+        .layer(axum::middleware::from_fn(engine_server_security::correlation_id))
         .layer(TraceLayer::new_for_http())
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            security::global_rate_limit::<AppState>,
+            engine_server_security::global_rate_limit::<AppState>,
         ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            security::api_rate_limit::<AppState>,
+            engine_server_security::api_rate_limit::<AppState>,
         ))
         // Extractors may consume bodies up to the API-wide ceiling. JSON
         // receives a second, stricter security ceiling below.
@@ -77,7 +77,7 @@ pub fn build_router(
         ))
         .layer(axum::middleware::from_fn_with_state(
             state.config.clone(),
-            security::security_headers,
+            engine_server_security::security_headers,
         ))
         .layer(cors)
         .layer(axum::middleware::from_fn_with_state(
@@ -142,7 +142,7 @@ fn start_dashboard_server(state: AppState) -> anyhow::Result<()> {
         .nest(&prefix, dashboard::routes())
         .layer(axum::middleware::from_fn_with_state(
             state.config.clone(),
-            security::security_headers,
+            engine_server_security::security_headers,
         ))
         .with_state(state);
 
@@ -162,7 +162,7 @@ fn start_dashboard_server(state: AppState) -> anyhow::Result<()> {
 }
 
 async fn server_status_gate(
-    State(runtime_image): State<std::sync::Arc<route_engine::RuntimeImageSlot>>,
+    State(runtime_image): State<std::sync::Arc<engine_rel::RuntimeImageSlot>>,
     request: Request,
     next: Next,
 ) -> Response {
@@ -194,7 +194,7 @@ async fn server_status_gate(
 }
 
 fn status_rejection(
-    status: route_engine::ServerStatus,
+    status: engine_rel::ServerStatus,
     method: &Method,
     path: &str,
 ) -> Option<StatusCode> {
@@ -202,16 +202,16 @@ fn status_rejection(
         return None;
     }
     match status {
-        route_engine::ServerStatus::Online => None,
-        route_engine::ServerStatus::Readonly
+        engine_rel::ServerStatus::Online => None,
+        engine_rel::ServerStatus::Readonly
             if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) =>
         {
             None
         }
-        route_engine::ServerStatus::Readonly => Some(StatusCode::LOCKED),
-        route_engine::ServerStatus::Maintenance
-        | route_engine::ServerStatus::Draining
-        | route_engine::ServerStatus::Offline => Some(StatusCode::SERVICE_UNAVAILABLE),
+        engine_rel::ServerStatus::Readonly => Some(StatusCode::LOCKED),
+        engine_rel::ServerStatus::Maintenance
+        | engine_rel::ServerStatus::Draining
+        | engine_rel::ServerStatus::Offline => Some(StatusCode::SERVICE_UNAVAILABLE),
     }
 }
 
@@ -309,7 +309,7 @@ mod runtime_status_tests {
     fn online_allows_normal_requests() {
         assert_eq!(
             status_rejection(
-                route_engine::ServerStatus::Online,
+                engine_rel::ServerStatus::Online,
                 &Method::POST,
                 "/api/foo"
             ),
@@ -321,7 +321,7 @@ mod runtime_status_tests {
     fn readonly_allows_reads_and_blocks_mutations() {
         assert_eq!(
             status_rejection(
-                route_engine::ServerStatus::Readonly,
+                engine_rel::ServerStatus::Readonly,
                 &Method::GET,
                 "/api/foo"
             ),
@@ -329,7 +329,7 @@ mod runtime_status_tests {
         );
         assert_eq!(
             status_rejection(
-                route_engine::ServerStatus::Readonly,
+                engine_rel::ServerStatus::Readonly,
                 &Method::POST,
                 "/api/foo"
             ),
@@ -340,9 +340,9 @@ mod runtime_status_tests {
     #[test]
     fn maintenance_and_offline_keep_control_plane_reachable() {
         for status in [
-            route_engine::ServerStatus::Maintenance,
-            route_engine::ServerStatus::Draining,
-            route_engine::ServerStatus::Offline,
+            engine_rel::ServerStatus::Maintenance,
+            engine_rel::ServerStatus::Draining,
+            engine_rel::ServerStatus::Offline,
         ] {
             assert_eq!(
                 status_rejection(status, &Method::GET, "/api/foo"),

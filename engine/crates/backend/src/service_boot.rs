@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use service_runtime::{ServiceCatalog, ServiceDefaults, ServiceMemory};
+use service_controller::{ServiceCatalog, ServiceDefaults, ServiceMemory};
 
 #[path = "service_native_host.rs"]
 mod service_native_host;
@@ -36,7 +36,7 @@ pub async fn run_host(args: &[String]) -> anyhow::Result<()> {
     let application_root = application_root
         .map(|path| canonical_runtime_root(&path, "service host application root"))
         .transpose()?;
-    let token = service_runtime::read_parent_bootstrap_secret_if_configured("service host")?
+    let token = service_controller::read_parent_bootstrap_secret_if_configured("service host")?
         .ok_or_else(|| {
             anyhow::anyhow!(
                 "Service worker requires inherited parent authentication; command-line tokens are not accepted"
@@ -50,7 +50,7 @@ pub async fn run_host(args: &[String]) -> anyhow::Result<()> {
             if !address.ip().is_loopback() {
                 anyhow::bail!("service host Service Mother address must be loopback");
             }
-            let auth = service_runtime::read_parent_bootstrap_secret_if_configured(
+            let auth = service_controller::read_parent_bootstrap_secret_if_configured(
                 "Service Fabric",
             )?
             .ok_or_else(|| {
@@ -58,14 +58,14 @@ pub async fn run_host(args: &[String]) -> anyhow::Result<()> {
                     "service host received a Service Mother address without inherited Fabric authentication"
                 )
             })?;
-            service_runtime::ServiceManager::remote(address, auth)?
+            service_controller::ServiceManager::remote(address, auth)?
         }
-        None => service_runtime::ServiceManager::default(),
+        None => service_controller::ServiceManager::default(),
     };
 
     let runtime_env_frame = if args.iter().any(|arg| arg == "--runtime-env-frame") {
         Some(
-            service_runtime::read_parent_bootstrap_json_if_configured("service Runtime ENV")?
+            service_controller::read_parent_bootstrap_json_if_configured("service Runtime ENV")?
                 .ok_or_else(|| {
                     anyhow::anyhow!("service Runtime ENV frame requires inherited bootstrap")
                 })?,
@@ -80,7 +80,7 @@ pub async fn run_host(args: &[String]) -> anyhow::Result<()> {
     // before RuntimeEnv sees the snapshot, so internal OID/bin metadata cannot
     // become an application environment variable.
     let settings_path = value("--settings").unwrap_or_else(|| "settings.json".into());
-    let config = config::Config::load(&settings_path)
+    let config = engine_global_config::Config::load(&settings_path)
         .map_err(|error| anyhow::anyhow!("service host failed to load {settings_path}: {error}"))?;
     let mut runtime_env_snapshot = match runtime_env_frame {
         Some(value) => value,
@@ -88,7 +88,7 @@ pub async fn run_host(args: &[String]) -> anyhow::Result<()> {
     };
     let native_frame =
         service_native_host::take_native_service_frame(&mut runtime_env_snapshot, &service_name)?;
-    let runtime_env = Arc::new(route_engine::RuntimeEnv::from_snapshot(
+    let runtime_env = Arc::new(engine_rel::RuntimeEnv::from_snapshot(
         runtime_env_snapshot,
     )?);
     let defaults = ServiceDefaults {
@@ -125,7 +125,7 @@ pub async fn run_host(args: &[String]) -> anyhow::Result<()> {
         anyhow::bail!("service host requires the parent-validated source digest");
     }
     if let Some(expected_source_digest) = expected_source_digest {
-        if !service_runtime::service_source_matches_digest(&source, &expected_source_digest) {
+        if !service_controller::service_source_matches_digest(&source, &expected_source_digest) {
             anyhow::bail!(
                 "service host source changed after parent validation; refusing to execute {}",
                 service_file.display()
@@ -133,7 +133,7 @@ pub async fn run_host(args: &[String]) -> anyhow::Result<()> {
         }
     }
     prefer_kernel_parent_liveness_on_linux()?;
-    let program = route_engine::parse_service_source(&source).map_err(|error| {
+    let program = engine_rel::parse_service_source(&source).map_err(|error| {
         anyhow::anyhow!(
             "service host failed to parse {}:{}:{}: {}",
             service_file.display(),
@@ -143,8 +143,8 @@ pub async fn run_host(args: &[String]) -> anyhow::Result<()> {
         )
     })?;
     let modules = match application_root.as_ref() {
-        Some(root) => route_engine::ModuleProgram::load(&root.join("module")),
-        None => route_engine::ModuleProgram::load_default(),
+        Some(root) => engine_rel::ModuleProgram::load(&root.join("module")),
+        None => engine_rel::ModuleProgram::load_default(),
     }
     .map_err(|errors| {
         anyhow::anyhow!(
@@ -153,14 +153,14 @@ pub async fn run_host(args: &[String]) -> anyhow::Result<()> {
         )
     })?;
     let memory = ServiceMemory::default();
-    let executor = route_engine::ServiceProgramExecutor::with_services_and_runtime_env(
+    let executor = engine_rel::ServiceProgramExecutor::with_services_and_runtime_env(
         program,
         modules,
         memory.clone(),
         service_manager,
         runtime_env,
     );
-    service_runtime::run_service_host_with_executor_and_memory(
+    service_controller::run_service_host_with_executor_and_memory(
         service_file,
         token,
         defaults,
@@ -239,7 +239,7 @@ fn validate_executable_catalog(catalog: &ServiceCatalog) -> Result<(), String> {
                 continue;
             }
         };
-        if let Err(error) = route_engine::parse_service_source(&source) {
+        if let Err(error) = engine_rel::parse_service_source(&source) {
             diagnostics.push(format!(
                 "SVC2000 {}:{}:{} {}",
                 service.path.display(),
@@ -267,11 +267,11 @@ fn report_compile_failure(rendered: &str, io: &atomic_io::AtomicIo) {
     }
     eprintln!("backend couldn't start because a .service file failed to compile:\n{rendered}");
     eprintln!("compiler log: {}", error_path.display());
-    service_runtime::pause_for_interactive_exit();
+    service_controller::pause_for_interactive_exit();
 }
 
 pub fn compile(
-    settings: &config::ServicesConfig,
+    settings: &engine_global_config::ServicesConfig,
     io: &atomic_io::AtomicIo,
 ) -> anyhow::Result<Option<ServiceCatalog>> {
     let application_root = std::env::current_dir().map_err(|error| {
@@ -281,7 +281,7 @@ pub fn compile(
 }
 
 pub fn compile_from_root(
-    settings: &config::ServicesConfig,
+    settings: &engine_global_config::ServicesConfig,
     io: &atomic_io::AtomicIo,
     application_root: &Path,
 ) -> anyhow::Result<Option<ServiceCatalog>> {
@@ -315,7 +315,7 @@ pub fn compile_from_root(
 }
 
 fn compile_resolved(
-    settings: &config::ServicesConfig,
+    settings: &engine_global_config::ServicesConfig,
     io: &atomic_io::AtomicIo,
     directory: &Path,
 ) -> anyhow::Result<Option<ServiceCatalog>> {
@@ -357,7 +357,7 @@ fn compile_resolved(
 }
 
 pub fn resolve_runtime_path(path: impl AsRef<Path>) -> PathBuf {
-    resolve_runtime_path_from(&runtime_paths::binary_dir(), path)
+    resolve_runtime_path_from(&paths_global::binary_dir(), path)
 }
 
 pub fn resolve_runtime_path_from(root: &Path, path: impl AsRef<Path>) -> PathBuf {
@@ -370,7 +370,7 @@ pub fn resolve_runtime_path_from(root: &Path, path: impl AsRef<Path>) -> PathBuf
 }
 
 fn compiler_error_path() -> PathBuf {
-    runtime_paths::default_admin_dir().join("service-compiler-error.txt")
+    paths_global::default_admin_dir().join("service-compiler-error.txt")
 }
 
 #[cfg(test)]

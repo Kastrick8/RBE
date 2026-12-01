@@ -14,7 +14,7 @@ use crate::registry_contract::ResolvedRegistryRelease;
 use anyhow::{bail, Context, Result};
 use rbe_install_executor::{ArtifactDownloadPlan, DownloadLimits, ResumePolicy};
 use rbe_install_runtime::{promote_artifact, stage_artifact};
-use sdk_package::canonical_export_id;
+use engine_sdk_package::canonical_export_id;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};

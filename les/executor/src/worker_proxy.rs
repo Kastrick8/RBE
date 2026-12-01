@@ -1,7 +1,7 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
-use ipc_protocol::{
+use container_ipc::{
     LibraryWorkerProxyBootstrap, LibraryWorkerProxyError, LibraryWorkerProxySourceFile,
     LIBRARY_WORKER_PROXY_PROTOCOL_VERSION,
 };

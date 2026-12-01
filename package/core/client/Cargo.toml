@@ -1,12 +1,12 @@
 [package]
-name = "rbe-package-client"
+name = "package-client"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 description = "RBE client-side package.rbe.json config, TLS-first IDTID registry client, and SSE event subscriber"
 
 [dependencies]
-rbe-package-idtid = { path = "../idtid" }
+engine-global-idtid = { path = "../idtid" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

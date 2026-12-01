@@ -103,7 +103,7 @@ pub fn submit(command: &RestartCommand) -> anyhow::Result<PathBuf> {
     Ok(final_path)
 }
 
-pub async fn run_mother_control(manager: service_runtime::ServiceManager) {
+pub async fn run_mother_control(manager: service_controller::ServiceManager) {
     let mut interval = tokio::time::interval(CONTROL_POLL_INTERVAL);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -153,7 +153,7 @@ fn validate_target(raw: &str) -> anyhow::Result<String> {
 }
 
 fn control_dir() -> PathBuf {
-    runtime_paths::default_admin_dir().join("service-control")
+    paths_global::default_admin_dir().join("service-control")
 }
 
 fn ensure_control_dir(path: &Path) -> anyhow::Result<()> {

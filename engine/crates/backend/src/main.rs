@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use core_lib::{AppState, ContainerClient, MaintenanceMetrics};
-use supervisor::{BackendState, RestartPolicy, Supervisor};
+use engine_core::{AppState, ContainerClient, MaintenanceMetrics};
+use supervisor_global::{BackendState, RestartPolicy, Supervisor};
 
 mod admin_setup;
 mod binary_updates;
@@ -57,7 +57,7 @@ fn verify_embedded_dep_sha256(dep_name: &str, expected_hex: &str) -> Result<(), 
     } else {
         dep_name.to_string()
     };
-    let candidate = runtime_paths::binary_dir().join("dep").join(&exe_name);
+    let candidate = paths_global::binary_dir().join("dep").join(&exe_name);
     if !candidate.exists() {
         return Ok(());
     }
@@ -260,10 +260,10 @@ async fn main() -> ExitCode {
         let service_name = value("--service-name", "backend-rs");
         let data_dir = PathBuf::from(value(
             "--data-dir",
-            &runtime_paths::default_admin_dir().to_string_lossy(),
+            &paths_global::default_admin_dir().to_string_lossy(),
         ));
         let force_dbus = has("--dbus");
-        if let Err(error) = vault_process::run_vault_daemon(service_name, data_dir, force_dbus) {
+        if let Err(error) = vault_client::run_vault_daemon(service_name, data_dir, force_dbus) {
             eprintln!("fatal Vault daemon error: {error:#}");
             return ExitCode::FAILURE;
         }
@@ -308,7 +308,7 @@ async fn main() -> ExitCode {
         format!("ver={} target={}", env!("RBE_VERSION"), env!("RBE_TARGET")),
     ));
     if has("--auto-update") {
-        if let Err(error) = api::admin_credentials::prepare_for_update() {
+        if let Err(error) = engine_server::admin_credentials::prepare_for_update() {
             eprintln!("Automatic update initialization failed: {error:#}");
             return ExitCode::FAILURE;
         }
@@ -330,7 +330,7 @@ async fn main() -> ExitCode {
     if let Err(error) = boot_and_run(host_ready).await {
         let rendered = render_backend_boot_fatal(&error);
         if BACKEND_LOGGING_READY.load(Ordering::Acquire) {
-            logging::Logger::new("BACKEND")
+            engine_global_logger::Logger::new("BACKEND")
                 .child("BOOT")
                 .fatal(rendered);
         } else {
@@ -357,7 +357,7 @@ async fn run_error_reporter_daemon(
         "backend.exe running in --er (error-reporter-daemon) mode"
     );
     let io = atomic_io::AtomicIo::new();
-    let admin_dir = runtime_paths::default_admin_dir();
+    let admin_dir = paths_global::default_admin_dir();
     error_reporter_daemon::run(io, admin_dir, separate_process, bootstrap).await
 }
 
@@ -737,7 +737,7 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
 
     let settings_path = resolve_settings_path();
     boot_trace(format!("settings path={settings_path}"));
-    let mut config = config::Config::load(&settings_path)
+    let mut config = engine_global_config::Config::load(&settings_path)
         .map_err(|error| anyhow::anyhow!("failed to load {settings_path}: {error}"))?;
     let refresh_interval =
         Duration::from_secs(config.runtime.process_refresh_hours.saturating_mul(3600));
@@ -746,7 +746,7 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
     ));
     boot_trace("settings loaded");
 
-    logging::terminal::init(&config.logging)?;
+    engine_global_logger::terminal::init(&config.logging)?;
     BACKEND_LOGGING_READY.store(true, Ordering::Release);
     boot_trace("logging initialized");
 
@@ -760,7 +760,7 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
     boot_trace("supervisor spawned");
 
     let io = atomic_io::AtomicIo::new();
-    let admin_dir = runtime_paths::default_admin_dir();
+    let admin_dir = paths_global::default_admin_dir();
     error_client::init(io.clone(), &admin_dir);
     error_client::install_panic_hook();
     boot_trace("error-client initialized, panic hook installed");
@@ -770,7 +770,7 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
     // before binding even the maintenance responder. A malformed source or
     // invalid ServerPolicy cannot leave the backend half-started.
     let service_catalog = service_boot::compile(&config.services, &io)?;
-    let service_interfaces: route_engine::ServiceInterfaces = service_catalog
+    let service_interfaces: engine_rel::ServiceInterfaces = service_catalog
         .as_ref()
         .map(|catalog| {
             catalog
@@ -792,7 +792,7 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
     let runtime_image = compiled_image.image;
     runtime_image_boot::apply_server_policy(&mut config, &runtime_image.server_policy)?;
     runtime_image_boot::apply_middleware_plan(&mut config, &runtime_image.middleware_plan)?;
-    let runtime_image = Arc::new(route_engine::RuntimeImageSlot::new(runtime_image));
+    let runtime_image = Arc::new(engine_rel::RuntimeImageSlot::new(runtime_image));
     let config = Arc::new(config);
     boot_trace(format!(
         "effective api bind={}:{}",
@@ -838,12 +838,12 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
         "vault starting as separate process data dir={}",
         admin_dir.display()
     ));
-    let vault_recovery_authority: Option<Arc<dyn vault_process::VaultRecoveryAuthority>> =
+    let vault_recovery_authority: Option<Arc<dyn vault_client::VaultRecoveryAuthority>> =
         er_control_key.as_ref().map(|key| {
             Arc::new(vault_recovery::VaultErRecoveryAuthority::new(key.clone()))
-                as Arc<dyn vault_process::VaultRecoveryAuthority>
+                as Arc<dyn vault_client::VaultRecoveryAuthority>
         });
-    let vault_instance = match vault_process::VaultClient::spawn_with_recovery(
+    let vault_instance = match vault_client::VaultClient::spawn_with_recovery(
         "backend-rs",
         &admin_dir,
         vault_recovery_authority,
@@ -864,10 +864,10 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
     };
     boot_trace("vault process ready");
 
-    let oid_vault: Arc<dyn route_engine::OidVaultAuthority> = Arc::new(
-        oid_vault::BackendOidVault::new(vault_instance.clone(), &runtime_paths::binary_dir())?,
+    let oid_vault: Arc<dyn engine_rel::OidVaultAuthority> = Arc::new(
+        oid_vault::BackendOidVault::new(vault_instance.clone(), &paths_global::binary_dir())?,
     );
-    runtime_image_boot::prepare_core_oid_cache(&runtime_paths::binary_dir(), oid_vault.clone())?;
+    runtime_image_boot::prepare_core_oid_cache(&paths_global::binary_dir(), oid_vault.clone())?;
     let runtime_image_snapshot = runtime_image.snapshot();
     let native_service_cutover = service_native_cutover::prepare_native_service_cutover(
         runtime_image_snapshot.as_ref(),
@@ -889,8 +889,8 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
         None
     } else {
         let mut oid_cache =
-            route_engine::open_service_oid_cache_with_vault(&project_root, oid_vault.clone())?;
-        let report = route_engine::assemble_container_task_cache(
+            engine_rel::open_service_oid_cache_with_vault(&project_root, oid_vault.clone())?;
+        let report = engine_rel::assemble_container_task_cache(
             &project_root,
             runtime_image_snapshot.as_ref(),
             &mut container_tasks,
@@ -912,7 +912,7 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
     if container_task_report.is_some() {
         let mut activated = runtime_image_snapshot.as_ref().clone();
         for task in &container_tasks.tasks {
-            if task.kind == route_engine::relc_linked_image::ContainerTaskKind::RouteMethod {
+            if task.kind == engine_rel::relc_linked_image::ContainerTaskKind::RouteMethod {
                 let verb = task
                     .root_symbol
                     .name
@@ -1034,16 +1034,16 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
     tracing::info!("trusted host capability bridge attached to Service Manager");
 
     let (video_manager, video_worker_task) = if config.video_manager.enabled {
-        if config.video_manager.default_database != video_manager::DEFAULT_DATABASE_NAME {
+        if config.video_manager.default_database != engine_server_video_assist::DEFAULT_DATABASE_NAME {
             anyhow::bail!(
                 "videoManager.defaultDatabase {:?} is not registered at boot; built-in default is {:?}",
                 config.video_manager.default_database,
-                video_manager::DEFAULT_DATABASE_NAME
+                engine_server_video_assist::DEFAULT_DATABASE_NAME
             );
         }
         let data_dir = service_boot::resolve_runtime_path(&config.video_manager.data_dir);
         let database_path = data_dir.join("video-manager.db");
-        let manager = Arc::new(video_manager::VideoManager::open_default(
+        let manager = Arc::new(engine_server_video_assist::VideoManager::open_default(
             &database_path,
             config.video_manager.live_idle_secs,
         )?);
@@ -1052,18 +1052,18 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
                 service_boot::resolve_runtime_path(config.video_manager.ffprobe_executable.trim());
             let ffmpeg =
                 service_boot::resolve_runtime_path(config.video_manager.ffmpeg_executable.trim());
-            let download = video_manager::DownloadPolicy {
+            let download = engine_server_video_assist::DownloadPolicy {
                 max_bytes: config.video_manager.download_max_bytes,
                 ..Default::default()
             };
-            let ffmpeg_policy = video_manager::FfmpegPolicy::new(&ffmpeg);
+            let ffmpeg_policy = engine_server_video_assist::FfmpegPolicy::new(&ffmpeg);
             let ffmpeg_capabilities =
-                video_manager::probe_ffmpeg_capabilities(&ffmpeg_policy).await?;
+                engine_server_video_assist::probe_ffmpeg_capabilities(&ffmpeg_policy).await?;
             let selected_video_encoder = ffmpeg_capabilities.preferred_video_encoder();
             let ffmpeg_policy = ffmpeg_policy.with_video_encoder(selected_video_encoder);
-            let policy = video_manager::VideoWorkerPolicy {
+            let policy = engine_server_video_assist::VideoWorkerPolicy {
                 download,
-                ffprobe: video_manager::FfprobePolicy::new(&ffprobe),
+                ffprobe: engine_server_video_assist::FfprobePolicy::new(&ffprobe),
                 ffmpeg: ffmpeg_policy,
                 recovery_scan: Duration::from_secs(config.video_manager.worker_recovery_scan_secs),
             };
@@ -1129,17 +1129,17 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
         });
     }
 
-    let api_dir = route_engine::default_api_dir();
+    let api_dir = engine_rel::default_api_dir();
     boot_trace(format!("building router api dir={}", api_dir.display()));
-    let cache_dir = runtime_paths::binary_dir().join(".cache");
-    match route_engine::cache::sync(&io, &api_dir, &cache_dir) {
+    let cache_dir = paths_global::binary_dir().join(".cache");
+    match engine_rel::cache::sync(&io, &api_dir, &cache_dir) {
         Ok(outcomes) => {
             let regenerated = outcomes
                 .iter()
                 .filter(|outcome| {
                     matches!(
                         outcome.result,
-                        Ok(route_engine::cache::SyncAction::Regenerated)
+                        Ok(engine_rel::cache::SyncAction::Regenerated)
                     )
                 })
                 .count();
@@ -1167,7 +1167,7 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
         ),
     }
 
-    let router = api::build_router(app_state, &api_dir, &service_interfaces, runtime_image)?;
+    let router = engine_server::build_router(app_state, &api_dir, &service_interfaces, runtime_image)?;
     boot_trace("router built; handing API port to real backend");
     let addr = format!("{}:{}", config.api.host, config.api.port);
 
@@ -1187,7 +1187,7 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
 			let mut interval = tokio::time::interval(Duration::from_secs(900));
 			loop {
 				interval.tick().await;
-				let root = runtime_paths::binary_dir();
+				let root = paths_global::binary_dir();
 				let tag = update_tag(&arguments);
 				let args = arguments.clone();
 				match tokio::task::spawn_blocking(move || binary_updates::stage(&root, &tag, args)).await {
@@ -1299,7 +1299,7 @@ struct ContainerSupervisorContext {
 
 fn spawn_container_supervisor(
     binary: PathBuf,
-    settings: config::ContainersConfig,
+    settings: engine_global_config::ContainersConfig,
     context: ContainerSupervisorContext,
 ) -> tokio::task::JoinHandle<()> {
     let ContainerSupervisorContext {
@@ -1493,7 +1493,7 @@ fn container_exit_report(
     uptime: Duration,
     previous_restart_attempts: u32,
     endpoint_generation: u64,
-    settings: &config::ContainersConfig,
+    settings: &engine_global_config::ContainersConfig,
 ) -> er_recovery::ProcessExitReport {
     let mut context = BTreeMap::new();
     context.insert(
@@ -1537,15 +1537,15 @@ async fn decide_container_recovery(
     };
     let client = er_recovery::ErRecoveryClient::new(key.clone());
     match tokio::time::timeout(Duration::from_millis(700), client.decide_process(report)).await {
-        Ok(Ok(service_runtime::ServiceRestartDirective::Restart {
+        Ok(Ok(service_controller::ServiceRestartDirective::Restart {
             minimum_backoff_ms,
             reason,
         })) => (
             Duration::from_millis(minimum_backoff_ms).min(MAX_BACKOFF),
             Some(reason),
         ),
-        Ok(Ok(service_runtime::ServiceRestartDirective::Default)) => (Duration::ZERO, None),
-        Ok(Ok(service_runtime::ServiceRestartDirective::Stop { reason })) => {
+        Ok(Ok(service_controller::ServiceRestartDirective::Default)) => (Duration::ZERO, None),
+        Ok(Ok(service_controller::ServiceRestartDirective::Stop { reason })) => {
             tracing::error!(
                 authority_reason = %reason,
                 "CONTROL ER requested Stop for unexpected critical container exit; ignoring unsafe stop directive"
@@ -1599,7 +1599,7 @@ fn container_exit_signal(_status: &std::process::ExitStatus) -> Option<i32> {
 }
 
 fn spawn_vault_refresh(
-    vault: Arc<vault_process::VaultClient>,
+    vault: Arc<vault_client::VaultClient>,
     maintenance: Arc<MaintenanceMetrics>,
     refresh_interval: Duration,
 ) -> tokio::task::JoinHandle<()> {
@@ -1627,7 +1627,7 @@ fn spawn_vault_refresh(
     })
 }
 
-fn maybe_open_dashboard(config: &config::Config) {
+fn maybe_open_dashboard(config: &engine_global_config::Config) {
     if !config.dashboards.enabled
         || !config.dashboards.auto_open
         || std::env::var_os("CI").is_some()
@@ -1704,7 +1704,7 @@ fn boot_debug_enabled() -> bool {
 fn boot_debug_log_path() -> PathBuf {
     std::env::var_os("RBE_BOOT_LOG")
         .map(PathBuf::from)
-        .unwrap_or_else(|| route_engine::binary_dir().join("boot.log"))
+        .unwrap_or_else(|| engine_rel::binary_dir().join("boot.log"))
 }
 
 fn truthy_env(name: &str) -> bool {

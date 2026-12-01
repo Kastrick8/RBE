@@ -6,14 +6,14 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ipc_protocol::{
+use container_ipc::{
     read_library_worker_proxy_result, write_library_worker_proxy_bootstrap,
     LibraryWorkerProxyBootstrap, LibraryWorkerProxyResult, LibraryWorkerProxySourceFile,
     LIBRARY_WORKER_PROXY_PROTOCOL_VERSION, MAX_LIBRARY_WORKER_PROXY_SOURCE_FILES,
 };
 use rbe_install_request::SystemRuntimeKind;
 use rbe_install_runtime::load_admitted_system_runtime;
-use route_engine::{
+use engine_rel::{
     ModuleEvalError, RelHostExecutionFuture, RelHostExecutor, RelHostOutput, RelHostRequest,
     ScriptLanguage, ScriptPlan, WorkspacePath, WorkspaceRoot,
 };
@@ -68,7 +68,7 @@ impl BackendRelHostExecutor {
     async fn execute_request(
         &self,
         request: RelHostRequest,
-    ) -> Result<route_engine::Value, ModuleEvalError> {
+    ) -> Result<engine_rel::Value, ModuleEvalError> {
         match request {
             RelHostRequest::Script(plan) => self.execute_script(plan, None).await,
             RelHostRequest::Temp(inner) => {
@@ -110,7 +110,7 @@ impl BackendRelHostExecutor {
         &self,
         plan: ScriptPlan,
         temp_root: Option<&Path>,
-    ) -> Result<route_engine::Value, ModuleEvalError> {
+    ) -> Result<engine_rel::Value, ModuleEvalError> {
         if !cfg!(target_os = "linux") {
             return Err(rel_error(
                 "REL2212",

@@ -1,5 +1,5 @@
 [package]
-name = "rel-lsp"
+name = "engine-server-lsp"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -10,8 +10,8 @@ name = "rel-lsp"
 path = "src/main.rs"
 
 [dependencies]
-route-engine = { path = "../route-engine" }
-sdk-package = { path = "../sdk-package" }
+engine-rel = { path = "../route-engine" }
+engine-sdk-package = { path = "../sdk-package" }
 tower-lsp = "0.20"
 tokio = { workspace = true }
 serde = { workspace = true }

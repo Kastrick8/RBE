@@ -1,4 +1,4 @@
-use route_engine::{compile_runtime_image, PhysicalRelSource, RelSourceKind};
+use engine_rel::{compile_runtime_image, PhysicalRelSource, RelSourceKind};
 
 #[test]
 fn module_accepts_node_style_grouped_boolean_expressions() {

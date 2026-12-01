@@ -4,9 +4,9 @@
 //! and maps findings to LSP `Diagnostic` ranges annotated with RBE's stable
 //! error-book codes (`doc/error-codes/rel.md` and `doc/error-codes/route-error-book.md`).
 
-use route_engine::lexer::Lexer;
-use route_engine::parser::Parser;
-use route_engine::{analyze, parse_server_source, RelSourceKind, Severity};
+use engine_rel::lexer::Lexer;
+use engine_rel::parser::Parser;
+use engine_rel::{analyze, parse_server_source, RelSourceKind, Severity};
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range};
 
 /// Runs lexer -> parser -> analyzer in memory and returns LSP diagnostics.

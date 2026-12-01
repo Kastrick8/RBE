@@ -2,11 +2,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use route_engine::package_native_link::prepare_package_native_link;
-use route_engine::relc::{
+use engine_rel::package_native_link::prepare_package_native_link;
+use engine_rel::relc::{
     PackageExportLink, PackageLinkContext, PackageRootLink, PACKAGE_LINK_FORMAT,
 };
-use route_engine::{OidCache, OID_PACKAGE_END, OID_PACKAGE_START};
+use engine_rel::{OidCache, OID_PACKAGE_END, OID_PACKAGE_START};
 
 fn project_root(label: &str) -> PathBuf {
     let nonce = SystemTime::now()

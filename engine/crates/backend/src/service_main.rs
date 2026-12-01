@@ -48,17 +48,17 @@ mod runtime_image_boot {
     }
 
     pub fn compile<T>(
-        _config: &config::Config,
+        _config: &engine_global_config::Config,
         _catalog: Option<&T>,
     ) -> anyhow::Result<UnsupportedRuntimeImage> {
         anyhow::bail!("RBE package preflight is only available from backend.exe")
     }
 
-    pub fn apply_server_policy(_config: &mut config::Config, _policy: &()) -> anyhow::Result<()> {
+    pub fn apply_server_policy(_config: &mut engine_global_config::Config, _policy: &()) -> anyhow::Result<()> {
         anyhow::bail!("RBE package preflight is only available from backend.exe")
     }
 
-    pub fn apply_middleware_plan(_config: &mut config::Config, _plan: &()) -> anyhow::Result<()> {
+    pub fn apply_middleware_plan(_config: &mut engine_global_config::Config, _plan: &()) -> anyhow::Result<()> {
         anyhow::bail!("RBE package preflight is only available from backend.exe")
     }
 }
@@ -113,16 +113,16 @@ fn flag_value(args: &[String], flag: &str) -> Option<String> {
 fn emit_service_compat_probe() -> anyhow::Result<()> {
     use std::io::Write as _;
 
-    let probe = service_runtime::ServiceCompatibilityProbe {
-        protocol: service_runtime::SERVICE_COMPAT_PROTOCOL.to_string(),
-        service_runtime_abi: service_runtime::SERVICE_RUNTIME_ABI_VERSION,
-        catalog_fingerprint_abi: service_runtime::SERVICE_CATALOG_FINGERPRINT_ABI_VERSION,
+    let probe = service_controller::ServiceCompatibilityProbe {
+        protocol: service_controller::SERVICE_COMPAT_PROTOCOL.to_string(),
+        service_runtime_abi: service_controller::SERVICE_RUNTIME_ABI_VERSION,
+        catalog_fingerprint_abi: service_controller::SERVICE_CATALOG_FINGERPRINT_ABI_VERSION,
         package_version: env!("CARGO_PKG_VERSION").to_string(),
         build_id: service_integrity::SERVICE_BUILD_ID.to_string(),
         target: service_integrity::SERVICE_TARGET.to_string(),
     };
     let payload = serde_json::to_vec(&probe)?;
-    if payload.len() > service_runtime::SERVICE_COMPAT_PROBE_MAX_BYTES {
+    if payload.len() > service_controller::SERVICE_COMPAT_PROBE_MAX_BYTES {
         anyhow::bail!("Service compatibility probe exceeded its protocol bound");
     }
     let mut stdout = std::io::stdout().lock();
@@ -139,10 +139,10 @@ fn init_service_logging(args: &[String]) {
     });
     let logging_config = settings_path
         .as_deref()
-        .and_then(|path| config::Config::load(path).ok())
+        .and_then(|path| engine_global_config::Config::load(path).ok())
         .map(|config| config.logging)
         .unwrap_or_default();
-    if let Err(error) = logging::terminal::init(&logging_config) {
+    if let Err(error) = engine_global_logger::terminal::init(&logging_config) {
         eprintln!("failed to initialize Service logging: {error:#}");
     }
 }
@@ -215,7 +215,7 @@ async fn main() {
             match service_control::submit(&command) {
                 Ok(path) => println!("Service restart request queued: {}", path.display()),
                 Err(error) => {
-                    logging::Logger::new("SERVICE").child("CONTROL").fatal(format!(
+                    engine_global_logger::Logger::new("SERVICE").child("CONTROL").fatal(format!(
                         "SVC5101 Service restart request could not be queued.\n\n  reason:\n    {error:#}\n\n  action:\n    Verify the runtime data directory is writable and retry the request.\n\n  help:\n    https://kastrick.vercel.app/project/rbe/doc/error-codes/service#svc5101"
                     ));
                     std::process::exit(1);
@@ -225,7 +225,7 @@ async fn main() {
         }
         Ok(None) => {}
         Err(error) => {
-            logging::Logger::new("SERVICE").child("CONTROL").fatal(format!(
+            engine_global_logger::Logger::new("SERVICE").child("CONTROL").fatal(format!(
                 "SVC5100 Invalid Service control command.\n\n  reason:\n    {error:#}\n\n  action:\n    Check the command syntax and retry.\n\n  help:\n    https://kastrick.vercel.app/project/rbe/doc/error-codes/service#svc5100"
             ));
             std::process::exit(2);
@@ -235,13 +235,13 @@ async fn main() {
     let mother = args.iter().any(|arg| arg == "--service-mother");
     let worker = args.iter().any(|arg| arg == "--service-host");
     if mother == worker {
-        logging::Logger::new("SERVICE").fatal(
+        engine_global_logger::Logger::new("SERVICE").fatal(
             "SVC5102 Service executable requires exactly one internal Mother or worker mode.\n\n  action:\n    Launch service.exe through backend.exe; these modes are internal runtime contracts.\n\n  help:\n    https://kastrick.vercel.app/project/rbe/doc/error-codes/service#svc5102",
         );
         std::process::exit(2);
     }
 
-    service_runtime::apply_service_process_label(&process_label(&args));
+    service_controller::apply_service_process_label(&process_label(&args));
     let result = if mother {
         service_mother::run_child(&args).await
     } else {
@@ -249,7 +249,7 @@ async fn main() {
     };
     if let Err(error) = result {
         if mother {
-            logging::Logger::new("SERVICE")
+            engine_global_logger::Logger::new("SERVICE")
                 .child("MOTHER")
                 .fatal(render_fatal(
                     "SVC5099",
@@ -257,7 +257,7 @@ async fn main() {
                     &error,
                 ));
         } else {
-            logging::Logger::new("SERVICE")
+            engine_global_logger::Logger::new("SERVICE")
                 .child("WORKER")
                 .fatal(render_fatal(
                     "SVC5199",

@@ -35,7 +35,7 @@ pub struct ContainerProcess {
 impl ContainerProcess {
     pub async fn spawn(
         binary: &Path,
-        settings: &config::ContainersConfig,
+        settings: &engine_global_config::ContainersConfig,
         host_capability: &crate::host_capability::HostCapabilityEndpoint,
         project_root: &Path,
     ) -> anyhow::Result<Self> {

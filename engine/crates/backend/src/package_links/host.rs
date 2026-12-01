@@ -4,7 +4,7 @@ mod tcp_listen;
 use std::collections::BTreeSet;
 
 use anyhow::{bail, Context};
-use core_lib::{
+use engine_core::{
     call_public_dns, call_public_http, ExpectedWorkerIdentity, LibraryCapabilityGrant,
     LibraryHostCall, LibraryHostCallReply, LibraryPackageIdentity, LibraryRuntimeIdentity,
     LibrarySdkIdentity, LibrarySessionBinding, LIBRARY_ABI_VERSION, MAX_LIBRARY_PAYLOAD_BYTES,
@@ -287,7 +287,7 @@ pub fn bind_session(
 
 #[cfg(test)]
 mod tests {
-    use core_lib::{LibraryWorkerHello, LIBRARY_PROTOCOL_VERSION};
+    use engine_core::{LibraryWorkerHello, LIBRARY_PROTOCOL_VERSION};
     use rbe_install_runtime::VerifiedPackageWorkerIdentity;
 
     use super::*;

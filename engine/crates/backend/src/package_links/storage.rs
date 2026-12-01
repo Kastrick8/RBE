@@ -4,7 +4,7 @@ use std::sync::{Mutex, OnceLock};
 
 use anyhow::{bail, Context};
 use atomic_io::AtomicIo;
-use core_lib::{
+use engine_core::{
     LibraryCapabilityGrant, LibraryHostCall, LibraryHostCallReply, LibrarySessionBinding,
     MAX_LIBRARY_PAYLOAD_BYTES,
 };

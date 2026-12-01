@@ -16,7 +16,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use serde_json::Value;
-use service_runtime::{
+use service_controller::{
     ServiceExecutionError, ServiceExecutionFuture, ServiceExecutor, ServiceLifecycle,
     ServiceLifecycleFuture,
 };
