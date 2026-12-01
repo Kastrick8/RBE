@@ -8,6 +8,7 @@ members = [
     "crates/config",
     "crates/supervisor",
     "crates/logging",
+    "crates/logger",
     "crates/route-engine",
     "crates/rel-lsp",
     "crates/service-runtime",
@@ -25,12 +26,12 @@ members = [
 # narrow path dependency so hosted validation and local RPX share exactly one
 # manifest/component checker without importing the RPX CLI/toolchain stack.
 # The container runtime is intentionally its own separate Cargo workspace
-# (container-runtime/), not a member of this one. See the migration plan
+# (container/), not a member of this one. See the migration plan
 # §3 "non-negotiable exception" — it stays a fully separate executable,
 # never merged into the API process, and gets its own build/versioning
 # lifecycle from day one.
 exclude = [
-    "container-runtime",
+    "container",
     "crates/sdk-package",
     "crates/rpx",
     "crates/sdk-backend",

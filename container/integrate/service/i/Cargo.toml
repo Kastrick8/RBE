@@ -1,0 +1,12 @@
+[package]
+name = "container-service-integration"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Container integration for RBE .service units (wiring builtins::script and rbe.sys.les.lc into container workers)"
+
+[dependencies]
+container-les-integration = { path = "../../les/i" }
+les-core = { path = "../../../../les/core" }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"

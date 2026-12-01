@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = [
+	"core/idtid",
+	"core/client",
+	"core/downloader",
+	"core/server",
+	"manager",
+	"attestation",
+	"project",
+	"installer",
+	"lock",
+	"format",
+	"registry",
+	"resolver",
+	"transaction",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false

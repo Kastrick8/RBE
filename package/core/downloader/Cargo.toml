@@ -1,0 +1,18 @@
+[package]
+name = "rbe-package-downloader"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Resumable, SHA-256-verified RBE package downloader with IDTID speed tuning and live rbe-logger dynamic frame progress"
+
+[dependencies]
+futures-util = "0.3"
+hex = "0.4"
+rbe-logger = { path = "../../../engine/crates/logger" }
+rbe-package-idtid = { path = "../idtid" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt"] }
+url = "2"

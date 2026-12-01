@@ -32,7 +32,11 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent
 ENGINE_DIR = REPO_ROOT / "engine"
-CONTAINER_DIR = REPO_ROOT / "container-runtime"
+CONTAINER_DIR = REPO_ROOT / "container"
+PACKAGE_DIR = REPO_ROOT / "package"
+LES_DIR = REPO_ROOT / "les"
+RPX_DIR = REPO_ROOT / "rpx"
+LIB_DIR = REPO_ROOT / "lib"
 SDK_SOURCE_DIR = REPO_ROOT / "sdk"
 DIST_ROOT = REPO_ROOT / "dist"
 
@@ -45,6 +49,9 @@ COMPONENTS: Dict[str, Tuple[Path, Optional[str], str, str, str]] = {
 	"rpx": (REPO_ROOT, "engine/crates/rpx/Cargo.toml", "rpx", "rpx", "rpx"),
 	"rel-lsp": (ENGINE_DIR, None, "rel-lsp", "rel-lsp", "rel-lsp"),
 	"sdk-backend": (REPO_ROOT, "engine/crates/sdk-backend/Cargo.toml", "sdk-backend", "sdk-backend", "backend"),
+	"package-server": (PACKAGE_DIR, None, "rbe-package-server", "rbe-package-server", "rbe-package-server"),
+	"logger": (ENGINE_DIR, None, "rbe-logger", "rbe-logger", "rbe-logger"),
+	"lib": (LIB_DIR, None, "rbe-lib", "lib", "lib"),
 }
 
 COMPONENT_ORDER = (
@@ -55,9 +62,21 @@ COMPONENT_ORDER = (
 	"rpx",
 	"rel-lsp",
 	"sdk-backend",
+	"package-server",
+	"logger",
 )
 
 SDK_COMPONENTS = ("sdk-backend", "rpx", "rel-lsp")
+
+PACKAGE_PRESETS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
+	"complete": ("Complete RBE (backend + container + service + pkg-server + logger + cloud)", ("backend", "service", "cloud-node", "container", "package-server", "logger")),
+	"core": ("RBE Core Runtime (backend + container + service + logger)", ("backend", "service", "container", "logger")),
+	"pkg-host": ("Package Host Only (rbe-package-server + logger)", ("package-server", "logger")),
+	"sdk": ("RPX & Tooling SDK (rpx + rel-lsp + sdk-backend)", ("sdk-backend", "rpx", "rel-lsp")),
+	"partial": ("Custom Partial (pick individual components below)", ("backend",)),
+}
+PACKAGE_PRESET_ORDER = ("complete", "core", "pkg-host", "sdk", "partial")
+
 BUILD_MODES = ("selective", "sdk", "full", "check", "test")
 SUPPORTED_OSES = ("windows", "linux", "macos", "freebsd", "android")
 SUPPORTED_ARCHES = (
@@ -89,6 +108,7 @@ class BuildConfig:
 	"""Complete build plan shared between the Rich TUI and non-interactive CLI."""
 
 	mode: str = "selective"  # selective | sdk | full | check | test
+	package_preset: str = "partial"  # complete | core | pkg-host | sdk | partial
 	components: List[str] = field(default_factory=lambda: ["backend"])
 	oses: List[str] = field(default_factory=list)
 	arches: List[str] = field(default_factory=list)
@@ -103,6 +123,7 @@ class BuildConfig:
 	no_embed: bool = False
 	dev_content: bool = False
 	check_tools: bool = False
+	test_all: bool = False
 	dry_run: bool = False
 
 	@property
@@ -428,13 +449,32 @@ def ensure_rustup_target(target: str, dry_run: bool) -> None:
 
 
 def configure_msvc_llvm_env(target: str, env: Dict[str, str]) -> None:
-	"""Defaults MSVC C archiving and final linking to LLVM-compatible tools."""
+	"""Configures LLVM/cargo-xwin per-target backend, arch sysroot, and linker defaults for Windows MSVC targets."""
 	if not is_windows_msvc_target(target):
 		return
 	env_target = target.lower().replace("-", "_")
 	# Preserve explicit caller settings; cc-rs reads the target-qualified AR first.
 	env.setdefault(f"AR_{env_target}", "llvm-lib")
 	env.setdefault(f"CARGO_TARGET_{env_target.upper()}_LINKER", "lld-link")
+	# Include x86 alongside x86_64 and aarch64 so i686-pc-windows-msvc CRT/SDK libs are cached by xwin.
+	env.setdefault("XWIN_ARCH", "x86_64,x86,aarch64")
+	# Per-target cargo-xwin cross-compiler selection:
+	# - aarch64-pc-windows-msvc: use `clang` backend because ring 0.17.14 invokes GNU `clang` and rejects `/imsvc`.
+	# - x86_64 / i686-pc-windows-msvc: force `clang-cl` backend because cargo-xwin's `clang` backend prepends
+	#   `-I<windows-msvc-sysroot>/include` ahead of Clang's builtin headers, shadowing <emmintrin.h> and causing
+	#   undefined SSE2 intrinsic symbols (_mm_loadu_si128 etc.) in zstd-sys. `clang-cl` uses `/imsvc` which keeps
+	#   Clang's builtin intrinsics first.
+	if target == "aarch64-pc-windows-msvc":
+		env["XWIN_CROSS_COMPILER"] = "clang"
+		# cargo-xwin's `clang` backend puts `-I<windows-msvc-sysroot>/include` ahead of Clang's builtin
+		# <arm_neon.h>, causing zstd-sys to emit unresolved MSVC `neon_*` externs. Appending
+		# `-DZSTD_NO_INTRINSICS` via `CFLAGS` (which cargo-xwin forwards into `CFLAGS_<target>`)
+		# cleanly selects zstd's portable C path on ARM64 Windows while keeping `ring` working.
+		existing_cflags = env.get("CFLAGS", "").strip()
+		if "-DZSTD_NO_INTRINSICS" not in existing_cflags:
+			env["CFLAGS"] = f"{existing_cflags} -DZSTD_NO_INTRINSICS".strip()
+	else:
+		env["XWIN_CROSS_COMPILER"] = "clang-cl"
 
 
 def ensure_cargo_xwin(env: Dict[str, str], dry_run: bool = False) -> None:
@@ -577,6 +617,218 @@ def resolve_git_build_id() -> str:
 		return "unknown-build"
 
 
+
+def prebuild_dependencies(target: str, cfg: BuildConfig, env: Dict[str, str]) -> None:
+	"""Stage 0: Fetches and compiles core shared dependencies BEFORE building RBE executables."""
+	dep_steps = [
+		(PACKAGE_DIR, ["cargo", "check", "-p", "rbe-package-idtid", "-p", "rbe-package-client", "-p", "rbe-package-downloader"]),
+		(LES_DIR, ["cargo", "check", "-p", "les-core", "-p", "les-scripter"]),
+		(ENGINE_DIR, ["cargo", "check", "-p", "rbe-logger"]),
+	]
+	print(f"  [0/5 deps]      Prebuilding core workspace dependencies for {target}...")
+	for cwd, cmd in dep_steps:
+		if not cwd.is_dir():
+			continue
+		print(f"                  {' '.join(cmd)} (in {cwd.name}/)")
+		if not cfg.dry_run:
+			subprocess.run(cmd, cwd=str(cwd), env=env, check=True)
+
+
+def run_workspace_tests(env: Optional[Dict[str, str]] = None, dry_run: bool = False) -> int:
+	"""Runs targeted unit & integration tests across les/, container/, package/, and engine/."""
+	run_env = (env or os.environ).copy()
+	run_env.setdefault("CARGO_TARGET_DIR", resolve_shared_cargo_target())
+	suites = [
+		("les", LES_DIR, ["cargo", "test", "-p", "les-core", "-p", "les-scripter"]),
+		("container-integrate", CONTAINER_DIR, ["cargo", "test", "-p", "container-les-integration", "-p", "container-service-integration", "-p", "container-backend-integration"]),
+		("package-core", PACKAGE_DIR, ["cargo", "test", "-p", "rbe-package-idtid", "-p", "rbe-package-client", "-p", "rbe-package-downloader", "-p", "rbe-package-server"]),
+		("logger", ENGINE_DIR, ["cargo", "test", "-p", "rbe-logger"]),
+	]
+	print("\n=== RBE Test Suite ===")
+	failures = 0
+	for label, cwd, cmd in suites:
+		if not cwd.is_dir():
+			print(f"  [SKIP] {label}: {cwd} not present")
+			continue
+		print(f"  [TEST] {label}: {' '.join(cmd)}")
+		if not dry_run:
+			res = subprocess.run(cmd, cwd=str(cwd), env=run_env)
+			if res.returncode != 0:
+				failures += 1
+				print(f"  [FAIL] {label} (exit {res.returncode})")
+			else:
+				print(f"  [PASS] {label}")
+	print(f"\nTest summary: {'ALL PASSED' if failures == 0 else f'{failures} suite(s) failed'}")
+	return 0 if failures == 0 else 1
+
+
+class PasswordModalState:
+	"""Interactive state for the retro in-terminal Build Password Popup Modal."""
+
+	# Focus indices: 0=password, 1=confirm, 2=skip_checkbox, 3=confirm_btn, 4=cancel_btn
+	def __init__(self, skip_initial: bool = False) -> None:
+		self.focus = 0
+		self.password = ""
+		self.confirm = ""
+		self.skip_password = skip_initial
+		self.error = ""
+
+	def handle_raw_key(self, ev: str) -> Optional[str]:
+		"""Returns 'confirm', 'cancel', or None."""
+		if ev == "ESC":
+			return "cancel"
+		if ev in ("TAB", "DOWN"):
+			self.focus = (self.focus + 1) % 5
+			return None
+		if ev == "UP":
+			self.focus = (self.focus - 1) % 5
+			return None
+		if ev == "LEFT" and self.focus == 4:
+			self.focus = 3
+			return None
+		if ev == "RIGHT" and self.focus == 3:
+			self.focus = 4
+			return None
+
+		if self.focus == 2 and ev in ("SPACE", "ENTER"):
+			self.skip_password = not self.skip_password
+			self.error = ""
+			return None
+
+		if self.focus == 4 and ev == "ENTER":
+			return "cancel"
+
+		if ev == "ENTER":
+			if self.focus in (0, 1) and not self.skip_password:
+				self.focus += 1
+				return None
+			return self._validate_and_submit()
+
+		if self.focus in (0, 1) and not self.skip_password:
+			if ev == "BACKSPACE":
+				if self.focus == 0:
+					self.password = self.password[:-1]
+				else:
+					self.confirm = self.confirm[:-1]
+				self.error = ""
+			elif ev.startswith("CHAR:"):
+				ch = ev[5:]
+				if self.focus == 0:
+					self.password += ch
+				else:
+					self.confirm += ch
+				self.error = ""
+			elif ev == "SPACE":
+				if self.focus == 0:
+					self.password += " "
+				else:
+					self.confirm += " "
+				self.error = ""
+		return None
+
+	def _validate_and_submit(self) -> Optional[str]:
+		if self.skip_password:
+			return "confirm"
+		if len(self.password) < 12:
+			self.error = "Password must be at least 12 characters (or check Skip password)."
+			return None
+		if self.password != self.confirm:
+			self.error = "Passwords do not match."
+			return None
+		return "confirm"
+
+
+def render_password_modal(modal: PasswordModalState):
+	"""Renders a centered retro double-bordered terminal popup modal for the Build Password."""
+	from rich import box
+	from rich.align import Align
+	from rich.panel import Panel
+	from rich.text import Text
+
+	body = Text()
+	body.append("Unified Admin Credential Setup\n", style="bold bright_cyan")
+	body.append("Protects Control Room Dashboard & rbe.sys.pkg-server.am RootAdmin.\n\n", style="dim white")
+
+	def field_line(idx: int, label: str, val: str) -> None:
+		active = modal.focus == idx and not modal.skip_password
+		ptr = "▸ " if modal.focus == idx else "  "
+		masked = ("•" * len(val))[:26]
+		padded = masked.ljust(26)
+		style = "dim" if modal.skip_password else ("bold black on bright_cyan" if active else "white")
+		body.append(f"{ptr}{label:<17}: ", style="bold yellow" if modal.focus == idx else "white")
+		count_hint = f" ({len(val)}/12+)" if idx == 0 and not modal.skip_password else ""
+		body.append(f"[ {padded} ]", style=style)
+		body.append(f"{count_hint}\n", style="bold green" if len(val) >= 12 else "dim yellow")
+
+	field_line(0, "Admin Password", modal.password)
+	field_line(1, "Confirm Password", modal.confirm)
+	body.append("\n")
+
+	chk_ptr = "▸ " if modal.focus == 2 else "  "
+	chk_box = "[✓]" if modal.skip_password else "[ ]"
+	chk_style = "bold black on yellow" if modal.focus == 2 else ("bold yellow" if modal.skip_password else "white")
+	body.append(f"{chk_ptr}{chk_box} Skip password, I know what I'm doing\n", style=chk_style)
+	if modal.skip_password:
+		body.append("    WARNING: Password setup will be deferred to first run (not recommended).\n", style="dim yellow")
+
+	if modal.error:
+		body.append(f"\n  ✖ {modal.error}\n", style="bold red")
+	else:
+		body.append("\n")
+
+	ok_style = "bold black on bright_green" if modal.focus == 3 else "bold green"
+	cx_style = "bold black on bright_red" if modal.focus == 4 else "dim red"
+	body.append("       ")
+	body.append(" [ ▶ Confirm & Build ] ", style=ok_style)
+	body.append("     ")
+	body.append(" [ ✖ Cancel ] ", style=cx_style)
+	body.append("\n\n  Tab/↑↓: Move  |  Space: Toggle Skip  |  Enter: Submit  |  Esc: Cancel", style="dim cyan")
+
+	panel = Panel(
+		body,
+		title="[bold yellow] RBE BUILD PASSWORD PROMPT [/bold yellow]",
+		border_style="bright_yellow",
+		box=box.DOUBLE,
+		padding=(1, 2),
+		width=72,
+	)
+	return Align.center(panel, vertical="middle")
+
+
+def run_password_modal(cfg: BuildConfig, env: Dict[str, str], live=None, poller=None) -> bool:
+	"""Runs the interactive retro terminal Password Popup Modal inside Rich Live."""
+	if cfg.dry_run:
+		return True
+	if env.get("RBE_ADMIN_PASSWORD") or env.get("RBE_ADMIN_AUTH_VERIFIER_HEX"):
+		return True
+	if not sys.stdin.isatty():
+		return True
+
+	modal = PasswordModalState(skip_initial=cfg.deny_admin_setup)
+	if live is not None and poller is not None:
+		dirty = True
+		while True:
+			if dirty:
+				live.update(render_password_modal(modal), refresh=True)
+				dirty = False
+			events = poller.poll_raw(timeout=TUI_TICK_SECONDS)
+			if not events:
+				continue
+			for ev in events:
+				res = modal.handle_raw_key(ev)
+				dirty = True
+				if res == "cancel":
+					return False
+				if res == "confirm":
+					if modal.skip_password:
+						cfg.deny_admin_setup = True
+					else:
+						cfg.deny_admin_setup = False
+						env["RBE_ADMIN_PASSWORD"] = modal.password
+					return True
+	return True
+
+
 def run_full_release(cfg: BuildConfig, targets: List[str], cargo_target_dir: str, env: Dict[str, str]) -> int:
 	"""Executes the full RBE release pipeline natively in Python without external shell scripts."""
 	ensure_admin_verifier_env(env, deny_admin_setup=cfg.deny_admin_setup, dry_run=cfg.dry_run)
@@ -587,12 +839,18 @@ def run_full_release(cfg: BuildConfig, targets: List[str], cargo_target_dir: str
 	print(f"  Targets: {', '.join(targets)}")
 
 	for target in targets:
+		t_env = env.copy()
+		if cfg.cross_backend in ("auto", "cargo", "xwin"):
+			configure_msvc_llvm_env(target, t_env)
 		is_win = target_os_from_triple(target) == "windows"
 		ext = ".exe" if is_win else ""
 		out_dir = DIST_ROOT / target
 		dep_dir = out_dir / "dep"
 		print(f"\n=== Full Release: {target} ({cfg.profile}) ===")
 		ensure_rustup_target(target, dry_run=cfg.dry_run)
+
+		# 0. Stage 0: Prebuild all shared dependencies before compiling RBE binaries
+		prebuild_dependencies(target, cfg, env)
 
 		# 1. Build container-bin -> dist/<target>/dep/container(.exe)
 		c_cwd, c_cmd = build_cargo_command("container", target, cfg)
@@ -602,7 +860,7 @@ def run_full_release(cfg: BuildConfig, targets: List[str], cargo_target_dir: str
 			if out_dir.exists():
 				shutil.rmtree(out_dir)
 			dep_dir.mkdir(parents=True, exist_ok=True)
-			subprocess.run(c_cmd, cwd=str(c_cwd), env=env, check=True)
+			subprocess.run(c_cmd, cwd=str(c_cwd), env=t_env, check=True)
 			shutil.copy2(container_built, dep_dir / f"container{ext}")
 
 		# 2. Build service (without embedded path vars)
@@ -610,7 +868,7 @@ def run_full_release(cfg: BuildConfig, targets: List[str], cargo_target_dir: str
 		service_built = Path(cargo_target_dir) / target / cfg.profile / f"service{ext}"
 		print(f"  [2/4 service]   {' '.join(s_cmd)}")
 		if not cfg.dry_run:
-			s_env = env.copy()
+			s_env = t_env.copy()
 			s_env.pop("RBE_CONTAINER_BIN_PATH", None)
 			s_env.pop("RBE_SERVICE_BIN_PATH", None)
 			subprocess.run(s_cmd, cwd=str(s_cwd), env=s_env, check=True)
@@ -621,17 +879,37 @@ def run_full_release(cfg: BuildConfig, targets: List[str], cargo_target_dir: str
 		cloud_built = Path(cargo_target_dir) / target / cfg.profile / f"cloud_node{ext}"
 		print(f"  [3/4 cloud]     {' '.join(n_cmd)}")
 		if not cfg.dry_run:
-			subprocess.run(n_cmd, cwd=str(n_cwd), env=env, check=True)
+			subprocess.run(n_cmd, cwd=str(n_cwd), env=t_env, check=True)
 			shutil.copy2(cloud_built, out_dir / f"cloud_node{ext}")
 
-		# 4. Build backend bound to container & service integrity hashes
+		# 3b. Build rbe-package-server -> dist/<target>/dep/rbe-package-server(.exe)
+		p_cwd, p_cmd = build_cargo_command("package-server", target, cfg)
+		pkg_server_built = Path(cargo_target_dir) / target / cfg.profile / f"rbe-package-server{ext}"
+		print(f"  [3b/4 pkg-srv]  {' '.join(p_cmd)}")
+		if not cfg.dry_run and PACKAGE_DIR.is_dir():
+			subprocess.run(p_cmd, cwd=str(p_cwd), env=t_env, check=True)
+			shutil.copy2(pkg_server_built, dep_dir / f"rbe-package-server{ext}")
+
+		# 3c. Build local internal dep/lib(.exe) (NEVER on PATH)
+		l_cwd, l_cmd = build_cargo_command("lib", target, cfg)
+		lib_built = Path(cargo_target_dir) / target / cfg.profile / f"lib{ext}"
+		print(f"  [3c/4 dep/lib]  {' '.join(l_cmd)}")
+		if not cfg.dry_run and LIB_DIR.is_dir():
+			subprocess.run(l_cmd, cwd=str(l_cwd), env=t_env, check=True)
+			shutil.copy2(lib_built, dep_dir / f"lib{ext}")
+
+		# 4. Build backend bound to container, service, package-server & dep/lib integrity hashes
 		b_cwd, b_cmd = build_cargo_command("backend", target, cfg)
 		backend_built = Path(cargo_target_dir) / target / cfg.profile / f"backend{ext}"
 		print(f"  [4/4 backend]   {' '.join(b_cmd)}")
 		if not cfg.dry_run:
-			b_env = env.copy()
+			b_env = t_env.copy()
 			if not cfg.no_embed:
 				b_env["RBE_CONTAINER_BIN_PATH"] = str(container_built)
+				if pkg_server_built.is_file():
+					b_env["RBE_PACKAGE_SERVER_BIN_PATH"] = str(pkg_server_built)
+				if lib_built.is_file():
+					b_env["RBE_LIB_BIN_PATH"] = str(lib_built)
 			b_env["RBE_SERVICE_BIN_PATH"] = str(service_built)
 			subprocess.run(b_cmd, cwd=str(b_cwd), env=b_env, check=True)
 			shutil.copy2(backend_built, out_dir / f"backend{ext}")
@@ -657,6 +935,8 @@ def execute_build(cfg: BuildConfig) -> int:
 	"""Executes the resolved build plan (or prints all planned commands on `--dry-run`)."""
 	if cfg.check_tools:
 		return run_check_tools()
+	if cfg.test_all:
+		return run_workspace_tests(dry_run=cfg.dry_run)
 
 	targets, skipped = resolve_targets_with_warnings(cfg)
 	if not targets:
@@ -670,9 +950,7 @@ def execute_build(cfg: BuildConfig) -> int:
 		if unsupported:
 			detail = ", ".join(unsupported)
 			raise ValueError(f"The xwin backend only supports Windows MSVC targets (got: {detail}).")
-	if cfg.cross_backend in ("auto", "cargo", "xwin"):
-		for target in targets:
-			configure_msvc_llvm_env(target, env)
+	# Per-target MSVC/LLVM env is applied inside each target loop to prevent XWIN_CROSS_COMPILER leakage.
 	if cfg.cross_backend == "xwin" or (
 		cfg.cross_backend == "auto" and any(is_windows_msvc_target(target) for target in targets)
 	):
@@ -703,11 +981,16 @@ def execute_build(cfg: BuildConfig) -> int:
 	print(f"  Components: {', '.join(selected)}")
 
 	for target in targets:
+		t_env = env.copy()
+		if cfg.cross_backend in ("auto", "cargo", "xwin"):
+			configure_msvc_llvm_env(target, t_env)
 		is_win = target_os_from_triple(target) == "windows"
 		ext = ".exe" if is_win else ""
 		out_dir = DIST_ROOT / target / ("sdk" if cfg.mode == "sdk" else "")
 		print(f"\n=== Target: {target} ({cfg.profile}) ===")
 		ensure_rustup_target(target, dry_run=cfg.dry_run)
+		if cfg.mode not in ("check", "test"):
+			prebuild_dependencies(target, cfg, env)
 
 		for comp in selected:
 			cwd, cmd = build_cargo_command(comp, target, cfg)
@@ -721,7 +1004,7 @@ def execute_build(cfg: BuildConfig) -> int:
 				continue
 			if cfg.mode not in ("check", "test") and target_os_from_triple(target) != detect_host_os() and cmd[0] == "cargo" and "zigbuild" not in cmd and "xwin" not in cmd:
 				print(f"  WARNING: cross-OS target {target} without `cross` or `cargo-zigbuild`; linker may fail", file=sys.stderr)
-			subprocess.run(cmd, cwd=str(cwd), env=env, check=True)
+			subprocess.run(cmd, cwd=str(cwd), env=t_env, check=True)
 			if cfg.mode not in ("check", "test"):
 				out_dir.mkdir(parents=True, exist_ok=True)
 				shutil.copy2(built_path, dest_path)
@@ -833,6 +1116,71 @@ class KeyPoller:
 		return keys
 
 
+	def poll_raw(self, timeout: float = TUI_TICK_SECONDS) -> List[str]:
+		"""Reads raw keypresses for text-input modals (returns UP/DOWN/TAB/ENTER/ESC/BACKSPACE/SPACE or CHAR:<c>)."""
+		events: List[str] = []
+		if os.name == "nt":
+			import msvcrt
+			deadline = time.monotonic() + timeout
+			while not msvcrt.kbhit():
+				remaining = deadline - time.monotonic()
+				if remaining <= 0:
+					return events
+				time.sleep(min(0.004, remaining))
+			while msvcrt.kbhit():
+				ch = msvcrt.getwch()
+				if ch in ("\x00", "\xe0"):
+					code = msvcrt.getwch()
+					mapped = {"H": "UP", "P": "DOWN", "K": "LEFT", "M": "RIGHT"}.get(code)
+					if mapped:
+						events.append(mapped)
+				elif ch == "\x1b":
+					events.append("ESC")
+				elif ch in ("\r", "\n"):
+					events.append("ENTER")
+				elif ch == "\t":
+					events.append("TAB")
+				elif ch in ("\x08", "\x7f"):
+					events.append("BACKSPACE")
+				elif ch == " ":
+					events.append("SPACE")
+				elif ch.isprintable():
+					events.append(f"CHAR:{ch}")
+			return events
+
+		if not sys.stdin.isatty():
+			return events
+		import select
+		rlist, _, _ = select.select([sys.stdin], [], [], timeout)
+		if not rlist:
+			return events
+		data = os.read(sys.stdin.fileno(), 64)
+		i = 0
+		while i < len(data):
+			b = data[i]
+			if b == 0x1B:
+				if i + 2 < len(data) and data[i + 1] == ord("["):
+					code = chr(data[i + 2])
+					mapped = {"A": "UP", "B": "DOWN", "D": "LEFT", "C": "RIGHT"}.get(code)
+					if mapped:
+						events.append(mapped)
+					i += 3
+					continue
+				events.append("ESC")
+			elif b in (0x0D, 0x0A):
+				events.append("ENTER")
+			elif b == 0x09:
+				events.append("TAB")
+			elif b in (0x08, 0x7F):
+				events.append("BACKSPACE")
+			elif b == 0x20:
+				events.append("SPACE")
+			elif 32 < b < 127:
+				events.append(f"CHAR:{chr(b)}")
+			i += 1
+		return events
+
+
 def _normalize_key_char(ch: str) -> str:
 	"""Maps raw ASCII characters to logical TUI navigation and action tokens."""
 	if ch in ("\x03", "\x1b"):
@@ -881,6 +1229,7 @@ class TuiState:
 		if not self.cfg.arches:
 			self.cfg.arches = [self.host_arch]
 		self.cursor = 0
+		self.scroll_offset = 0
 		self.status_msg = "Arrows/WASD: move  |  E: interact/toggle  |  Q: sub-action"
 		self.pending_prompt: Optional[str] = None  # "custom_target" | "features"
 		# Probe cache path and installed tools ONCE at startup so 30 FPS rendering never spawns subprocesses.
@@ -895,10 +1244,12 @@ class TuiState:
 		"""Builds the ordered list of interactive rows for the active mode."""
 		items: List[MenuRow] = [
 			MenuRow("mode", "mode", "Build Mode", "Q: cycle backwards"),
+			MenuRow("preset", "package_preset", "Package Scope (Complete / Partial)", "←→ / E: switch Complete, Core, Pkg-Host, SDK, or Partial"),
 		]
-		comp_pool = SDK_COMPONENTS if self.cfg.mode == "sdk" else COMPONENT_ORDER
-		for comp in comp_pool:
-			items.append(MenuRow("comp", comp, comp, "Q: select all / reset"))
+		if self.cfg.package_preset == "partial" and self.cfg.mode != "full":
+			comp_pool = SDK_COMPONENTS if self.cfg.mode == "sdk" else ("backend", "service", "cloud-node", "container", "rpx", "rel-lsp", "sdk-backend")
+			for comp in comp_pool:
+				items.append(MenuRow("comp", comp, comp, "Q: select all / reset"))
 		for os_name in SUPPORTED_OSES:
 			items.append(MenuRow("os", os_name, os_name, "Q: toggle multi-OS matrix"))
 		for arch in SUPPORTED_ARCHES:
@@ -916,6 +1267,7 @@ class TuiState:
 			MenuRow("opt", "dev_content", "--dev-content (full release)", "Q: toggle dry-run"),
 			MenuRow("opt", "dry_run", "Dry-Run Preview (--dry-run)", "Q: run build now"),
 			MenuRow("action", "build", "Start Build", "E: execute build plan"),
+			MenuRow("action", "test", "Run Tests (les / container / package / logger)", "E: run workspace cargo tests"),
 			MenuRow("action", "tools", "Check Toolchain & Targets", "E: inspect Rust, xwin, and LLVM tools"),
 			MenuRow("action", "quit", "Quit", "Esc: exit immediately"),
 		])
@@ -959,7 +1311,14 @@ class TuiState:
 		return None
 
 	def _cycle_row(self, row: MenuRow, step: int) -> None:
-		if row.kind == "mode":
+		if row.kind == "preset":
+			idx = (PACKAGE_PRESET_ORDER.index(self.cfg.package_preset) + step) % len(PACKAGE_PRESET_ORDER)
+			self.cfg.package_preset = PACKAGE_PRESET_ORDER[idx]
+			desc, comps = PACKAGE_PRESETS[self.cfg.package_preset]
+			if self.cfg.package_preset != "partial":
+				self.cfg.components = list(comps)
+			self.status_msg = f"Package Scope -> {desc}"
+		elif row.kind == "mode":
 			idx = (BUILD_MODES.index(self.cfg.mode) + step) % len(BUILD_MODES)
 			self.cfg.mode = BUILD_MODES[idx]
 			if self.cfg.mode == "sdk":
@@ -989,7 +1348,7 @@ class TuiState:
 					break
 
 	def _interact_row(self, row: MenuRow) -> Optional[str]:
-		if row.kind == "mode":
+		if row.kind in ("mode", "preset"):
 			self._cycle_row(row, 1)
 			return None
 		if row.kind == "comp":
@@ -1127,12 +1486,9 @@ def render_rich_dashboard(state: TuiState):
 	menu_table.add_column("Row", ratio=1)
 	menu_table.add_column("Val", justify="right")
 
-	window_size = 24
-	start = max(0, min(state.cursor - window_size // 2, max(0, len(rows) - window_size)))
-	end = min(len(rows), start + window_size)
-
 	section_titles = {
 		"mode": "BUILD MODE",
+		"preset": "PACKAGE SCOPE",
 		"comp": "COMPONENTS",
 		"os": "TARGET OS",
 		"arch": "ARCHITECTURES",
@@ -1140,14 +1496,40 @@ def render_rich_dashboard(state: TuiState):
 		"opt": "OPTIONS & CROSS-COMPILE",
 		"action": "ACTIONS",
 	}
+
+	# Flatten section headers + rows so scrolling accounts for exact visual line height on small terminals.
+	visual_items: List[Tuple[str, object]] = []
+	cursor_visual_idx = 0
 	last_kind: Optional[str] = None
-
-	for idx in range(start, end):
-		row = rows[idx]
+	for idx, row in enumerate(rows):
 		if row.kind != last_kind:
-			menu_table.add_row(Text(f"── {section_titles[row.kind]}", style="bold dim cyan"), Text(""))
+			visual_items.append(("header", section_titles[row.kind]))
 			last_kind = row.kind
+		if idx == state.cursor:
+			cursor_visual_idx = len(visual_items)
+		visual_items.append(("row", (idx, row)))
 
+	term_lines = shutil.get_terminal_size((120, 30)).lines
+	viewport = max(6, term_lines - 11)
+	if cursor_visual_idx < state.scroll_offset:
+		state.scroll_offset = max(0, cursor_visual_idx - 1)
+	elif cursor_visual_idx >= state.scroll_offset + viewport:
+		state.scroll_offset = cursor_visual_idx - viewport + 1
+	max_offset = max(0, len(visual_items) - viewport)
+	state.scroll_offset = max(0, min(state.scroll_offset, max_offset))
+
+	start_v = state.scroll_offset
+	end_v = min(len(visual_items), start_v + viewport)
+
+	if start_v > 0:
+		menu_table.add_row(Text(f"  ▲ {start_v} more above", style="dim yellow"), Text(""))
+
+	for kind_tag, payload in visual_items[start_v:end_v]:
+		if kind_tag == "header":
+			menu_table.add_row(Text(f"── {payload}", style="bold dim cyan"), Text(""))
+			continue
+
+		idx, row = payload  # type: ignore[misc]
 		is_focus = idx == state.cursor
 		prefix = "▸ " if is_focus else "  "
 		label_style = "bold black on bright_cyan" if is_focus else "white"
@@ -1162,15 +1544,20 @@ def render_rich_dashboard(state: TuiState):
 			box_icon = "[●]" if active else "[ ]"
 			row_text = Text(f"{prefix}{box_icon} {row.label}", style=label_style if is_focus else ("bold green" if active else "dim white"))
 		elif row.kind == "action":
-			icon = {"build": "▶", "tools": "⚙", "quit": "✖"}.get(row.key, "•")
+			icon = {"build": "▶", "test": "🧪", "tools": "⚙", "quit": "✖"}.get(row.key, "•")
 			act_style = "bold black on bright_green" if (is_focus and row.key == "build") else (
-				"bold black on bright_red" if (is_focus and row.key == "quit") else label_style
+				"bold black on bright_yellow" if (is_focus and row.key == "test") else (
+					"bold black on bright_red" if (is_focus and row.key == "quit") else label_style
+				)
 			)
 			row_text = Text(f"{prefix}{icon} {row.label}", style=act_style)
 		else:
 			row_text = Text(f"{prefix}{row.label}", style=label_style)
 
 		menu_table.add_row(row_text, Text(val_text, style="bold yellow" if is_focus else "cyan"))
+
+	if end_v < len(visual_items):
+		menu_table.add_row(Text(f"  ▼ {len(visual_items) - end_v} more below", style="dim yellow"), Text(""))
 
 	left_panel = Panel(
 		menu_table,
@@ -1270,6 +1657,8 @@ def render_rich_dashboard(state: TuiState):
 def _format_row_value(row: MenuRow, cfg: BuildConfig) -> str:
 	if row.kind == "mode":
 		return cfg.mode.upper()
+	if row.kind == "preset":
+		return cfg.package_preset.upper()
 	if row.kind == "custom":
 		return ", ".join(cfg.custom_targets) if cfg.custom_targets else "(none)"
 	if row.kind == "opt":
@@ -1325,7 +1714,29 @@ def launch_tui(initial: BuildConfig) -> Optional[BuildConfig]:
 					if outcome == "quit":
 						return None
 					if outcome == "build":
+						needs_pw = (
+							not state.cfg.dry_run
+							and (
+								state.cfg.mode == "full"
+								or "backend" in state.cfg.components
+								or "package-server" in state.cfg.components
+							)
+						)
+						if needs_pw:
+							proceed = run_password_modal(state.cfg, os.environ, live=live, poller=poller)
+							if not proceed:
+								state.status_msg = "Build cancelled from password prompt."
+								dirty = True
+								break
 						return state.cfg
+					if outcome == "test":
+						poller.__exit__(None, None, None)
+						live.stop()
+						run_workspace_tests(dry_run=state.cfg.dry_run)
+						input("\nPress Enter to return to RBE Build Studio...")
+						live.start()
+						poller.__enter__()
+						break
 					if outcome == "tools":
 						poller.__exit__(None, None, None)
 						live.stop()
@@ -1385,6 +1796,7 @@ def parse_args(argv: Sequence[str]) -> Tuple[BuildConfig, bool]:
 	parser.add_argument("--build-sdk", action="store_true", help="Build the RBE SDK bundle (sdk-backend, rpx, rel-lsp, bindings).")
 	parser.add_argument("--full-release", action="store_true", help="Run the full secure release pipeline.")
 	parser.add_argument("--check", action="store_true", help="Run `cargo check` instead of `cargo build`.")
+	parser.add_argument("--test-all", action="store_true", help="Run workspace cargo tests across les/, container/, package/, and engine/ and exit.")
 	parser.add_argument("--test", action="store_true", help="Run `cargo test` for selected components.")
 	parser.add_argument("--only", action="append", default=[], metavar="COMPONENT", help=f"Component ({', '.join(COMPONENT_ORDER)}). Repeatable.")
 	parser.add_argument("--os", action="append", default=[], choices=SUPPORTED_OSES, help="Target OS (repeatable).")
@@ -1466,6 +1878,7 @@ def parse_args(argv: Sequence[str]) -> Tuple[BuildConfig, bool]:
 		no_embed=ns.no_embed,
 		dev_content=ns.dev_content,
 		check_tools=ns.check_tools,
+		test_all=ns.test_all,
 		dry_run=ns.dry_run,
 	)
 

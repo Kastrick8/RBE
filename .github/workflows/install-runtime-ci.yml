@@ -3,19 +3,19 @@ name: Install Runtime CI
 on:
   push:
     paths:
-      - 'install-runtime/**'
-      - 'install-executor/**'
-      - 'install-request/**'
-      - 'library-registry/**'
-      - 'library-resolver/**'
+      - 'les/runtime/**'
+      - 'les/executor/**'
+      - 'les/request/**'
+      - 'package/registry/**'
+      - 'package/resolver/**'
       - '.github/workflows/install-runtime-ci.yml'
   pull_request:
     paths:
-      - 'install-runtime/**'
-      - 'install-executor/**'
-      - 'install-request/**'
-      - 'library-registry/**'
-      - 'library-resolver/**'
+      - 'les/runtime/**'
+      - 'les/executor/**'
+      - 'les/request/**'
+      - 'package/registry/**'
+      - 'package/resolver/**'
       - '.github/workflows/install-runtime-ci.yml'
   workflow_dispatch:
 
@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: install-runtime
+        working-directory: les/runtime
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -36,7 +36,7 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: install-runtime
+          workspaces: les/runtime
       - name: fmt check
         run: cargo fmt -- --check
       - name: clippy

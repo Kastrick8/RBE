@@ -3,11 +3,11 @@ name: Package Attestation CI
 on:
   push:
     paths:
-      - 'package-attestation/**'
+      - 'package/attestation/**'
       - '.github/workflows/package-attestation-ci.yml'
   pull_request:
     paths:
-      - 'package-attestation/**'
+      - 'package/attestation/**'
       - '.github/workflows/package-attestation-ci.yml'
   workflow_dispatch:
 

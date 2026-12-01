@@ -27,6 +27,8 @@ const CORE_REL_MODULES: &[(&str, &str)] = &[
 	("log", "Structured runtime logging (`log.info`, `log.warn`, `log.error`)."),
 	("private", "Typed Runtime ENV and private configuration accessors."),
 	("storage", "Environment Storage helpers (`storage.read`, `storage.write`)."),
+	("rbe.sys.les", "LES managed runtime & Language Cache namespace (`rbe.sys.les.lc.*`)."),
+	("rbe.sys.pkg-server", "Immutable package server storage namespace (`rbe.sys.pkg-server.am`, `rbe.sys.pkg-server.pkg_d`)."),
 ];
 
 /// Computes context-aware completion items for the cursor position in `source`.
@@ -66,7 +68,7 @@ pub fn complete_at(
 		),
 		(
 			SCRIPT_BUILTIN,
-			"Sandboxed managed script runner (`script.run`, `script.runPyPy`, `script.runRust`).",
+			"Sandboxed LES script runner for `.module` & `.service` (`script.run`, `script.runPyPy`, `script.runCodon`, and LES -> S `.sh`/`.bat`/`.ps1`).",
 		),
 		(
 			ARCHIVE_BUILTIN,

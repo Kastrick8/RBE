@@ -3,11 +3,11 @@ name: Project Package CI
 on:
   push:
     paths:
-      - 'project-package/**'
+      - 'package/project/**'
       - '.github/workflows/project-package-ci.yml'
   pull_request:
     paths:
-      - 'project-package/**'
+      - 'package/project/**'
       - '.github/workflows/project-package-ci.yml'
   workflow_dispatch:
 

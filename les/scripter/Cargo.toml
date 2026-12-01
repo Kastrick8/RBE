@@ -1,0 +1,11 @@
+[package]
+name = "les-scripter"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "LES -> S (Scripter): validated .sh, .bat, and .ps1 execution planning for RBE's container-runtime."
+
+[dependencies]
+les-core = { path = "../core" }
+serde.workspace = true
+thiserror.workspace = true

@@ -101,6 +101,8 @@ class BuildPyTests(unittest.TestCase):
 
 		# Move down to first component and press Q to select all components
 		state.handle_key("DOWN")
+		self.assertEqual(state.focused_row().kind, "preset")
+		state.handle_key("DOWN")
 		self.assertEqual(state.focused_row().kind, "comp")
 		state.handle_key("SUB")
 		self.assertEqual(len(state.cfg.components), len(rbe_build.COMPONENT_ORDER))
@@ -136,6 +138,52 @@ class BuildPyTests(unittest.TestCase):
 		self.assertTrue(open_tui)
 		rc = rbe_build.main(["--build-sdk", "--os", "linux", "--arch", "arm64", "--arch", "riscv64", "--dry-run"])
 		self.assertEqual(rc, 0)
+
+
+	def test_small_terminal_scroll_and_test_button(self) -> None:
+		import build
+		state = build.TuiState(build.BuildConfig(), host_os="windows", host_arch="x64")
+		rows = state.rows()
+		self.assertTrue(any(r.kind == "action" and r.key == "test" for r in rows))
+		state.cursor = len(rows) - 1
+		build.render_rich_dashboard(state)
+		self.assertGreater(state.scroll_offset, 0)
+		cfg, _ = build.parse_args(["--test-all", "--dry-run"])
+		self.assertTrue(cfg.test_all)
+		self.assertEqual(build.execute_build(cfg), 0)
+
+	def test_retro_password_modal_and_skip_checkbox(self) -> None:
+		import build
+		modal = build.PasswordModalState()
+		# Too short password fails validation
+		for ch in "short":
+			modal.handle_raw_key(f"CHAR:{ch}")
+		modal.focus = 3
+		self.assertIsNone(modal.handle_raw_key("ENTER"))
+		self.assertIn("12 characters", modal.error)
+		# Toggle "Skip password, I know what I'm doing" checkbox -> allows confirm
+		modal.focus = 2
+		modal.handle_raw_key("SPACE")
+		self.assertTrue(modal.skip_password)
+		modal.focus = 3
+		self.assertEqual(modal.handle_raw_key("ENTER"), "confirm")
+		# Ensure Rich modal renders cleanly
+		rendered = build.render_password_modal(modal)
+		self.assertIsNotNone(rendered)
+
+
+	def test_msvc_llvm_env_selects_clang_cl_for_x86_and_clang_for_arm64(self) -> None:
+		env_x64: dict[str, str] = {"XWIN_CROSS_COMPILER": "clang"}
+		rbe_build.configure_msvc_llvm_env("x86_64-pc-windows-msvc", env_x64)
+		self.assertEqual(env_x64.get("XWIN_CROSS_COMPILER"), "clang-cl")
+		self.assertIn("x86", env_x64.get("XWIN_ARCH", ""))
+		env_x86: dict[str, str] = {}
+		rbe_build.configure_msvc_llvm_env("i686-pc-windows-msvc", env_x86)
+		self.assertEqual(env_x86.get("XWIN_CROSS_COMPILER"), "clang-cl")
+		env_arm: dict[str, str] = {}
+		rbe_build.configure_msvc_llvm_env("aarch64-pc-windows-msvc", env_arm)
+		self.assertEqual(env_arm.get("XWIN_CROSS_COMPILER"), "clang")
+		self.assertIn("-DZSTD_NO_INTRINSICS", env_arm.get("CFLAGS", ""))
 
 
 if __name__ == "__main__":

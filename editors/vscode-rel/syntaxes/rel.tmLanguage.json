@@ -7,6 +7,7 @@
 		{ "include": "#strings" },
 		{ "include": "#directives" },
 		{ "include": "#methods" },
+		{ "include": "#rbe_sys" },
 		{ "include": "#keywords" },
 		{ "include": "#builtins" }
 	],
@@ -33,6 +34,11 @@
 				{ "name": "entity.name.function.http.rel", "match": "\\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\\b" }
 			]
 		},
+		"rbe_sys": {
+			"patterns": [
+				{ "name": "constant.other.namespace.rbe-sys.rel", "match": "\\brbe\\.sys\\.[a-zA-Z0-9_.-]+\\b" }
+			]
+		},
 		"keywords": {
 			"patterns": [
 				{ "name": "keyword.control.rel", "match": "\\b(fn|export|class|const|let|return|if|else|for|while|from|as|true|false|null)\\b" }
@@ -40,7 +46,7 @@
 		},
 		"builtins": {
 			"patterns": [
-				{ "name": "support.class.builtin.rel", "match": "\\b(workspace|script|archive|quickDB|net|json|time|log|private|storage)\\b" }
+				{ "name": "support.class.builtin.rel", "match": "\\b(builtins::script|workspace|script|archive|quickDB|net|json|time|log|private|storage)\\b" }
 			]
 		}
 	}

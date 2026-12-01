@@ -8,8 +8,8 @@ on:
       - 'engine/crates/backend/Cargo.toml'
       - 'engine/crates/sdk-package/**'
       - 'engine/Cargo.lock'
-      - 'install-runtime/src/lib.rs'
-      - 'install-executor/src/git_source.rs'
+      - 'les/runtime/src/lib.rs'
+      - 'les/executor/src/git_source.rs'
       - '.github/workflows/deployment-worker-ci.yml'
   pull_request:
     paths:
@@ -18,8 +18,8 @@ on:
       - 'engine/crates/backend/Cargo.toml'
       - 'engine/crates/sdk-package/**'
       - 'engine/Cargo.lock'
-      - 'install-runtime/src/lib.rs'
-      - 'install-executor/src/git_source.rs'
+      - 'les/runtime/src/lib.rs'
+      - 'les/executor/src/git_source.rs'
   workflow_dispatch:
 
 permissions:

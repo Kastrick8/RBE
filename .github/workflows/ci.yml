@@ -86,7 +86,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: install-orchestrator
+        working-directory: les/orchestrator
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -94,7 +94,7 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: install-orchestrator
+          workspaces: les/orchestrator
       - name: fmt check
         run: cargo fmt -- --check
       - name: clippy

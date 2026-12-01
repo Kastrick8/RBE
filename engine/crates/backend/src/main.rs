@@ -44,6 +44,38 @@ mod service_integrity {
     include!(concat!(env!("OUT_DIR"), "/service_integrity.rs"));
 }
 
+mod pkg_and_lib_integrity {
+    include!(concat!(env!("OUT_DIR"), "/pkg_and_lib_integrity.rs"));
+}
+
+fn verify_embedded_dep_sha256(dep_name: &str, expected_hex: &str) -> Result<(), String> {
+    if expected_hex.is_empty() {
+        return Ok(());
+    }
+    let exe_name = if cfg!(windows) {
+        format!("{dep_name}.exe")
+    } else {
+        dep_name.to_string()
+    };
+    let candidate = runtime_paths::binary_dir().join("dep").join(&exe_name);
+    if !candidate.exists() {
+        return Ok(());
+    }
+    let bytes = std::fs::read(&candidate)
+        .map_err(|e| format!("failed to read {}: {e}", candidate.display()))?;
+    use sha2::{Digest, Sha256};
+    let actual_hex = format!("{:x}", Sha256::digest(&bytes));
+    if !actual_hex.eq_ignore_ascii_case(expected_hex) {
+        return Err(format!(
+            "{} SHA-256 mismatch: expected {}, got {}",
+            candidate.display(),
+            expected_hex,
+            actual_hex
+        ));
+    }
+    Ok(())
+}
+
 static BACKEND_LOGGING_READY: AtomicBool = AtomicBool::new(false);
 
 fn is_error_book_code(raw: &str) -> bool {
@@ -259,6 +291,22 @@ async fn main() -> ExitCode {
         eprintln!("An interrupted update requires backend --update-recover before normal startup.");
         return ExitCode::FAILURE;
     }
+
+    // Verify embedded dep/lib and dep/rbe-package-server integrity hashes when bound at build time.
+    for (dep_name, expected) in [
+        ("lib", pkg_and_lib_integrity::EXPECTED_LIB_SHA256),
+        ("rbe-package-server", pkg_and_lib_integrity::EXPECTED_PACKAGE_SERVER_SHA256),
+    ] {
+        if let Err(err) = verify_embedded_dep_sha256(dep_name, expected) {
+            eprintln!("Integrity check failed for dep/{dep_name}: {err}");
+            return ExitCode::FAILURE;
+        }
+    }
+    let _rbe_boot_logger = rbe_logger::LoggerClient::start(None, true);
+    _rbe_boot_logger.banner(rbe_logger::MachineBanner::capture(
+        "rbe-backend",
+        format!("ver={} target={}", env!("RBE_VERSION"), env!("RBE_TARGET")),
+    ));
     if has("--auto-update") {
         if let Err(error) = api::admin_credentials::prepare_for_update() {
             eprintln!("Automatic update initialization failed: {error:#}");

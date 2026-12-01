@@ -3,15 +3,15 @@ name: Library Registry CI
 on:
   push:
     paths:
-      - 'library-registry/**'
-      - 'install-request/**'
-      - 'library-resolver/**'
+      - 'package/registry/**'
+      - 'les/request/**'
+      - 'package/resolver/**'
       - '.github/workflows/library-registry-ci.yml'
   pull_request:
     paths:
-      - 'library-registry/**'
-      - 'install-request/**'
-      - 'library-resolver/**'
+      - 'package/registry/**'
+      - 'les/request/**'
+      - 'package/resolver/**'
       - '.github/workflows/library-registry-ci.yml'
   workflow_dispatch:
 

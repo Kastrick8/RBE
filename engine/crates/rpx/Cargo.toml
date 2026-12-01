@@ -11,8 +11,8 @@ path = "src/main.rs"
 [dependencies]
 sdk-package = { path = "../sdk-package" }
 atomic-io = { path = "../../../atomic-io" }
-rbe-install-executor = { path = "../../../install-executor" }
-rbe-install-runtime = { path = "../../../install-runtime" }
+rbe-install-executor = { path = "../../../les/executor" }
+rbe-install-runtime = { path = "../../../les/runtime" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"

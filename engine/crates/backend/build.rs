@@ -23,6 +23,8 @@ mod build_version;
 fn main() {
     println!("cargo:rerun-if-env-changed=RBE_CONTAINER_BIN_PATH");
     println!("cargo:rerun-if-env-changed=RBE_SERVICE_BIN_PATH");
+    println!("cargo:rerun-if-env-changed=RBE_PACKAGE_SERVER_BIN_PATH");
+    println!("cargo:rerun-if-env-changed=RBE_LIB_BIN_PATH");
     println!("cargo:rerun-if-env-changed=RBE_CONTAINER_SIGNING_PRIVATE_KEY");
     println!("cargo:rerun-if-env-changed=RBE_BUILD_ID");
     println!("cargo:rerun-if-env-changed=RBE_BUILD_TRACE");
@@ -99,6 +101,31 @@ fn main() {
          pub const CONTAINER_PUBLIC_KEY_HEX: &str = \"{public_key}\";\n\
          pub const CONTAINER_SIGNATURE_HEX: &str = \"{signature}\";\n"
     );
+
+    let pkg_srv_hash = std::env::var("RBE_PACKAGE_SERVER_BIN_PATH")
+        .ok()
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+        .map(|p| {
+            println!("cargo:rerun-if-changed={}", p.display());
+            sha256_file(&p).expect("failed to SHA-256 package-server binary")
+        })
+        .unwrap_or_default();
+    let lib_hash = std::env::var("RBE_LIB_BIN_PATH")
+        .ok()
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+        .map(|p| {
+            println!("cargo:rerun-if-changed={}", p.display());
+            sha256_file(&p).expect("failed to SHA-256 dep/lib binary")
+        })
+        .unwrap_or_default();
+    let extra_literal = format!(
+        "pub const EXPECTED_PACKAGE_SERVER_SHA256: &str = {pkg_srv_hash:?};\n         pub const EXPECTED_LIB_SHA256: &str = {lib_hash:?};\n"
+    );
+    fs::write(Path::new(&out_dir).join("pkg_and_lib_integrity.rs"), extra_literal)
+        .expect("failed to write pkg_and_lib_integrity.rs");
+
     fs::write(&integrity_dest, source_literal).unwrap_or_else(|err| {
         panic!("backend/build.rs: failed to write generated container integrity source: {err}")
     });

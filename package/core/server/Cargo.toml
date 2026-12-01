@@ -1,0 +1,29 @@
+[package]
+name = "rbe-package-server"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Self-hosted RBE package registry server with package.host config, port+1 Control Gateway, immutable rbe.sys.pkg-server storage, hardcoded AuthN->AuthZ + TRUSTED-USER AM cycle, IDTID enforcement, Cloudflare DNS, Range downloads, and SSE"
+
+[dependencies]
+atomic-io = { path = "../../../atomic-io" }
+axum = "0.8"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+fs2 = "0.4"
+futures-util = "0.3"
+hex = "0.4"
+rand = "0.8"
+rbe-logger = { path = "../../../engine/crates/logger" }
+rbe-package-client = { path = "../client" }
+rbe-package-idtid = { path = "../idtid" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "sync"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+
+[dev-dependencies]
+rbe-package-downloader = { path = "../downloader" }
+url = "2"

@@ -3,11 +3,11 @@ name: Install Request CI
 on:
   push:
     paths:
-      - 'install-request/**'
+      - 'les/request/**'
       - '.github/workflows/install-request-ci.yml'
   pull_request:
     paths:
-      - 'install-request/**'
+      - 'les/request/**'
       - '.github/workflows/install-request-ci.yml'
   workflow_dispatch:
 
@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: install-request
+        working-directory: les/request
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -28,7 +28,7 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: install-request
+          workspaces: les/request
       - name: fmt check
         run: cargo fmt -- --check
       - name: clippy

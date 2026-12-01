@@ -14,6 +14,8 @@ This directory is the authoritative user-facing documentation for the current RB
 - [`hot-reload.md`](hot-reload.md) — Sub-second dev-mode hot reload (`ArcSwap` + `notify` 75 ms debounce + incremental `SymbolDependencyGraph`).
 - [`binary-updates.md`](binary-updates.md) — first-run admin setup, binary-only version tags, verified downloads and opt-in standalone updates.
 - [`linux-builds.md`](linux-builds.md) — Linux build prerequisites, Windows/MSVC cross-builds through cargo-xwin, LLVM archiver/linker defaults, `--check-tools`, corrupt rustup cache recovery, and the build-tool CI contract.
+- [`rbe-sys-runtimes.md`](rbe-sys-runtimes.md) — **LES (Language Executor System)** managed runtimes (`les/`), OS/hardware-gated Node.js/Bun.js, Python/PyPy/Codon, and `LES -> S` Scripter (`.sh`, `.bat`, `.ps1`).
+- [`../todo.md`](../todo.md) — Active backlog including `.rbe.docker` + `settings.json` Admin-gated container/VM isolation.
 - [`library-system.md`](library-system.md) — external libraries and the current project package/install architecture, including `package.rbe.yaml`, lockfile activation, managed `rbe.sys.*` tools, package attestation, durable install sessions, and controlled dependency hydration.
 - [`library-host.md`](library-host.md) — Library Host purpose, trust boundary, and the internal `container --library-worker-proxy` execution mode.
 - [`oid-compiler-cache.md`](oid-compiler-cache.md) — OID address space, one-index layout, RPX bindings, native Service assembly, diagnostics, and Vault-attested cache security.

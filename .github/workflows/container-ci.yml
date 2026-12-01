@@ -3,11 +3,11 @@ name: Container CI
 on:
   push:
     paths:
-      - 'container-runtime/**'
+      - 'container/**'
       - '.github/workflows/container-ci.yml'
   pull_request:
     paths:
-      - 'container-runtime/**'
+      - 'container/**'
       - '.github/workflows/container-ci.yml'
   workflow_dispatch:
 
@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 45
     defaults:
       run:
-        working-directory: container-runtime
+        working-directory: container
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -32,7 +32,7 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: container-runtime
+          workspaces: container
       - name: fmt check
         run: cargo fmt --all -- --check
       - name: check

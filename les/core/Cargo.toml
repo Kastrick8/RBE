@@ -1,0 +1,10 @@
+[package]
+name = "les-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Core runtime identity catalog, OS/hardware compatibility checks, and admission policies for RBE's Language Executor System (LES)."
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,36 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"title": "RBE Client Package Manifest (package.rbe.json)",
+	"type": "object",
+	"required": ["name", "version"],
+	"properties": {
+		"format": { "type": "integer", "const": 1 },
+		"name": { "type": "string" },
+		"version": { "type": "string" },
+		"registry": {
+			"type": "object",
+			"required": ["url"],
+			"properties": {
+				"url": { "type": "string", "format": "uri" },
+				"authTokenEnv": { "type": "string" },
+				"allowInsecureLoopback": { "type": "boolean", "default": false }
+			}
+		},
+		"scopedRegistries": {
+			"type": "object",
+			"additionalProperties": {
+				"type": "object",
+				"required": ["url"],
+				"properties": {
+					"url": { "type": "string", "format": "uri" },
+					"authTokenEnv": { "type": "string" },
+					"allowInsecureLoopback": { "type": "boolean", "default": false }
+				}
+			}
+		},
+		"packages": {
+			"type": "object",
+			"additionalProperties": true
+		}
+	}
+}

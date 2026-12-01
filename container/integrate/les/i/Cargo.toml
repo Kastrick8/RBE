@@ -1,0 +1,16 @@
+[package]
+name = "container-les-integration"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Container integration for RBE's Language Executor System (LES): builtins::script (.module + .service), settings.json `les` config, `^^` generation version specs, and rbe.sys.les.lc language cache."
+
+[dependencies]
+les-core = { path = "../../../../les/core" }
+les-scripter = { path = "../../../../les/scripter" }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+thiserror = "2"
+
+[dev-dependencies]
+serde_json = "1"

@@ -3,11 +3,11 @@ name: Install Executor CI
 on:
   push:
     paths:
-      - 'install-executor/**'
+      - 'les/executor/**'
       - '.github/workflows/install-executor-ci.yml'
   pull_request:
     paths:
-      - 'install-executor/**'
+      - 'les/executor/**'
       - '.github/workflows/install-executor-ci.yml'
   workflow_dispatch:
 
@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: install-executor
+        working-directory: les/executor
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -28,7 +28,7 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: install-executor
+          workspaces: les/executor
       - name: fmt check
         run: cargo fmt -- --check
       - name: clippy

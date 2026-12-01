@@ -1,0 +1,60 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"title": "RBE Package Host (package.host)",
+	"type": "object",
+	"required": ["format", "mode", "port", "publicBaseUrl", "storage"],
+	"properties": {
+		"format": { "type": "integer", "const": 1 },
+		"mode": { "type": "string", "enum": ["local", "domain"] },
+		"bind": { "type": "string", "default": "127.0.0.1" },
+		"port": { "type": "integer", "minimum": 1, "maximum": 65534 },
+		"publicBaseUrl": { "type": "string", "format": "uri" },
+		"controlGateway": {
+			"type": "object",
+			"properties": {
+				"portOffset": { "type": "integer", "default": 1 },
+				"bind": { "type": "string", "default": "127.0.0.1" },
+				"prefix": { "type": "string", "default": "/rbe/control" },
+				"allowRemoteAdmin": { "type": "boolean", "default": false }
+			}
+		},
+		"domain": {
+			"type": "object",
+			"required": ["hostname", "dnsProvider"],
+			"properties": {
+				"hostname": { "type": "string" },
+				"publicIpv4": { "type": "string" },
+				"publicIpv6": { "type": "string" },
+				"dnsProvider": { "type": "string", "enum": ["manual", "cloudflare"] },
+				"cloudflare": {
+					"type": "object",
+					"required": ["zoneId", "apiTokenEnv"],
+					"properties": {
+						"zoneId": { "type": "string" },
+						"apiTokenEnv": { "type": "string" },
+						"proxied": { "type": "boolean", "default": true }
+					}
+				},
+				"tls": { "type": "string", "enum": ["acme-dns01", "acme-http01", "reverse-proxy"] }
+			}
+		},
+		"security": {
+			"type": "object",
+			"properties": {
+				"visibility": { "type": "string", "enum": ["private", "public"], "default": "private" },
+				"requireIdtid": { "type": "boolean", "default": true },
+				"idtidHeader": { "type": "string", "default": "x-package-intruder" },
+				"ipAllowlist": { "type": "array", "items": { "type": "string" } },
+				"ipDenylist": { "type": "array", "items": { "type": "string" } }
+			}
+		},
+		"storage": {
+			"type": "object",
+			"required": ["dataDir"],
+			"properties": {
+				"dataDir": { "type": "string" },
+				"maxArtifactBytes": { "type": "integer", "default": 134217728 }
+			}
+		}
+	}
+}

@@ -8,8 +8,8 @@ publish.workspace = true
 core-lib = { path = "../core" }
 service-runtime = { path = "../service-runtime" }
 atomic-io = { path = "../../../atomic-io" }
-container-runtime-core = { path = "../../../container-runtime/crates/container-runtime-core" }
-ipc-protocol = { path = "../../../container-runtime/crates/ipc-protocol" }
+container-runtime-core = { path = "../../../container/crates/container-runtime-core" }
+ipc-protocol = { path = "../../../container/crates/ipc-protocol" }
 axum = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -29,4 +29,4 @@ wasm-encoder = "0.248"
 
 [dev-dependencies]
 wasmparser = "0.248"
-execution-engine = { path = "../../../container-runtime/crates/execution-engine" }
+execution-engine = { path = "../../../container/crates/execution-engine" }

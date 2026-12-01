@@ -18,6 +18,7 @@ name = "deployment-worker"
 path = "src/deployment_worker_main.rs"
 
 [dependencies]
+rbe-logger = { path = "../logger" }
 api = { path = "../api" }
 core-lib = { path = "../core" }
 config = { path = "../config" }
@@ -30,12 +31,12 @@ vault-process = { path = "../../../vault-process" }
 atomic-io = { path = "../../../atomic-io" }
 runtime-paths = { path = "../../../runtime-paths" }
 error-client = { path = "../../../error-client" }
-rbe-install-request = { path = "../../../install-request" }
-rbe-install-runtime = { path = "../../../install-runtime" }
-rbe-library-resolver = { path = "../../../library-resolver" }
+rbe-install-request = { path = "../../../les/request" }
+rbe-install-runtime = { path = "../../../les/runtime" }
+rbe-library-resolver = { path = "../../../package/resolver" }
 route-engine = { path = "../route-engine" }
 sdk-package = { path = "../sdk-package" }
-ipc-protocol = { path = "../../../container-runtime/crates/ipc-protocol" }
+ipc-protocol = { path = "../../../container/crates/ipc-protocol" }
 axum = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

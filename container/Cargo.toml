@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+	"crates/sandbox-primitives",
+	"crates/resource-limits",
+	"crates/execution-engine",
+	"crates/ipc-protocol",
+	"crates/container-runtime-core",
+	"crates/container-bin",
+	"crates/environments",
+	"integrate/les/i",
+	"integrate/service/i",
+	"integrate/backend/i",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
