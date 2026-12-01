@@ -166,11 +166,7 @@ Current direct callers include engine, Container, Vault, and storage/journal com
 
 ### Logger
 
-Current design has two roles in one Cargo package:
-- the `rbe_logger` library API / `LoggerClient`, linked into producer processes;
-- the `rbe-logger` sibling daemon executable, which reads stdin and renders frames.
-
-Keep the existing `rbe-logger` name and component structure. If its daemon entrypoint is hosted by `lib.exe`, expose that through the existing component interface rather than inventing new `client`/`server` crate names. Do not route all error reporting through this logger; `error-client` is a separate shared error-report queue client.
+Keep `rbe-logger` as its existing component. Do not split it into client/server packages, rename its Cargo package, or reclassify it as a separate library crate as part of this naming audit. The only planned change is to make its existing component available through the internal `lib.exe logger` command, preserving its current implementation and integration.
 
 ### Cloud Node
 
@@ -180,7 +176,7 @@ Cloud Node is a separate deployment product. Its binary has its own command pars
 
 1. Approve the naming rules and the proposed names in this audit.
 2. Resolve the three process-boundary decisions: install resolver IPC, atomic-io ownership, and logger daemon embedding.
-3. Rename the most misleading packages first: `service-runtime`, `rbe-install-runtime`, `rbe-library-installer`, `rbe-library-registry`, `rbe-package-manager`, `sdk-backend`, `route-engine`, `core-lib`, and the logger client/server targets.
+3. Rename the most misleading packages first: `service-runtime`, `rbe-install-runtime`, `rbe-library-installer`, `rbe-library-registry`, `rbe-package-manager`, `sdk-backend`, `route-engine`, and `core-lib`. Keep `rbe-logger` unchanged.
 4. Update Cargo package names, Rust crate imports, workspace membership/dependency aliases, CI workflows, build.py component registry, release artifact names, docs, and tests as one dependency-aware change set.
 5. Only then implement the `lib.exe` component host and Build.py UI. Keep Cloud Node and RPX separate throughout.
 6. Run focused checks for each workspace and each independent package; do not claim the reconstruction is complete until cross-workspace builds, packaged artifact names, and process startup are verified.
