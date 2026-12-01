@@ -39,7 +39,7 @@ These are not ordinary user-facing installed tools. They are started or called b
 
 | Internal component | Intended caller | Current source | Boundary notes |
 |---|---|---|---|
-| Logger daemon | `backend.exe` and other RBE processes through their logger client | `engine/crates/logger` | Host the daemon loop in lib.exe. Keep a small client API linked into each process that emits log frames. Do not conflate logging with error reporting. |
+| Logger daemon | `backend.exe` and other RBE processes through their logger client | `engine/crates/logger` | Keep the existing `rbe-logger` component unchanged. Expose its internal daemon mode through `lib.exe logger`; preserve the current producer-side integration. Do not conflate logging with error reporting. |
 | Atomic I/O | Backend, Container, Vault, and other current direct callers | `atomic-io` | Intended to be included under lib.exe, but the current crate is a shared library linked directly into multiple processes. Exclusive process ownership requires an IPC service and migration of every caller. This is a design gate, not a simple relocation. |
 | Install request contracts | Install host / backend boundary | `les/request` (`rbe-install-request`) | Shared request/serialization contract. No network or process side effects. |
 | Install executor | Install host | `les/executor` (`rbe-install-executor`) | Owns trusted execution/security contracts and bounded worker execution. |
@@ -124,7 +124,7 @@ The final build configuration should distinguish:
 ## Implementation sequence
 
 1. Finalize the repository-wide crate naming audit and approve names.
-2. Define the logger daemon library entrypoint so both its standalone development target (if retained) and lib.exe can invoke the same implementation. The release packaging target can then be switched to the internal lib component.
+2. Integrate the existing `rbe-logger` component into the internal `lib.exe logger` command without renaming or splitting its crate. The release packaging target can then be switched to the internal lib component.
 3. Define the backend ↔ lib IPC contract for install requests and resolver-produced plans.
 4. Decide whether Atomic I/O is a true lib-hosted IPC service or a shared linked library. Do not claim exclusive lib ownership while direct callers remain.
 5. Refactor the Package Server, REL LSP, and SDK entrypoints into callable component functions; preserve their command-specific argument/help behaviour.
@@ -138,7 +138,7 @@ The final build configuration should distinguish:
 - `rpx.exe`, `backend.exe`, `container.exe`, and `service.exe` remain separate.
 - A build's `lib.exe` accurately reports only the components compiled into it.
 - Public commands and internal components are visibly distinct.
-- Logger daemon is started by backend through lib.exe; producer processes retain a lightweight logger client.
+- The existing `rbe-logger` component is invoked through `lib.exe logger`; preserve producer-side integration.
 - Error reporting remains separate: every process that needs it can link `error-client` directly; backend is not a mandatory relay for error reports.
 - Install client components execute validated backend-produced plans without linking the backend resolver implementation.
 - Atomic I/O ownership is explicitly decided and every caller follows that decision.
