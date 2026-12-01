@@ -424,6 +424,7 @@ impl PkgServerStorage {
 fn acquire_exclusive_lock(path: &Path) -> Result<File, StorageError> {
 	let file = OpenOptions::new()
 		.create(true)
+		.truncate(false)
 		.read(true)
 		.write(true)
 		.open(path)?;

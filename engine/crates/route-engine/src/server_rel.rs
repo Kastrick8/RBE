@@ -320,8 +320,8 @@ impl<'a> ServerParser<'a> {
         let start_index = self.pos;
         let start_token = self.tokens[start_index].clone();
         let mut body_start = None;
-        for index in start_index..self.tokens.len() {
-            match &self.tokens[index].kind {
+        for (index, token) in self.tokens.iter().enumerate().skip(start_index) {
+            match &token.kind {
                 TokenKind::LBrace => {
                     body_start = Some(index);
                     break;
@@ -542,8 +542,8 @@ impl<'a> ServerParser<'a> {
         }
 
         let mut depth = 0usize;
-        for index in start..self.tokens.len() {
-            let kind = &self.tokens[index].kind;
+        for (index, token) in self.tokens.iter().enumerate().skip(start) {
+            let kind = &token.kind;
             if same_token_variant(kind, &open) {
                 depth += 1;
             } else if same_token_variant(kind, &close) {

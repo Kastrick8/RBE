@@ -113,18 +113,10 @@ pub struct SignedIdtidHeaders {
 }
 
 /// Enforces that `IDTID` and machine telemetry never cross an unencrypted channel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct IdtidTransportPolicy {
 	/// Allows plain `http://` ONLY for loopback (`127.0.0.1`, `localhost`, `::1`).
 	pub allow_insecure_loopback: bool,
-}
-
-impl Default for IdtidTransportPolicy {
-	fn default() -> Self {
-		Self {
-			allow_insecure_loopback: false,
-		}
-	}
 }
 
 impl IdtidTransportPolicy {
@@ -355,10 +347,12 @@ mod tests {
 
 	#[test]
 	fn blocks_plaintext_http_and_verifies_post_tls_signature() {
-		let mut telemetry = MachineTelemetry::default();
-		telemetry.ipv4 = Some("192.168.1.50".to_string());
-		telemetry.ipv6 = Some("2001:db8::1".to_string());
-		telemetry.recorded_os_bandwidth_bps = 150 * 1024 * 1024;
+		let telemetry = MachineTelemetry {
+			ipv4: Some("192.168.1.50".to_string()),
+			ipv6: Some("2001:db8::1".to_string()),
+			recorded_os_bandwidth_bps: 150 * 1024 * 1024,
+			..MachineTelemetry::default()
+		};
 
 		let id = SealedMachineIdentity::generate(Some("os-seed"), telemetry);
 		assert_eq!(id.recommended_chunk_bytes(), 512 * 1024);

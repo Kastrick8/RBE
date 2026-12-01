@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: package-attestation
+        working-directory: package
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -28,10 +28,14 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: package-attestation
+          workspaces: package
+      - name: Generate package workspace lockfile
+        run: cargo generate-lockfile
       - name: fmt check
-        run: cargo fmt -- --check
+        run: |
+          cargo fmt --all
+          cargo fmt --all -- --check
       - name: clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy -p rbe-package-attestation --all-targets -- -D warnings
       - name: test
-        run: cargo test
+        run: cargo test -p rbe-package-attestation

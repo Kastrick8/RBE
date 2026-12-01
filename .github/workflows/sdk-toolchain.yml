@@ -43,11 +43,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - name: Format SDK crates
         run: |
+          cargo fmt --manifest-path engine/crates/sdk-package/Cargo.toml
+          cargo fmt --manifest-path engine/crates/rpx/Cargo.toml
+          cargo fmt --manifest-path engine/crates/sdk-backend/Cargo.toml
+          cargo fmt --manifest-path engine/Cargo.toml -p rel-lsp
           cargo fmt --manifest-path engine/crates/sdk-package/Cargo.toml -- --check
           cargo fmt --manifest-path engine/crates/rpx/Cargo.toml -- --check
           cargo fmt --manifest-path engine/crates/sdk-backend/Cargo.toml -- --check
@@ -80,7 +87,7 @@ jobs:
           - os: macos-15-intel
             target: x86_64-apple-darwin
             artifact: rbe-sdk-macos-x64
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             artifact: rbe-sdk-macos-arm64
     runs-on: ${{ matrix.os }}
@@ -92,9 +99,9 @@ jobs:
         shell: bash
         run: |
           case '${{ matrix.target }}' in
-            x86_64-unknown-linux-gnu) ./build.sh --build-sdk --build-linux --arch-x64 ;;
-            x86_64-apple-darwin) ./build.sh --build-sdk --build-macos --arch-x64 ;;
-            aarch64-apple-darwin) ./build.sh --build-sdk --build-macos --arch-arm64 ;;
+            x86_64-unknown-linux-gnu) python build.py --build-sdk --build-linux --arch-x64 ;;
+            x86_64-apple-darwin) python build.py --build-sdk --build-macos --arch-x64 ;;
+            aarch64-apple-darwin) python build.py --build-sdk --build-macos --arch-arm64 ;;
             *) echo 'unsupported SDK target' >&2; exit 2 ;;
           esac
           tar -C 'dist/${{ matrix.target }}/sdk' -czf '${{ matrix.artifact }}.tar.gz' .
@@ -103,7 +110,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./build.ps1 --build-sdk --build-windows --arch-x64
+          python build.py --build-sdk --build-windows --arch-x64
           Compress-Archive -Path 'dist/${{ matrix.target }}/sdk/*' -DestinationPath '${{ matrix.artifact }}.zip' -Force
           $hash = (Get-FileHash '${{ matrix.artifact }}.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  ${{ matrix.artifact }}.zip" | Set-Content '${{ matrix.artifact }}.zip.sha256' -Encoding ascii

@@ -243,11 +243,10 @@ impl PackageDownloader {
 			let elapsed_secs = started.elapsed().as_secs_f64().max(0.001);
 			let session_bytes = downloaded.saturating_sub(resumed_from);
 			let bps = (session_bytes as f64 / elapsed_secs) as u64;
-			let percent = if req.expected_size == 0 {
-				100
-			} else {
-				((downloaded.saturating_mul(100)) / req.expected_size).min(100) as u8
-			};
+			let percent = downloaded
+				.saturating_mul(100)
+				.checked_div(req.expected_size)
+				.map_or(100, |value| value.min(100) as u8);
 
 			on_progress(DownloadProgressFrame {
 				frame_id: frame_id.clone(),

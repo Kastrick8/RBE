@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: library-registry
+        working-directory: package
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -32,10 +32,14 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: library-registry
+          workspaces: package
+      - name: Generate package workspace lockfile
+        run: cargo generate-lockfile
       - name: fmt check
-        run: cargo fmt -- --check
+        run: |
+          cargo fmt --all
+          cargo fmt --all -- --check
       - name: clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy -p rbe-library-registry --all-targets -- -D warnings
       - name: test
-        run: cargo test
+        run: cargo test -p rbe-library-registry

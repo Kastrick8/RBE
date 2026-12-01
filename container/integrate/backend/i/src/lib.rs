@@ -191,8 +191,10 @@ mod tests {
 			os: HostOs::Linux,
 			arch: HostArch::X86_64,
 		};
-		let mut settings = LesSettings::default();
-		settings.enable = true;
+		let mut settings = LesSettings {
+			enable: true,
+			..LesSettings::default()
+		};
 		settings.scripter.language_to_have = vec![
 			"nodejs:24.x.x^^".to_string(),
 			"python".to_string(),

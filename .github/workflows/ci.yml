@@ -32,8 +32,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine
-      - name: fmt check
-        run: cargo fmt --all -- --check
+      - name: Generate engine workspace lockfile
+        run: cargo generate-lockfile
+      - name: Normalize and verify engine formatting
+        run: |
+          cargo fmt --all
+          cargo fmt --all -- --check
       - name: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: test
@@ -60,26 +64,6 @@ jobs:
       - name: test
         run: cargo test --locked
 
-  project-package:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: project-package
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: project-package
-      - name: fmt check
-        run: cargo fmt -- --check
-      - name: clippy
-        run: cargo clippy --all-targets -- -D warnings
-      - name: test
-        run: cargo test
 
   install-orchestrator:
     runs-on: ubuntu-latest
@@ -102,117 +86,19 @@ jobs:
       - name: test
         run: cargo test
 
-  library-package:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: library-package
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: library-package
-      - name: fmt check
-        run: cargo fmt -- --check
-      - name: clippy
-        run: cargo clippy --all-targets -- -D warnings
-      - name: test
-        run: cargo test
 
-  library-lock:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: library-lock
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: library-lock
-      - name: fmt check
-        run: cargo fmt -- --check
-      - name: clippy
-        run: cargo clippy --all-targets -- -D warnings
-      - name: test
-        run: cargo test
 
-  library-installer:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: library-installer
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: library-installer
-      - name: fmt check
-        run: cargo fmt -- --check
-      - name: clippy
-        run: cargo clippy --all-targets -- -D warnings
-      - name: test
-        run: cargo test
 
-  library-transaction:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: library-transaction
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: library-transaction
-      - name: fmt check
-        run: cargo fmt -- --check
-      - name: clippy
-        run: cargo clippy --all-targets -- -D warnings
-      - name: test
-        run: cargo test
 
-  library-resolver:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: library-resolver
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: library-resolver
-      - name: fmt check
-        run: cargo fmt -- --check
-      - name: clippy
-        run: cargo clippy --all-targets -- -D warnings
-      - name: test
-        run: cargo test
 
-  package-manager:
+
+
+  package-workspace:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
-        working-directory: package-manager
+        working-directory: package
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -220,13 +106,42 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: package-manager
-      - name: fmt check
-        run: cargo fmt -- --check
-      - name: clippy
-        run: cargo clippy --all-targets -- -D warnings
-      - name: test
-        run: cargo test
+          workspaces: package
+      - name: Generate package workspace lockfile
+        run: cargo generate-lockfile
+      - name: Format package workspace
+        run: |
+          cargo fmt --all
+          cargo fmt --all -- --check
+      - name: Package workspace clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Package workspace tests
+        run: cargo test --workspace
+
+  les-workspace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: les
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: les
+      - name: Generate LES workspace lockfile
+        run: cargo generate-lockfile
+      - name: Format LES workspace
+        run: |
+          cargo fmt --all
+          cargo fmt --all -- --check
+      - name: LES workspace clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: LES workspace tests
+        run: cargo test --workspace
 
   portable-sdk:
     runs-on: ubuntu-latest

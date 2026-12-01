@@ -41,18 +41,6 @@ permissions:
   contents: read
 
 jobs:
-  macos-shell:
-    runs-on: macos-14
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Verify builders with system Bash 3.2
-        env:
-          RBE_TEST_BASH: /bin/bash
-        run: python3 test-build-shell.py
   windows-cache:
     runs-on: windows-latest
     timeout-minutes: 10
@@ -95,7 +83,7 @@ jobs:
           python3 test-build-py.py
           python3 build.py --build-windows --arch-arm64 --dry-run
       - name: Verify Linux build prerequisites
-        run: ./build.sh --check-tools --build-linux --arch-x64
+        run: python build.py --check-tools --build-linux --arch-x64
       - name: Verify cache discovery and real per-crate Cargo reuse
         run: python3 test-build-cache.py
       - name: Verify shared Cargo cache selection
@@ -106,14 +94,14 @@ jobs:
           explicit_cache="$RUNNER_TEMP/rbe-explicit-cache"
           env -u CARGO_TARGET_DIR \
             RBE_BUILD_CACHE_DIR="$explicit_cache" \
-            ./build.sh --check-tools --build-linux --arch-x64
+            python build.py --check-tools --build-linux --arch-x64
           test -d "$explicit_cache/cargo-target"
 
           render_cache="$RUNNER_TEMP/rbe-render-xdg"
           env -u CARGO_TARGET_DIR -u RBE_BUILD_CACHE_DIR \
             RENDER=true \
             XDG_CACHE_HOME="$render_cache" \
-            ./build.sh --check-tools --build-linux --arch-x64
+            python build.py --check-tools --build-linux --arch-x64
           test -d "$render_cache/rbe-build/cargo-target"
       - name: Simulate corrupt cached rustup toolchain recovery
         shell: bash

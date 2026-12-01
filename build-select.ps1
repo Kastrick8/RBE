@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 
 $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $EngineDir = Join-Path $RepoRoot 'engine'
-$ContainerDir = Join-Path $RepoRoot 'container-runtime'
+$ContainerDir = Join-Path $RepoRoot 'container'
 $SdkSourceDir = Join-Path $RepoRoot 'sdk'
 $DistRoot = Join-Path $RepoRoot 'dist'
 

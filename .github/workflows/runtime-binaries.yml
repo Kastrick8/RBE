@@ -61,7 +61,7 @@ jobs:
             target: x86_64-pc-windows-msvc
           - os: macos-15-intel
             target: x86_64-apple-darwin
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     env:
@@ -83,14 +83,8 @@ jobs:
             engine -> ../.cache/rbe-build/cargo-target
             container -> ../.cache/rbe-build/cargo-target
           cache-on-failure: true
-      - name: Build deferred-admin runtime (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: bash ./build.sh --deny-admin-setup --target=${{ matrix.target }}
-      - name: Build deferred-admin runtime (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./build.ps1 --deny-admin-setup --target=${{ matrix.target }}
+      - name: Build deferred-admin runtime with the cross-platform build driver
+        run: python build.py --full-release --deny-admin-setup --target=${{ matrix.target }}
       - name: Test credentials, updates, and local archive capabilities
         env:
           RBE_DENY_ADMIN_SETUP: '1'

@@ -243,6 +243,9 @@ impl ContainerTaskLoader {
     }
 }
 
+type RetiredTaskRef = ([u8; 32], std::sync::Weak<LoadedTaskImage>);
+type RetiredTasksByRuntimeImage = BTreeMap<[u8; 32], Vec<RetiredTaskRef>>;
+
 #[derive(Default)]
 struct RuntimeImageTaskRegistryState {
     tables: BTreeMap<[u8; 32], Arc<RuntimeImageTaskTable>>,
@@ -250,7 +253,7 @@ struct RuntimeImageTaskRegistryState {
     /// after the backend has explicitly retired it.
     retired: std::collections::BTreeSet<[u8; 32]>,
     /// Weak references keep retirement accounting without keeping Tasks alive.
-    retired_tasks: BTreeMap<[u8; 32], Vec<([u8; 32], std::sync::Weak<LoadedTaskImage>)>>,
+    retired_tasks: RetiredTasksByRuntimeImage,
 }
 
 #[derive(Clone, Default)]

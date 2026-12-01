@@ -6,8 +6,6 @@ __pycache__/
 **/*.key
 /dist/**
 /tmp
-**.lock
-**/Cargo.lock
-container-runtime/Cargo.lock
+
 data/admin/*.json
 .cache/

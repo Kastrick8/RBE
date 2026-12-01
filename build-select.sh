@@ -2,7 +2,7 @@
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="$REPO_ROOT/engine"
-CONTAINER_DIR="$REPO_ROOT/container-runtime"
+CONTAINER_DIR="$REPO_ROOT/container"
 SDK_SOURCE_DIR="$REPO_ROOT/sdk"
 DIST_ROOT="$REPO_ROOT/dist"
 BUILD_SDK=false; ONLY=""; RELEASE=true; BUILD_WIN=false; BUILD_LINUX=false; BUILD_MACOS=false; BUILD_ALL=false; MUSL=false; CUSTOM_TARGET=""

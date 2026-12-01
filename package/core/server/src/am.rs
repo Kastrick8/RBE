@@ -342,11 +342,12 @@ impl AccountManager {
 			return Err(AmError::AccountDisabled(account.username.clone()));
 		}
 
-		for pin in [&account.pinned_idtid, &token.pinned_idtid] {
-			if let Some(expected_idtid) = pin {
-				if presented_idtid != Some(expected_idtid.as_str()) {
-					return Err(AmError::IdtidPinMismatch);
-				}
+		for expected_idtid in [&account.pinned_idtid, &token.pinned_idtid]
+			.into_iter()
+			.flatten()
+		{
+			if presented_idtid != Some(expected_idtid.as_str()) {
+				return Err(AmError::IdtidPinMismatch);
 			}
 		}
 
