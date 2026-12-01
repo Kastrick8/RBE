@@ -22,7 +22,7 @@ The proposals below are candidate names for a coordinated reconstruction. They a
 
 1. The naming problem is not limited to a few crates: generic names (`core-lib`, `config`, `api`, `security`, `supervisor`, `environments`, `execution-engine`) hide the actual responsibility.
 2. Several names claim more than the crate does. `rbe-library-installer` is explicitly source-only planning code; `rbe-library-registry` is a source-only adapter with no network I/O; `rbe-package-manager` is a source-only presentation/planning layer.
-3. Some names hide a process boundary. `rbe-logger` contains both a shared client library and a sibling daemon binary; the client/server roles should be explicit in the crate/library and binary target names.
+3. `rbe-logger` is an established shared logger component. Its existing name is retained; do not split or rename it as part of this naming cleanup.
 4. `service-runtime` is a lifecycle/controller implementation: it owns Service Mother, worker lifecycle, restart controls, authenticated IPC, and Service process coordination. The proposed name is **`engine-service-controller`**.
 5. The install subsystem has a dependency-boundary conflict. The current `rbe-install-runtime` depends directly on `rbe-library-resolver` and `rbe-library-registry`, while the intended ownership places the resolver in `backend` and install execution in `lib.exe`. This needs an interface split, not just a package rename.
 6. The repository has two distinct RPX Cargo packages: `rpx` under `engine/crates/rpx` and `rbe-rpx-cli` at the repository root. Their responsibilities differ and their names currently make that relationship harder to understand.
@@ -67,7 +67,7 @@ The proposals below are candidate names for a coordinated reconstruction. They a
 | `cloud-node` | Standalone Cloud Node program and reusable primitives for local storage, signing, registry ingest, provider synchronization, and upstream sync. The binary loads its own settings and has its own CLI. | **Keep separate as `cloud-node`**. It is not a `lib.exe` component. Deploy it by copying its executable with the preferred adjacent `setting.cn.json` file (legacy `setting.node.cn.json` remains supported); signing-key/environment requirements remain part of its deployment contract. |
 | `config` | Typed, validated `settings.json` configuration schema and defaults used by engine components. | **Rename candidate: `engine-config`**. Current name is too generic. |
 | `core-lib` | Transport-independent backend state/business logic, Container client, network/DNS/public-HTTPS brokers, metrics, Library Host/session/wire support, and Video Manager integration. | **Rename candidate: `engine-core`**. `core-lib` says almost nothing about its responsibility. |
-| `rbe-logger` | Shared Rust logging client API plus the sibling daemon executable. Client side emits bounded NDJSON frames; daemon reads stdin and renders dynamic terminal output. | **Split naming at the target boundary:** library `rbe-logger-client`; daemon binary `rbe-logger-server` (or `rbe-logger-daemon`). The client library and server process are not the same role. |
+| `rbe-logger` | Shared Rust logging component used by RBE processes. It provides the logger integration and its daemon-side executable behavior for rendering structured log frames. | **Keep `rbe-logger` unchanged.** It is an established component name; do not rename or split it in this cleanup. |
 | `logging` | Engine terminal/tracing setup and a thin `Logger` facade. It is separate from the out-of-process issue-report client and dynamic-frame logger. | **Rename candidate: `engine-logging`**. Internal engine logging integration; no client/server suffix. |
 | `rel-lsp` | REL Language Server Protocol server over stdio, providing editor diagnostics/completion and related LSP behavior. | **Rename candidate: `rel-lsp-server`**. It is explicitly a server. |
 | `route-engine` | REL/RELC frontend and runtime infrastructure: shared lexer/parser/evaluator, source-role analysis, compilation/linking, Runtime Image lowering, and execution-related primitives. It is not merely a route handler. | **Rename candidate: `rel-engine`**. The current name incorrectly narrows it to routes. |
@@ -170,7 +170,7 @@ Current design has two roles in one Cargo package:
 - the `rbe_logger` library API / `LoggerClient`, linked into producer processes;
 - the `rbe-logger` sibling daemon executable, which reads stdin and renders frames.
 
-The target naming should make those roles explicit. The new lib-hosted daemon mode should call a library entrypoint rather than try to link one binary's `main.rs` as a dependency. Do not route all error reporting through this logger; `error-client` is a separate shared error-report queue client.
+Keep the existing `rbe-logger` name and component structure. If its daemon entrypoint is hosted by `lib.exe`, expose that through the existing component interface rather than inventing new `client`/`server` crate names. Do not route all error reporting through this logger; `error-client` is a separate shared error-report queue client.
 
 ### Cloud Node
 
