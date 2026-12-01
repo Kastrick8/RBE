@@ -39,7 +39,7 @@ These are not ordinary user-facing installed tools. They are started or called b
 
 | Internal component | Intended caller | Current source | Boundary notes |
 |---|---|---|---|
-| Logger daemon | `backend.exe` and other RBE processes through their logger client | `engine/crates/logger` | Keep the existing `rbe-logger` component unchanged. Expose its internal daemon mode through `lib.exe logger`; preserve the current producer-side integration. Do not conflate logging with error reporting. |
+| Logger | `backend.exe` and other RBE processes | `engine/crates/logger` (`rbe-logger`) | Keep the existing component unchanged and expose it through the internal `lib.exe logger` command. Do not rename, split, or reclassify it. Do not conflate logging with error reporting. |
 | Atomic I/O | Backend, Container, Vault, and other current direct callers | `atomic-io` | Intended to be included under lib.exe, but the current crate is a shared library linked directly into multiple processes. Exclusive process ownership requires an IPC service and migration of every caller. This is a design gate, not a simple relocation. |
 | Install request contracts | Install host / backend boundary | `les/request` (`rbe-install-request`) | Shared request/serialization contract. No network or process side effects. |
 | Install executor | Install host | `les/executor` (`rbe-install-executor`) | Owns trusted execution/security contracts and bounded worker execution. |
@@ -119,7 +119,7 @@ The final build configuration should distinguish:
 - Package Server implementation is already a dependency of lib.exe.
 - `build.py` currently has separate component entries for `cloud-node`, `rel-lsp`, `sdk-backend`, `package-server`, `logger`, and `lib`.
 - The build script stages `cloud_node` separately, and its selection must remain separate.
-- The current plan changes the packaging/command boundary for Package Server, LSP, SDK, and Logger; it does not move Cloud Node or RPX into lib.exe.
+- The current plan changes the packaging/command boundary for Package Server, LSP, SDK, and the existing Logger component; it does not move Cloud Node or RPX into lib.exe.
 
 ## Implementation sequence
 
