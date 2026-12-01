@@ -6,6 +6,8 @@ This directory is the authoritative user-facing documentation for the current RB
 
 - [`rbe.md`](rbe.md) — RBE's current architecture and why the runtime is structured this way.
 - [`runtime.md`](runtime.md) — process boundaries, Runtime Image ownership, Service/Container/Vault supervision, CONTROL ER, and the Control Room.
+- [`crate-naming-audit.md`](crate-naming-audit.md) — repository-wide audit of all 55 Cargo packages, their actual responsibilities, and proposed naming corrections.
+- [`lib-exe-plan.md`](lib-exe-plan.md) — internal `lib.exe` component-host plan, process boundaries, command model, and Build.py selection design.
 - [`runtime-image.md`](runtime-image.md) — the Runtime Image data contract, cryptographic identity, capability binding, and atomic activation model.
 - [`rel.md`](rel.md) — REL (Runtime Engine Language), shared grammar, capabilities, ENV, embedded sources, and recursion rules.
 - [`rel-builtins.md`](rel-builtins.md) — bounded password work, structured logging, complete HTTP deadlines, and Service memory/filter allocation limits.
