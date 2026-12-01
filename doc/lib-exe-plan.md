@@ -17,7 +17,7 @@ The executable remains an internal dependency (currently documented as `dep/lib.
 | `backend.exe` | Main backend HTTP/runtime host and owner of package/library resolution | Remains separate |
 | `container.exe` | Container Controller and sandbox execution service | Remains separate |
 | `service.exe` | Service Mother and Service REL worker process image | Remains separate |
-| `cloud_node.exe` | Standalone Cloud Node deployment; copy the executable with its own `.cn.json` config | **Remains separate; never a lib.exe component** |
+| `cloud_node.exe` | Standalone Cloud Node deployment; copy the executable with its preferred adjacent `setting.cn.json` config (legacy `setting.node.cn.json` is supported) | **Remains separate; never a lib.exe component** |
 | `rpx.exe` | Independent installable/user-facing RPX CLI | **Remains separate; never a lib.exe component** |
 | `lib.exe` | Internal component host | Hosts only the explicitly selected components below |
 
