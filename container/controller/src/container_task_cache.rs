@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
-use container_ipc::container_task_image::{cti_sha256, ContainerTaskImage, CtiHeaderV1, CtiSection};
+use container_ipc::container_task_image::{
+    cti_sha256, ContainerTaskImage, CtiHeaderV1, CtiSection,
+};
 
 pub const CTI_COMPILER_ABI_VERSION: u16 = 1;
 pub const CONTAINER_TASK_INDEX_MAGIC: [u8; 8] = *b"RBECTIX1";

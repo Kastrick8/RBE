@@ -10,13 +10,13 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use package_manager::InstallEvent;
 use rbe_install_request::{SystemRuntimeKind, SystemRuntimeManifestRequest};
 use rbe_library_package::{Language, LibraryManifest};
 use rbe_package_attestation::{
     attest, AttestationError, AttestationPolicy, AttestationResult, KastrickPackageFailureReport,
     PackageAttestationInput,
 };
-use package_manager::InstallEvent;
 use rbe_project_package::{
     LockedProjectPackage, PackageRequirement, ProjectCacheLayout, ProjectPackageError,
     ProjectPackageLock, ProjectPackageManifest,

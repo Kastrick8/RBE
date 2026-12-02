@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
 
-use rbe_install_request::{RegistryPackageIndex, RegistryPackageIndexRequest};
 use package_registry::add_registry_index;
+use rbe_install_request::{RegistryPackageIndex, RegistryPackageIndexRequest};
 use rbe_library_resolver::PackageCatalog;
 use url::Url;
 

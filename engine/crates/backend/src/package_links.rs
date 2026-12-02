@@ -20,11 +20,11 @@ use anyhow::{bail, Context};
 use engine_core::{
     LibraryCapabilityGrant, LibraryHostCall, LibraryHostCallReply, LibrarySessionBinding,
 };
-use rbe_install_runtime::{ProjectInstallRecovery, VerifiedRpxRootIndex, VerifiedRpxRootSnapshot};
 use engine_rel::oid_link::canonical_package_export_id;
 use engine_rel::relc::{
     PackageExportLink, PackageLinkContext, PackageRootLink, PACKAGE_LINK_FORMAT,
 };
+use rbe_install_runtime::{ProjectInstallRecovery, VerifiedRpxRootIndex, VerifiedRpxRootSnapshot};
 use serde::Deserialize;
 
 const LEGACY_RPX_PACKAGE_INDEX_FORMAT: u32 = 1;

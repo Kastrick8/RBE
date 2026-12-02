@@ -7,10 +7,10 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::{rel_error, FreshWorkspace};
-use rbe_install_runtime::workspace_archive as zip;
 use engine_rel::{
     ArchiveFormat, ArchivePlan, ModuleEvalError, Value, WorkspacePath, WorkspaceRoot,
 };
+use rbe_install_runtime::workspace_archive as zip;
 use tokio::sync::Semaphore;
 
 const CONCURRENT_ARCHIVES: usize = 2;

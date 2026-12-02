@@ -13,31 +13,31 @@ pub const CONTAINER_CONTROL_IPC_CONTEXT: &[u8] = b"rbe-container-control-ipc/v1"
 
 /// Encrypted control-plane channel for `backend <=> container` links.
 pub struct EncryptedControlLink<S> {
-	inner: EncryptedChannel<S>,
+    inner: EncryptedChannel<S>,
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> EncryptedControlLink<S> {
-	/// Wrap an established control-plane stream with AES-256-GCM zero-plaintext framing.
-	pub fn new(stream: S, seed: &SessionSeed, role: EndpointRole) -> Self {
-		Self {
-			inner: EncryptedChannel::new(
-				stream,
-				seed,
-				role,
-				CONTAINER_CONTROL_IPC_CONTEXT,
-				ChannelConfig::default(),
-			),
-		}
-	}
+    /// Wrap an established control-plane stream with AES-256-GCM zero-plaintext framing.
+    pub fn new(stream: S, seed: &SessionSeed, role: EndpointRole) -> Self {
+        Self {
+            inner: EncryptedChannel::new(
+                stream,
+                seed,
+                role,
+                CONTAINER_CONTROL_IPC_CONTEXT,
+                ChannelConfig::default(),
+            ),
+        }
+    }
 
-	/// Encrypt and transmit a serialized control-plane frame.
-	pub async fn send_bytes(&mut self, kind: FrameKind, payload: &[u8]) -> Result<(), IpcError> {
-		self.inner.send(kind, payload).await
-	}
+    /// Encrypt and transmit a serialized control-plane frame.
+    pub async fn send_bytes(&mut self, kind: FrameKind, payload: &[u8]) -> Result<(), IpcError> {
+        self.inner.send(kind, payload).await
+    }
 
-	/// Authenticate and decrypt the next control-plane frame.
-	pub async fn recv_bytes(&mut self) -> Result<(FrameKind, Vec<u8>), IpcError> {
-		let frame = self.inner.recv().await?;
-		Ok((frame.kind, frame.payload))
-	}
+    /// Authenticate and decrypt the next control-plane frame.
+    pub async fn recv_bytes(&mut self) -> Result<(FrameKind, Vec<u8>), IpcError> {
+        let frame = self.inner.recv().await?;
+        Ok((frame.kind, frame.payload))
+    }
 }

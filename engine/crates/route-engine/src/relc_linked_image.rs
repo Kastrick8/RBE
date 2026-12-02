@@ -508,7 +508,10 @@ mod tests {
         assert_eq!(task.kind, ContainerTaskKind::ServiceExport);
         assert_eq!(task.canonical_id, "task_service_demo_ready");
         assert_eq!(task.task_oid, None);
-        assert_eq!(task.graph.nodes[0].kind, engine_core::CtiNodeKind::WasmBlock);
+        assert_eq!(
+            task.graph.nodes[0].kind,
+            engine_core::CtiNodeKind::WasmBlock
+        );
         assert_eq!(task.graph.nodes[1].kind, engine_core::CtiNodeKind::Return);
         assert_eq!(task.graph.nodes[2].kind, engine_core::CtiNodeKind::Fail);
         assert!(!task.semantic_sha256.is_empty());

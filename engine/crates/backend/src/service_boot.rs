@@ -88,9 +88,7 @@ pub async fn run_host(args: &[String]) -> anyhow::Result<()> {
     };
     let native_frame =
         service_native_host::take_native_service_frame(&mut runtime_env_snapshot, &service_name)?;
-    let runtime_env = Arc::new(engine_rel::RuntimeEnv::from_snapshot(
-        runtime_env_snapshot,
-    )?);
+    let runtime_env = Arc::new(engine_rel::RuntimeEnv::from_snapshot(runtime_env_snapshot)?);
     let defaults = ServiceDefaults {
         memory_limit_mb: config.services.default_memory_limit_mb,
         startup_timeout_ms: config.services.startup_timeout_ms,

@@ -296,7 +296,7 @@ try {
 
         Write-Host "-- container-bin ($target) --" -ForegroundColor Cyan
         Push-Location $ContainerDir
-        try { Invoke-Build 'container' $target $Release; $containerPath = Get-BinaryPath $ContainerDir 'container-bin' $target $Release }
+        try { Invoke-Build 'container' $target $Release 'container-bin'; $containerPath = Get-BinaryPath $ContainerDir 'container-bin' $target $Release }
         finally { Pop-Location }
         if (-not (Test-Path $containerPath)) { throw "container dependency was not produced: $containerPath" }
         $containerName = if ((Get-TargetOs $target) -eq 'windows') { 'container.exe' } else { 'container' }

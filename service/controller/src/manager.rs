@@ -17,12 +17,12 @@ use tokio::net::TcpStream;
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{Mutex, RwLock as AsyncRwLock};
 
+use crate::mother::ServiceMotherClient;
 use service_core::{
     read_bounded_line, RestartPolicy, ServiceCatalog, ServiceFabricEndpoint, ServiceFile,
     ServiceMode, ServiceReady, ServiceRequest, ServiceResponse, SERVICE_IPC_REQUEST_MAX_BYTES,
     SERVICE_IPC_RESPONSE_MAX_BYTES, SERVICE_IPC_TIMEOUT,
 };
-use crate::mother::ServiceMotherClient;
 
 const RESTART_BASE_DELAY_MS: u64 = 250;
 const SERVICE_SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
@@ -1496,7 +1496,8 @@ async fn spawn_process(
         ));
     }
     if let Some(fabric) = fabric {
-        if let Err(error) = service_core::write_parent_bootstrap_secret(&mut liveness, fabric.auth()).await
+        if let Err(error) =
+            service_core::write_parent_bootstrap_secret(&mut liveness, fabric.auth()).await
         {
             cleanup_failed_spawn(&mut child).await;
             return Err(anyhow::anyhow!(
@@ -1506,7 +1507,9 @@ async fn spawn_process(
         }
     }
     if let Some(runtime_env) = runtime_env {
-        if let Err(error) = service_core::write_parent_bootstrap_json(&mut liveness, runtime_env).await {
+        if let Err(error) =
+            service_core::write_parent_bootstrap_json(&mut liveness, runtime_env).await
+        {
             cleanup_failed_spawn(&mut child).await;
             return Err(anyhow::anyhow!(
                 "send service {:?} Runtime ENV snapshot: {error}",

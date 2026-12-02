@@ -12,9 +12,9 @@ use crate::project::{
 use crate::registry_client::RegistryClient;
 use crate::registry_contract::ResolvedRegistryRelease;
 use anyhow::{bail, Context, Result};
+use engine_sdk_package::canonical_export_id;
 use rbe_install_executor::{ArtifactDownloadPlan, DownloadLimits, ResumePolicy};
 use rbe_install_runtime::{promote_artifact, stage_artifact};
-use engine_sdk_package::canonical_export_id;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};

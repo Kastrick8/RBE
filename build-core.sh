@@ -195,7 +195,7 @@ for target in "${targets[@]}"; do
     rm -rf -- "$out_dir"; mkdir -p "$dep_dir"
 
     echo "-- container-bin ($target) --" >&2
-    (cd "$CONTAINER_DIR" && invoke_cargo_build container "$target" "$RELEASE")
+    (cd "$CONTAINER_DIR" && invoke_cargo_build container "$target" "$RELEASE" container-bin)
     container_bin_path=$(get_built_binary_path "$CONTAINER_DIR" container-bin "$target" "$RELEASE")
     [ -f "$container_bin_path" ] || { echo "ERROR: container artifact missing: $container_bin_path" >&2; exit 1; }
     container_dest="$dep_dir/container"; [ "$(get_target_os "$target")" = windows ] && container_dest="$container_dest.exe"

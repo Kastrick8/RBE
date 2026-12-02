@@ -1633,7 +1633,10 @@ mod tests {
         );
         let grants = image.container_capability_grants(route).unwrap();
         assert_eq!(grants.len(), 1);
-        assert_eq!(grants[0].kind, engine_core::ContainerCapabilityKind::Network);
+        assert_eq!(
+            grants[0].kind,
+            engine_core::ContainerCapabilityKind::Network
+        );
         assert_eq!(grants[0].target, engine_core::PUBLIC_HTTP_TARGET);
         assert_eq!(grants[0].operations, vec!["get"]);
     }
@@ -1810,7 +1813,10 @@ mod tests {
         assert!(image.route_wasm_fallback(route).is_none());
         let grants = image.container_capability_grants(route).unwrap();
         assert_eq!(grants.len(), 1);
-        assert_eq!(grants[0].kind, engine_core::ContainerCapabilityKind::Service);
+        assert_eq!(
+            grants[0].kind,
+            engine_core::ContainerCapabilityKind::Service
+        );
         assert_eq!(grants[0].target, "service:uac");
         assert_eq!(grants[0].operations, vec!["get_user"]);
     }
@@ -1848,7 +1854,10 @@ mod tests {
             .contains(&expected));
         let grants = image.container_capability_grants(route).unwrap();
         assert_eq!(grants.len(), 1);
-        assert_eq!(grants[0].kind, engine_core::ContainerCapabilityKind::Storage);
+        assert_eq!(
+            grants[0].kind,
+            engine_core::ContainerCapabilityKind::Storage
+        );
         assert_eq!(grants[0].target, "storage:accounts.cache");
         assert_eq!(grants[0].operations, vec!["read"]);
     }

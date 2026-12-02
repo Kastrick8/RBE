@@ -138,33 +138,35 @@ fn run() -> Result<Option<ExitCode>> {
 /// Launches the active project SDK toolchain's `rel-lsp` binary over stdio.
 /// Editor extensions invoke `rpx lsp` so they always match the project's SDK version.
 fn run_lsp(extra_args: &[String]) -> Result<ExitCode> {
-	let binary = resolve_toolchain_binary("rel-lsp", "RBE_REL_LSP_BIN")?;
-	let mut cmd = Command::new(&binary);
-	if !extra_args.iter().any(|arg| arg == "--stdio" || arg == "--version" || arg == "-V" || arg == "--help" || arg == "-h") {
-		cmd.arg("--stdio");
-	}
-	cmd.args(extra_args)
-		.stdin(Stdio::inherit())
-		.stdout(Stdio::inherit())
-		.stderr(Stdio::inherit());
-	let status = cmd
-		.status()
-		.with_context(|| format!("failed to launch rel-lsp at {}", binary.display()))?;
-	Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
+    let binary = resolve_toolchain_binary("rel-lsp", "RBE_REL_LSP_BIN")?;
+    let mut cmd = Command::new(&binary);
+    if !extra_args.iter().any(|arg| {
+        arg == "--stdio" || arg == "--version" || arg == "-V" || arg == "--help" || arg == "-h"
+    }) {
+        cmd.arg("--stdio");
+    }
+    cmd.args(extra_args)
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
+    let status = cmd
+        .status()
+        .with_context(|| format!("failed to launch rel-lsp at {}", binary.display()))?;
+    Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
 }
 
 /// Launches the active project backend in dev hot-reload mode (`backend dev`).
 fn run_dev(extra_args: &[String]) -> Result<ExitCode> {
-	let binary = resolve_toolchain_binary("backend", "RBE_BACKEND_BIN")?;
-	let status = Command::new(&binary)
-		.arg("dev")
-		.args(extra_args)
-		.stdin(Stdio::inherit())
-		.stdout(Stdio::inherit())
-		.stderr(Stdio::inherit())
-		.status()
-		.with_context(|| format!("failed to launch backend dev mode at {}", binary.display()))?;
-	Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
+    let binary = resolve_toolchain_binary("backend", "RBE_BACKEND_BIN")?;
+    let status = Command::new(&binary)
+        .arg("dev")
+        .args(extra_args)
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .status()
+        .with_context(|| format!("failed to launch backend dev mode at {}", binary.display()))?;
+    Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
 }
 
 /// Resolves a project SDK binary by checking:
@@ -173,33 +175,33 @@ fn run_dev(extra_args: &[String]) -> Result<ExitCode> {
 /// 3. A sibling executable next to the running `rpx` binary,
 /// 4. Falling back to `<name>` on PATH.
 fn resolve_toolchain_binary(name: &str, env_var: &str) -> Result<PathBuf> {
-	if let Ok(explicit) = std::env::var(env_var) {
-		if !explicit.trim().is_empty() {
-			return Ok(PathBuf::from(explicit));
-		}
-	}
-	let bin_name = if cfg!(windows) {
-		format!("{name}.exe")
-	} else {
-		name.to_string()
-	};
-	if let Ok(cwd) = std::env::current_dir() {
-		for ancestor in cwd.ancestors() {
-			let candidate = ancestor.join(".rbe").join("bin").join(&bin_name);
-			if candidate.is_file() {
-				return Ok(candidate);
-			}
-		}
-	}
-	if let Ok(exe) = std::env::current_exe() {
-		if let Some(dir) = exe.parent() {
-			let sibling = dir.join(&bin_name);
-			if sibling.is_file() {
-				return Ok(sibling);
-			}
-		}
-	}
-	Ok(PathBuf::from(bin_name))
+    if let Ok(explicit) = std::env::var(env_var) {
+        if !explicit.trim().is_empty() {
+            return Ok(PathBuf::from(explicit));
+        }
+    }
+    let bin_name = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    };
+    if let Ok(cwd) = std::env::current_dir() {
+        for ancestor in cwd.ancestors() {
+            let candidate = ancestor.join(".rbe").join("bin").join(&bin_name);
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let sibling = dir.join(&bin_name);
+            if sibling.is_file() {
+                return Ok(sibling);
+            }
+        }
+    }
+    Ok(PathBuf::from(bin_name))
 }
 
 fn command_index(args: &[String]) -> Option<usize> {

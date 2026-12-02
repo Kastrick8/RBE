@@ -296,7 +296,10 @@ async fn main() -> ExitCode {
     // Verify embedded dep/lib and dep/rbe-package-server integrity hashes when bound at build time.
     for (dep_name, expected) in [
         ("lib", pkg_and_lib_integrity::EXPECTED_LIB_SHA256),
-        ("rbe-package-server", pkg_and_lib_integrity::EXPECTED_PACKAGE_SERVER_SHA256),
+        (
+            "rbe-package-server",
+            pkg_and_lib_integrity::EXPECTED_PACKAGE_SERVER_SHA256,
+        ),
     ] {
         if let Err(err) = verify_embedded_dep_sha256(dep_name, expected) {
             eprintln!("Integrity check failed for dep/{dep_name}: {err}");
@@ -1035,7 +1038,9 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
     tracing::info!("trusted host capability bridge attached to Service Manager");
 
     let (video_manager, video_worker_task) = if config.video_manager.enabled {
-        if config.video_manager.default_database != engine_server_video_assist::DEFAULT_DATABASE_NAME {
+        if config.video_manager.default_database
+            != engine_server_video_assist::DEFAULT_DATABASE_NAME
+        {
             anyhow::bail!(
                 "videoManager.defaultDatabase {:?} is not registered at boot; built-in default is {:?}",
                 config.video_manager.default_database,
@@ -1168,7 +1173,8 @@ async fn boot_and_run(host_ready: host_bootstrap::HostBootstrapReady) -> anyhow:
         ),
     }
 
-    let router = engine_server::build_router(app_state, &api_dir, &service_interfaces, runtime_image)?;
+    let router =
+        engine_server::build_router(app_state, &api_dir, &service_interfaces, runtime_image)?;
     boot_trace("router built; handing API port to real backend");
     let addr = format!("{}:{}", config.api.host, config.api.port);
 

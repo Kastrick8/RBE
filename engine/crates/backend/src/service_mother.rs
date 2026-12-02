@@ -491,7 +491,8 @@ fn validate_service_compatibility(
             service_controller::SERVICE_RUNTIME_ABI_VERSION,
         ));
     }
-    if probe.catalog_fingerprint_abi != service_controller::SERVICE_CATALOG_FINGERPRINT_ABI_VERSION {
+    if probe.catalog_fingerprint_abi != service_controller::SERVICE_CATALOG_FINGERPRINT_ABI_VERSION
+    {
         mismatches.push(format!(
             "catalog fingerprint ABI {} != {}",
             probe.catalog_fingerprint_abi,
@@ -590,13 +591,13 @@ async fn probe_service_compatibility(service: &Path) -> anyhow::Result<()> {
                 format!("Compatibility probe exited with {status}"),
             ));
         }
-        let probe: service_controller::ServiceCompatibilityProbe = serde_json::from_str(line.trim())
-            .map_err(|error| {
-            service_compat_protocol_error(
-                service,
-                format!("Compatibility response is not valid JSON: {error}"),
-            )
-        })?;
+        let probe: service_controller::ServiceCompatibilityProbe =
+            serde_json::from_str(line.trim()).map_err(|error| {
+                service_compat_protocol_error(
+                    service,
+                    format!("Compatibility response is not valid JSON: {error}"),
+                )
+            })?;
         validate_service_compatibility(service, &probe)
     })
     .await;
@@ -687,7 +688,8 @@ async fn spawn_process(
             anyhow::bail!("Service Mother parent liveness pipe unavailable");
         }
     };
-    if let Err(error) = service_controller::write_parent_bootstrap_secret(&mut liveness, &token).await
+    if let Err(error) =
+        service_controller::write_parent_bootstrap_secret(&mut liveness, &token).await
     {
         cleanup_failed_spawn(&mut child).await;
         return Err(anyhow::anyhow!(

@@ -38,8 +38,7 @@ pub fn build_router(
             "dashboard",
         )?;
     }
-    let dot_route_routes =
-        engine_rel::build_routes_from_image(image.as_ref(), service_interfaces)?;
+    let dot_route_routes = engine_rel::build_routes_from_image(image.as_ref(), service_interfaces)?;
 
     // Backend metrics and request timing are outermost so rejected requests are
     // visible too, not just requests that made it through the security stack.
@@ -60,7 +59,9 @@ pub fn build_router(
             state.clone(),
             engine_server_security::ban_check::<AppState>,
         ))
-        .layer(axum::middleware::from_fn(engine_server_security::correlation_id))
+        .layer(axum::middleware::from_fn(
+            engine_server_security::correlation_id,
+        ))
         .layer(TraceLayer::new_for_http())
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -308,11 +309,7 @@ mod runtime_status_tests {
     #[test]
     fn online_allows_normal_requests() {
         assert_eq!(
-            status_rejection(
-                engine_rel::ServerStatus::Online,
-                &Method::POST,
-                "/api/foo"
-            ),
+            status_rejection(engine_rel::ServerStatus::Online, &Method::POST, "/api/foo"),
             None
         );
     }
@@ -320,11 +317,7 @@ mod runtime_status_tests {
     #[test]
     fn readonly_allows_reads_and_blocks_mutations() {
         assert_eq!(
-            status_rejection(
-                engine_rel::ServerStatus::Readonly,
-                &Method::GET,
-                "/api/foo"
-            ),
+            status_rejection(engine_rel::ServerStatus::Readonly, &Method::GET, "/api/foo"),
             None
         );
         assert_eq!(

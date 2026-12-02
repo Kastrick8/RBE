@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use serde_json::Value;
 use engine_server_video_assist::{
     CreateAssetRequest, QueueDownloadRequest, ReserveLiveSessionRequest, VideoAssetState,
     VideoLiveSession, VideoManager, VideoSourceType, VideoVariant,
 };
+use serde_json::Value;
 
 /// Exact public operation names accepted by the Video language facade. RELC,
 /// Container grant lowering, and the trusted host adapter all consume this one
@@ -666,7 +666,10 @@ mod tests {
             .get_live_session(None, &session_id)
             .unwrap()
             .unwrap();
-        assert_eq!(stored.state, engine_server_video_assist::VideoLiveSessionState::Ended);
+        assert_eq!(
+            stored.state,
+            engine_server_video_assist::VideoLiveSessionState::Ended
+        );
         drop(language);
         drop(manager);
         cleanup_temp_db(&path);

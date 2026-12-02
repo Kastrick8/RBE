@@ -16,7 +16,6 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 
-
 pub const SERVICE_IPC_TIMEOUT: Duration = Duration::from_secs(5);
 pub const SERVICE_IPC_REQUEST_MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const SERVICE_IPC_RESPONSE_MAX_BYTES: usize = 8 * 1024 * 1024;

@@ -516,7 +516,7 @@ foreach ($target in $targets) {
         Write-Host "-- container-bin ($target) --" -ForegroundColor Cyan
         Push-Location $containerDir
         try {
-            Invoke-CargoBuild -Package "container" -Target $target -IsRelease $Release
+            Invoke-CargoBuild -Package "container" -Binary "container-bin" -Target $target -IsRelease $Release
             $containerBinPath = Get-BuiltBinaryPath -WorkspaceDir $containerDir -BinName "container-bin" -Target $target -IsRelease $Release
         } finally {
             Pop-Location

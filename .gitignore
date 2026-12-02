@@ -11,3 +11,5 @@ __pycache__/
 container/Cargo.lock
 data/admin/*.json
 .cache/
+!engine/Cargo.lock
+!container/Cargo.lock
