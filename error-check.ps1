@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Runs cargo fmt/clippy/test/build across every workspace in this repo
-  — engine, container-runtime, vault, atomic-io — in BOTH dev and
+  — engine, container, vault, atomic-io — in BOTH dev and
   release profiles side by side, and prints one summary table so you
   can see at a glance what's broken and in which profile.
 
@@ -19,7 +19,7 @@
     --skip-test             Skip 'cargo test'
     --skip-build            Skip 'cargo build'
     --only=<w1,w2,...>      Run only the specified workspaces (engine,
-                            container-runtime, vault, atomic-io, error-client)
+                            container, vault, atomic-io, error-client)
     --show-warn[=true]      Print full Cargo stderr output for failed checks
     --help, -help, -h, -?   Display this help documentation
 
@@ -56,7 +56,7 @@ foreach ($arg in $args) {
 
 $Workspaces = [ordered]@{
     "engine"            = @{ Path = "engine";            IsWorkspace = $true }
-    "container-runtime" = @{ Path = "container-runtime"; IsWorkspace = $true }
+    "container" = @{ Path = "container"; IsWorkspace = $true }
     "vault"             = @{ Path = "vault";              IsWorkspace = $false }
     "atomic-io"         = @{ Path = "atomic-io";           IsWorkspace = $false }
     "error-client"      = @{ Path = "error-client";        IsWorkspace = $false }

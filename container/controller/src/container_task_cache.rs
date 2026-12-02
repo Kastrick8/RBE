@@ -103,6 +103,7 @@ impl ContainerTaskAssembler {
         let path = self.container_cache_dir().join("index.lock");
         let file = fs::OpenOptions::new()
             .create(true)
+            .truncate(false)
             .read(true)
             .write(true)
             .open(&path)

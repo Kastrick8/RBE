@@ -61,3 +61,8 @@ Canonical user-facing documentation for **RBE (Rust Backend Engine)** and **REL 
 2. **Implemented, partial, and planned behavior stay separate.** Runtime behavior wins over older design text.
 3. **`doc/` is the sole canonical documentation directory.** Public docs live directly under `doc/`; internal crate/architecture specs live under `doc/internal/`; historical notes live under `doc/archive/`. Never create a `docs/` directory.
 4. **Stable error codes are part of the public diagnostic contract.** Released codes are never recycled.
+
+## Repository health and architecture notes
+
+- [`crate-usage-audit.md`](crate-usage-audit.md) — historical Cargo manifest/build-graph audit (snapshot from 2026-12-01).
+- [`playground-architecture.md`](playground-architecture.md) — PlayGround resource-pool and warm-worker architecture proposal; proposed, not implemented.
