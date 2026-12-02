@@ -4,6 +4,8 @@ This directory is the authoritative user-facing documentation for the current RB
 
 ## Start here
 
+- [`crate-usage-audit.md`](crate-usage-audit.md) — Rust package inventory, Cargo dependency/build graph findings, and the staged unused-dependency audit.
+- [`playground-architecture.md`](playground-architecture.md) — proposed PlayGround resource pools, warm WASM workers, RELC `.croute` linking, and structured telemetry.
 - [`rbe.md`](rbe.md) — RBE's current architecture and why the runtime is structured this way.
 - [`runtime.md`](runtime.md) — process boundaries, Runtime Image ownership, Service/Container/Vault supervision, CONTROL ER, and the Control Room.
 - [`runtime-image.md`](runtime-image.md) — the Runtime Image data contract, cryptographic identity, capability binding, and atomic activation model.
