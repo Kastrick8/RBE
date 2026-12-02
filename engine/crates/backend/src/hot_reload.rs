@@ -269,7 +269,7 @@ mod tests {
         );
         graph.add_symbol(SymbolId::new(route_c.clone(), "GET"));
 
-        let affected = affected_sources_for_change(&graph, &[mod_a.clone()]);
+        let affected = affected_sources_for_change(&graph, std::slice::from_ref(&mod_a));
         assert!(affected.contains(&mod_a));
         assert!(affected.contains(&route_b));
         assert!(!affected.contains(&route_c));
