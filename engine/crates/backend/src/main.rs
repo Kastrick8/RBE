@@ -2,6 +2,7 @@
 //! are separate supervised OS processes. Video Manager's lightweight control
 //! plane lives in-process; heavy media workers remain lazy/separate.
 
+mod global_runtime;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::net::SocketAddr;

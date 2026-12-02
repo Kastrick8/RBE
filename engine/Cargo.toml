@@ -6,7 +6,6 @@ members = [
     "crates/core",
     "crates/security",
     "crates/config",
-    "crates/supervisor",
     "crates/logging",
     "crates/logger",
     "crates/route-engine",

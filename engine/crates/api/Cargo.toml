@@ -9,7 +9,7 @@ engine-core = { path = "../core" }
 engine-server-security = { path = "../security" }
 engine-rel = { path = "../route-engine" }
 service-controller = { path = "../../../service/controller" }
-supervisor-global = { path = "../supervisor" }
+supervisor-global = { path = "../../../global/supervisor" }
 axum = { workspace = true }
 tokio = { workspace = true }
 tower-http = { workspace = true }
@@ -20,7 +20,7 @@ serde_json = { workspace = true }
 anyhow = { workspace = true }
 argon2 = "0.5"
 rand = "0.8"
-paths-global = { path = "../../../runtime-paths" }
+paths-global = { path = "../../../global/paths" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

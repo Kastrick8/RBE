@@ -1,6 +1,6 @@
 # RBE Crate Inventory (Fact-Checked)
 
-![Crates](https://img.shields.io/badge/Cargo%20Packages-56-blue?style=flat-square) ![Workspaces](https://img.shields.io/badge/Workspaces-5-brightgreen?style=flat-square)
+![Crates](https://img.shields.io/badge/Cargo%20Packages-58-blue?style=flat-square) ![Workspaces](https://img.shields.io/badge/Workspaces-6-brightgreen?style=flat-square)
 
 Generated directly from every `[package]` manifest on the current branch. All links point directly to the live source manifests and entrypoints.
 
@@ -21,8 +21,16 @@ Generated directly from every `[package]` manifest on the current branch. All li
 | `engine-sdk` | [`engine/crates/sdk-backend/Cargo.toml`](../../engine/crates/sdk-backend/Cargo.toml) | `sdk-backend` | [`main.rs`](../../engine/crates/sdk-backend/src/main.rs) |
 | `engine-sdk-package` | [`engine/crates/sdk-package/Cargo.toml`](../../engine/crates/sdk-package/Cargo.toml) | *(lib)* | [`lib.rs`](../../engine/crates/sdk-package/src/lib.rs) |
 | `engine-server-security` | [`engine/crates/security/Cargo.toml`](../../engine/crates/security/Cargo.toml) | *(lib)* | [`lib.rs`](../../engine/crates/security/src/lib.rs) |
-| `supervisor-global` | [`engine/crates/supervisor/Cargo.toml`](../../engine/crates/supervisor/Cargo.toml) | *(lib)* | [`lib.rs`](../../engine/crates/supervisor/src/lib.rs) |
 | `engine-server-video-assist` | [`engine/crates/video-manager/Cargo.toml`](../../engine/crates/video-manager/Cargo.toml) | *(lib)* | [`lib.rs`](../../engine/crates/video-manager/src/lib.rs) |
+
+## Global shared workspace (`global/`)
+
+| Cargo package | Path | Binaries | Source |
+|---|---|---|---|
+| `ipc-global` | [`global/ipc/Cargo.toml`](../../global/ipc/Cargo.toml) | *(lib)* | [`lib.rs`](../../global/ipc/src/lib.rs) |
+| `paths-global` | [`global/paths/Cargo.toml`](../../global/paths/Cargo.toml) | *(lib)* | [`lib.rs`](../../global/paths/src/lib.rs) |
+| `pm-global` | [`global/pm/Cargo.toml`](../../global/pm/Cargo.toml) | *(lib)* | [`lib.rs`](../../global/pm/src/lib.rs) |
+| `supervisor-global` | [`global/supervisor/Cargo.toml`](../../global/supervisor/Cargo.toml) | *(lib)* | [`lib.rs`](../../global/supervisor/src/lib.rs) |
 
 ## Service workspace (`service/`)
 
@@ -107,5 +115,4 @@ Generated directly from every `[package]` manifest on the current branch. All li
 | `atomic-io` | [`atomic-io/Cargo.toml`](../../atomic-io/Cargo.toml) | *(lib)* | [`lib.rs`](../../atomic-io/src/lib.rs) |
 | `error-client` | [`error-client/Cargo.toml`](../../error-client/Cargo.toml) | *(lib)* | [`lib.rs`](../../error-client/src/lib.rs) |
 | `rbe-group-memory` | [`group-memory/Cargo.toml`](../../group-memory/Cargo.toml) | *(lib)* | [`lib.rs`](../../group-memory/src/lib.rs) |
-| `paths-global` | [`runtime-paths/Cargo.toml`](../../runtime-paths/Cargo.toml) | *(lib)* | [`lib.rs`](../../runtime-paths/src/lib.rs) |
 | `storage-sync-journal` | [`storage-sync-journal/Cargo.toml`](../../storage-sync-journal/Cargo.toml) | *(lib)* | [`lib.rs`](../../storage-sync-journal/src/lib.rs) |

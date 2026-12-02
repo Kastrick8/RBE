@@ -21,7 +21,7 @@ container-execute = { path = "../execute" }
 resource-limits = { path = "../crates/resource-limits" }
 sandbox-primitives = { path = "../crates/sandbox-primitives" }
 atomic-io = { path = "../../atomic-io" }
-paths-global = { path = "../../runtime-paths" }
+paths-global = { path = "../../global/paths" }
 vault-core = { path = "../../vault/core" }
 error-client = { path = "../../error-client" }
 anyhow = "1"

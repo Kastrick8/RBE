@@ -7,7 +7,7 @@ publish.workspace = true
 [dependencies]
 engine-global-config = { path = "../config" }
 atomic-io = { path = "../../../atomic-io" }
-paths-global = { path = "../../../runtime-paths" }
+paths-global = { path = "../../../global/paths" }
 tower = { workspace = true }
 axum = { workspace = true }
 tracing = { workspace = true }

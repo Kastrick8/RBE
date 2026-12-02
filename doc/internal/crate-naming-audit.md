@@ -1,8 +1,8 @@
 # RBE Crate Responsibility & Naming Audit
 
-![Status](https://img.shields.io/badge/Status-Applied%20%2856%20Packages%29-brightgreen?style=flat-square) ![Workspaces](https://img.shields.io/badge/Workspaces-5-blue?style=flat-square)
+![Status](https://img.shields.io/badge/Status-Applied%20%2858%20Packages%29-brightgreen?style=flat-square) ![Workspaces](https://img.shields.io/badge/Workspaces-6-blue?style=flat-square)
 
-**Scope:** Every Cargo manifest in the repository after the reconstruction: **5 virtual workspace roots** (`engine/Cargo.toml`, `container/Cargo.toml`, `service/Cargo.toml`, `les/Cargo.toml`, `package/Cargo.toml`) and **56 package manifests**.
+**Scope:** Every Cargo manifest in the repository after the reconstruction: **6 virtual workspace roots** (`engine/Cargo.toml`, `container/Cargo.toml`, `service/Cargo.toml`, `global/Cargo.toml`, `les/Cargo.toml`, `package/Cargo.toml`) and **58 package manifests**.
 **Live inventory:** See [`crates.md`](crates.md) for direct links to every manifest and entrypoint.
 
 ## What was applied in this reconstruction
@@ -40,7 +40,7 @@
 | `sdk-backend` | `engine/crates/sdk-backend/` | `engine-sdk` | [`engine/crates/sdk-backend/`](../../engine/crates/sdk-backend/Cargo.toml) |
 | `sdk-package` | `engine/crates/sdk-package/` | `engine-sdk-package` | [`engine/crates/sdk-package/`](../../engine/crates/sdk-package/Cargo.toml) |
 | `security` | `engine/crates/security/` | `engine-server-security` | [`engine/crates/security/`](../../engine/crates/security/Cargo.toml) |
-| `supervisor` | `engine/crates/supervisor/` | `supervisor-global` | [`engine/crates/supervisor/`](../../engine/crates/supervisor/Cargo.toml) |
+| `supervisor` | `engine/crates/supervisor/` | `supervisor-global` | [`global/supervisor/`](../../global/supervisor/Cargo.toml) |
 | `video-manager` | `engine/crates/video-manager/` | `engine-server-video-assist` | [`engine/crates/video-manager/`](../../engine/crates/video-manager/Cargo.toml) |
 | `rbe-lib` | `lib/` | `engine-lib` | [`lib/`](../../lib/Cargo.toml) |
 | `rbe-package-client` | `package/core/client/` | `package-client` | [`package/core/client/`](../../package/core/client/Cargo.toml) |
@@ -48,7 +48,7 @@
 | `rbe-library-installer` | `package/installer/` | `package-installer` | [`package/installer/`](../../package/installer/Cargo.toml) |
 | `rbe-package-manager` | `package/manager/` | `package-manager` | [`package/manager/`](../../package/manager/Cargo.toml) |
 | `rbe-library-registry` | `package/registry/` | `package-registry` | [`package/registry/`](../../package/registry/Cargo.toml) |
-| `runtime-paths` | `runtime-paths/` | `paths-global` | [`runtime-paths/`](../../runtime-paths/Cargo.toml) |
+| `runtime-paths` | `runtime-paths/` | `paths-global` | [`global/paths/`](../../global/paths/Cargo.toml) |
 
 ## Remaining architectural follow-ups (not part of this naming pass)
 

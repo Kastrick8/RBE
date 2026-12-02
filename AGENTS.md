@@ -11,8 +11,9 @@
 - `engine/crates/rpx/` — Package/application CLI and registry client (including `rpx lsp` and `rpx dev`).
 - `engine/crates/cloud-node/` — Peer sync, provider sync, and local sync node.
 - `service/core/` (`service-core`) & `service/controller/` (`service-controller`) — `.service` compiler/runtime core and Service Mother/worker controller.
-- `engine/crates/security/` (`engine-server-security`), `supervisor/` (`supervisor-global`), `video-manager/` (`engine-server-video-assist`), `config/` (`engine-global-config`), `logging/` (`engine-global-logger`) — Core runtime subsystems.
+- `engine/crates/security/` (`engine-server-security`), `video-manager/` (`engine-server-video-assist`), `config/` (`engine-global-config`), `logging/` (`engine-global-logger`) — Core runtime subsystems.
 - `container/` — Sandboxed execution workspace (`container/bin/` `container`, `container/controller/` `container-controller`, `container/environment/` `container-environment`, `container/execute/` `container-execute`, `container/ipc/` `container-ipc`, `container/integration/engine/` `container-integration-engine`, plus `resource-limits`, `sandbox-primitives`, `container-les-integration`, `container-service-integration`).
+- `global/` — Shared global workspace (`global/ipc/` `ipc-global`, `global/pm/` `pm-global`, `global/paths/` `paths-global`, `global/supervisor/` `supervisor-global`).
 - `atomic-io/` — Atomic file I/O crate.
 - `editors/vscode-rel/` — Minimal VS Code extension for REL wired to `rpx lsp`.
 - `doc/` — **THE ONLY canonical documentation directory** (public docs at `doc/`, internal crate/architecture specs at `doc/internal/`, historical notes at `doc/archive/`).

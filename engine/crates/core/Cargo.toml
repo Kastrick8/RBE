@@ -10,7 +10,7 @@ path = "src/lib.rs"
 
 [dependencies]
 engine-global-config = { path = "../config" }
-supervisor-global = { path = "../supervisor" }
+supervisor-global = { path = "../../../global/supervisor" }
 engine-server-security = { path = "../security" }
 service-controller = { path = "../../../service/controller" }
 engine-server-video-assist = { path = "../video-manager" }

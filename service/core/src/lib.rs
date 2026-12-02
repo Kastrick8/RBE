@@ -1,5 +1,6 @@
 //! RBE `.service` compiler/runtime primitives.
 
+pub mod encrypted_ipc;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::io::{BufRead, IsTerminal, Read, Write};

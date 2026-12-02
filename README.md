@@ -27,6 +27,7 @@ settings.json + server.server + *.route + *.module + *.service
 | `engine/` | Main backend server (`backend`), REL compiler/runtime (`engine-rel`), HTTP API (`engine-server`), LSP (`engine-server-lsp`), Cloud Node (`cloud-node`), SDK CLI (`engine-sdk`), and core subsystems | [`engine/Cargo.toml`](engine/Cargo.toml) |
 | `service/` | Split `.service` compiler/runtime core (`service-core`) and Service Mother/worker lifecycle controller (`service-controller`) | [`service/Cargo.toml`](service/Cargo.toml) |
 | `container/` | Standalone sandboxed Container runtime (`container`, `container-controller`, `container-environment`, `container-execute`, `container-ipc`, integration crates) | [`container/Cargo.toml`](container/Cargo.toml) |
+| `global/` | Shared global workspace: zero-plaintext encrypted IPC (`ipc-global`), process manager (`pm-global` / `process_manager_global`), binary-relative paths (`paths-global`), and async task supervisor (`supervisor-global`) | [`global/Cargo.toml`](global/Cargo.toml) |
 | `vault/` | Isolated credential store (`vault-core`) and daemon/client facade (`vault-client`) | [`vault/core/Cargo.toml`](vault/core/Cargo.toml) · [`vault/client/Cargo.toml`](vault/client/Cargo.toml) |
 | `package/` | Package server (`rbe-package-server`), registry client (`package-client`), machine identity (`engine-global-idtid`), downloader, resolver, installer/manager/registry planners | [`package/Cargo.toml`](package/Cargo.toml) |
 | `les/` | Language Executor System (`les-core`, `les-scripter`, `rbe-install-*`) | [`les/Cargo.toml`](les/Cargo.toml) |
@@ -34,7 +35,7 @@ settings.json + server.server + *.route + *.module + *.service
 | `rpx/` | Standalone installable `rpx` CLI (`rbe-rpx-cli`) | [`rpx/Cargo.toml`](rpx/Cargo.toml) |
 | `sdk/` | Public Native Rust SDK (`rbe-sdk`), JS/TS, and Python bindings | [`sdk/rbe-sdk/Cargo.toml`](sdk/rbe-sdk/Cargo.toml) |
 
-See [`doc/internal/crates.md`](doc/internal/crates.md) for all 56 packages with direct source links.
+See [`doc/internal/crates.md`](doc/internal/crates.md) for all 58 packages with direct source links.
 
 ## Quickstart
 
@@ -44,6 +45,7 @@ python3 build.py
 
 # Run targeted workspace checks
 cargo check --manifest-path engine/Cargo.toml --workspace
+cargo check --manifest-path global/Cargo.toml --workspace
 cargo check --manifest-path service/Cargo.toml --workspace
 cargo check --manifest-path container/Cargo.toml --workspace
 cargo check --manifest-path package/Cargo.toml --workspace

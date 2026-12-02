@@ -11,6 +11,7 @@
 //! Container Controller before sandbox-originated work may touch host-owned
 //! RBE capabilities.
 
+pub mod encrypted_control_link;
 mod cache;
 mod container_task_cache;
 mod container_task_diagnostics;

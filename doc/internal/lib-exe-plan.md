@@ -39,7 +39,7 @@ These are not ordinary user-facing installed tools. They are started or called b
 
 | Internal component | Intended caller | Current source | Boundary notes |
 |---|---|---|---|
-| Logger | `backend.exe` and other RBE processes | `engine/crates/logger` (`rbe-logger`) | Keep the existing component unchanged and expose it through the internal `lib.exe logger` command. Do not rename, split, or reclassify it. Do not conflate logging with error reporting. |
+| Logger *(excluded from `lib.exe`)* | `backend.exe` and other RBE processes | `engine/crates/logger` (`rbe-logger`) | **Stays separate from `lib.exe`.** `rbe-logger` is a shared logging component, not a CLI tool like `package-server`, `lsp`, or `sdk`. Keep it independent. |
 | Atomic I/O | Backend, Container, Vault, and other current direct callers | `atomic-io` | Intended to be included under lib.exe, but the current crate is a shared library linked directly into multiple processes. Exclusive process ownership requires an IPC service and migration of every caller. This is a design gate, not a simple relocation. |
 | Install request contracts | Install host / backend boundary | `les/request` (`rbe-install-request`) | Shared request/serialization contract. No network or process side effects. |
 | Install executor | Install host | `les/executor` (`rbe-install-executor`) | Owns trusted execution/security contracts and bounded worker execution. |

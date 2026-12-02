@@ -6,8 +6,10 @@ Internal crate maps, process boundaries, IPC/security contracts, build-system sp
 
 ## Crate Map & Reconstruction
 
-- [`crates.md`](crates.md) — Fact-checked inventory of all 56 Cargo packages across 5 workspaces with direct source links.
+- [`crates.md`](crates.md) — Fact-checked inventory of all 58 Cargo packages across 6 workspaces with direct source links.
 - [`crate-naming-audit.md`](crate-naming-audit.md) — Applied crate naming & structural reconstruction ledger (`vault/`, `container/`, `service/`, `engine/`, `package/`, `lib/`).
+- [`ipc-global.md`](ipc-global.md)
+- [`pm-global.md`](pm-global.md) — Unified cross-platform process manager (`global/pm/`, `pm-global` / `process_manager_global`). — Zero-plaintext AES-256-GCM encrypted IPC crate (`global/ipc/`, `ipc-global`).
 - [`lib-exe-plan.md`](lib-exe-plan.md) — Internal `lib.exe` (`engine-lib`) component-host plan and `build.py` selection model.
 
 ## Runtime, Container & Library Host Internals

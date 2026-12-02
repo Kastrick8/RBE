@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = [
+	"ipc",
+	"paths",
+	"pm",
+	"supervisor",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false

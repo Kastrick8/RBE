@@ -5,8 +5,10 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+ipc-global = { path = "../../global/ipc" }
+tokio = { version = "1", features = ["io-util"] }
 container-environment = { path = "../environment" }
-paths-global = { path = "../../runtime-paths" }
+paths-global = { path = "../../global/paths" }
 atomic-io = { path = "../../atomic-io" }
 storage-sync-journal = { path = "../../storage-sync-journal" }
 resource-limits = { path = "../crates/resource-limits" }
