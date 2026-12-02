@@ -6,9 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use core_lib::VIDEO_LANGUAGE_OPERATIONS;
+use engine_core::VIDEO_LANGUAGE_OPERATIONS;
 use serde_json::Value as JsonValue;
-use service_runtime::ServiceCatalog;
+use service_controller::ServiceCatalog;
 
 use crate::analyzer::{analyze, Severity};
 use crate::ast::{
@@ -1633,8 +1633,11 @@ mod tests {
         );
         let grants = image.container_capability_grants(route).unwrap();
         assert_eq!(grants.len(), 1);
-        assert_eq!(grants[0].kind, core_lib::ContainerCapabilityKind::Network);
-        assert_eq!(grants[0].target, core_lib::PUBLIC_HTTP_TARGET);
+        assert_eq!(
+            grants[0].kind,
+            engine_core::ContainerCapabilityKind::Network
+        );
+        assert_eq!(grants[0].target, engine_core::PUBLIC_HTTP_TARGET);
         assert_eq!(grants[0].operations, vec!["get"]);
     }
 
@@ -1773,7 +1776,7 @@ mod tests {
         assert!(image.route_wasm_fallback(route).is_none());
         let grants = image.container_capability_grants(route).unwrap();
         assert_eq!(grants.len(), 1);
-        assert_eq!(grants[0].kind, core_lib::ContainerCapabilityKind::Video);
+        assert_eq!(grants[0].kind, engine_core::ContainerCapabilityKind::Video);
         assert_eq!(grants[0].target, "module:media.status");
         assert_eq!(grants[0].operations, vec!["status"]);
     }
@@ -1810,7 +1813,10 @@ mod tests {
         assert!(image.route_wasm_fallback(route).is_none());
         let grants = image.container_capability_grants(route).unwrap();
         assert_eq!(grants.len(), 1);
-        assert_eq!(grants[0].kind, core_lib::ContainerCapabilityKind::Service);
+        assert_eq!(
+            grants[0].kind,
+            engine_core::ContainerCapabilityKind::Service
+        );
         assert_eq!(grants[0].target, "service:uac");
         assert_eq!(grants[0].operations, vec!["get_user"]);
     }
@@ -1848,7 +1854,10 @@ mod tests {
             .contains(&expected));
         let grants = image.container_capability_grants(route).unwrap();
         assert_eq!(grants.len(), 1);
-        assert_eq!(grants[0].kind, core_lib::ContainerCapabilityKind::Storage);
+        assert_eq!(
+            grants[0].kind,
+            engine_core::ContainerCapabilityKind::Storage
+        );
         assert_eq!(grants[0].target, "storage:accounts.cache");
         assert_eq!(grants[0].operations, vec!["read"]);
     }

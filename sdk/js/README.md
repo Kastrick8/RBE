@@ -94,4 +94,4 @@ after a conflict. `signOut` revokes the current session and removes local storag
 Register the desktop service on kastrick-backend with `kind: "desktop"`; there is
 no desktop client secret. See that repo's `doc/kastrick-desktop-account.md`. Test
 this subpath with `node sdk/js/ka.test.mjs` from the RBE root. The future library
-plan is in [`doc/rbe-auth-plan.md`](../../doc/rbe-auth-plan.md).
+plan is in [`doc/rbe-auth-plan.md`](../../doc/internal/rbe-auth-plan.md).

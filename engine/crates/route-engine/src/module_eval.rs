@@ -6,7 +6,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use serde_json::Value as JsonValue;
-use service_runtime::ServiceManager;
+use service_controller::ServiceManager;
 
 use crate::ast::{
     BinaryOp, Expr, FunctionDef, ImportTarget, ModuleFile, ServiceClassDef, Statement, Value,

@@ -1,5 +1,5 @@
 /target
-/container-runtime/target
+/container/target
 /data
 /cache
 *.log

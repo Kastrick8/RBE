@@ -338,7 +338,7 @@ pub fn transpile_file(
     .unwrap();
     writeln!(out, "// Do not hand-edit; edit the .route source instead.").unwrap();
     writeln!(out, "#![allow(dead_code, unused_variables, clippy::all)]").unwrap();
-    out.push_str("use route_engine::{transpiled_support, EvalError, ModuleRegistry, Value};\n\n");
+    out.push_str("use engine_rel::{transpiled_support, EvalError, ModuleRegistry, Value};\n\n");
 
     for function in &file.functions {
         out.push_str(&emit_function(function, &file.imports, &file.functions)?);

@@ -8,7 +8,7 @@
 //! discarded just because they were variables rather than part of the
 //! message string.
 
-use config::LoggingConfig;
+use engine_global_config::LoggingConfig;
 use std::fmt;
 use std::io::IsTerminal;
 use tracing::{Event, Level, Metadata, Subscriber};

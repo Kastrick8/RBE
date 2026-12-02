@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: library-registry
+        working-directory: package/registry
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

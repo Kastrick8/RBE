@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use core_lib::call_public_http;
+use engine_core::call_public_http;
 use rbe_install_runtime::GitSourceReceipt;
 use serde_json::{json, Value};
 

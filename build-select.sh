@@ -2,7 +2,7 @@
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="$REPO_ROOT/engine"
-CONTAINER_DIR="$REPO_ROOT/container-runtime"
+CONTAINER_DIR="$REPO_ROOT/container"
 SDK_SOURCE_DIR="$REPO_ROOT/sdk"
 DIST_ROOT="$REPO_ROOT/dist"
 BUILD_SDK=false; ONLY=""; RELEASE=true; BUILD_WIN=false; BUILD_LINUX=false; BUILD_MACOS=false; BUILD_ALL=false; MUSL=false; CUSTOM_TARGET=""
@@ -235,7 +235,7 @@ for target in "${targets[@]}"; do
       copy_bin "$p" "$out/cloud_node" "$target"
       ;;
     container|container-bin|container_bin)
-      cargo_build "$CONTAINER_DIR" "$target" build -p container-bin --bin container-bin --target "$target" "${rel[@]}"
+      cargo_build "$CONTAINER_DIR" "$target" build -p container --bin container-bin --target "$target" "${rel[@]}"
       p="$(built_binary_path "$CONTAINER_DIR" "$target" "$profile" container-bin)"
       copy_bin "$p" "$out/container" "$target"
       ;;

@@ -1,0 +1,37 @@
+[package]
+name = "container"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "container_bin_security"
+path = "src/security_root.rs"
+
+[[bin]]
+name = "container-bin"
+path = "src/main.rs"
+
+[dependencies]
+rbe-logger = { path = "../../engine/crates/logger" }
+container-controller = { path = "../controller" }
+container-environment = { path = "../environment" }
+container-ipc = { path = "../ipc" }
+container-execute = { path = "../execute" }
+resource-limits = { path = "../crates/resource-limits" }
+sandbox-primitives = { path = "../crates/sandbox-primitives" }
+atomic-io = { path = "../../atomic-io" }
+paths-global = { path = "../../global/paths" }
+vault-core = { path = "../../vault/core" }
+error-client = { path = "../../error-client" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+hex = "0.4"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading"] }

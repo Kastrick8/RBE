@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds RBE (engine + container-runtime) for one or more target
+    Builds RBE (engine + container) for one or more target
     platforms/architectures. By default, for each target it builds
     container-bin FIRST and embeds its bytes into the engine's
     backend(.exe) (see engine/crates/backend/build.rs), so you end up
@@ -439,7 +439,7 @@ function Get-BuiltBinaryPath {
 
 $distRoot = Join-Path $RepoRoot "dist"
 $engineDir = Join-Path $RepoRoot "engine"
-$containerDir = Join-Path $RepoRoot "container-runtime"
+$containerDir = Join-Path $RepoRoot "container"
 
 # ---------------------------------------------------------------------------
 # Cache removal helpers
@@ -447,7 +447,7 @@ $containerDir = Join-Path $RepoRoot "container-runtime"
 function Get-WorkspaceDirs {
     param()
     $dirs = @()
-    $candidates = @('engine','container-runtime','atomic-io','vault')
+    $candidates = @('engine','container','service','atomic-io','vault')
     foreach ($d in $candidates) {
         $p = Join-Path $RepoRoot $d
         if (Test-Path (Join-Path $p 'Cargo.toml')) { $dirs += $p }
@@ -516,7 +516,7 @@ foreach ($target in $targets) {
         Write-Host "-- container-bin ($target) --" -ForegroundColor Cyan
         Push-Location $containerDir
         try {
-            Invoke-CargoBuild -Package "container-bin" -Target $target -IsRelease $Release
+            Invoke-CargoBuild -Package "container" -Binary "container-bin" -Target $target -IsRelease $Release
             $containerBinPath = Get-BuiltBinaryPath -WorkspaceDir $containerDir -BinName "container-bin" -Target $target -IsRelease $Release
         } finally {
             Pop-Location

@@ -5,13 +5,13 @@ use sha2::{Digest, Sha256};
 
 #[derive(Clone)]
 pub struct BackendOidVault {
-    client: Arc<vault_process::VaultClient>,
+    client: Arc<vault_client::VaultClient>,
     namespace: String,
 }
 
 impl BackendOidVault {
     pub fn new(
-        client: Arc<vault_process::VaultClient>,
+        client: Arc<vault_client::VaultClient>,
         project_root: &Path,
     ) -> anyhow::Result<Self> {
         let canonical = project_root
@@ -25,7 +25,7 @@ impl BackendOidVault {
     }
 }
 
-impl route_engine::OidVaultAuthority for BackendOidVault {
+impl engine_rel::OidVaultAuthority for BackendOidVault {
     fn seal(&self, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, String> {
         self.client
             .seal_internal(&self.namespace, aad, plaintext)

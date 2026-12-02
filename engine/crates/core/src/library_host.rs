@@ -406,11 +406,11 @@ impl LibrarySession {
 }
 
 pub fn write_json_message<W: Write>(writer: &mut W, message: &Value) -> io::Result<()> {
-    ipc_protocol::write_frame(writer, message)
+    container_ipc::write_frame(writer, message)
 }
 
 pub fn read_json_message<R: Read>(reader: &mut R) -> Result<Value, LibraryHostError> {
-    let frame = ipc_protocol::read_frame(reader)?;
+    let frame = container_ipc::read_frame(reader)?;
     serde_json::from_slice(&frame).map_err(LibraryHostError::Json)
 }
 

@@ -205,7 +205,7 @@ Settings hashing is deterministic: object keys are sorted, arrays remain ordered
 
 The Container capability broker validates and binds grants to this exact Runtime Image SHA-256 identity. These hashes are content identities, **not digital signatures**; publisher authenticity belongs to the future signed RBI format.
 
-See [`runtime-image.md`](runtime-image.md) for the full identity/activation contract.
+See [`runtime-image.md`](internal/runtime-image.md) for the full identity/activation contract.
 
 ## Activation and reload
 
@@ -233,4 +233,4 @@ RELC errors identify source identity and the failing stage (source registration,
 
 A successfully linked image is the runtime authority. Native artifacts and executable program snapshots are pinned to it, while Service activation additionally verifies the parent-validated Service source digest. Raw source files remain deployment/restart inputs until a persistent signed source-less Runtime Image artifact is implemented.
 
-See [`runtime-image.md`](runtime-image.md) and [`source-security.md`](source-security.md).
+See [`runtime-image.md`](internal/runtime-image.md) and [`source-security.md`](internal/source-security.md).

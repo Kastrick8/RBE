@@ -1,11 +1,11 @@
 use std::path::Path;
 
-use config::Config;
-use route_engine::{
+use engine_global_config::Config;
+use engine_rel::{
     MiddlewarePlan, PhysicalRelSource, RelcError, RuntimeImage, ServerCompileError, ServerPolicy,
     ServerValue, SourceId,
 };
-use service_runtime::ServiceCatalog;
+use service_controller::ServiceCatalog;
 
 #[path = "package_links.rs"]
 mod package_links;
@@ -16,17 +16,17 @@ const PACKAGE_GRAPH_SETTINGS_KEY: &str = "__rbePackageGraphSha256";
 
 pub fn prepare_core_oid_cache(
     root: &Path,
-    vault: std::sync::Arc<dyn route_engine::OidVaultAuthority>,
-) -> anyhow::Result<route_engine::CoreMaterializationReport> {
+    vault: std::sync::Arc<dyn engine_rel::OidVaultAuthority>,
+) -> anyhow::Result<engine_rel::CoreMaterializationReport> {
     // Finish any cross-index CTI publication before native Service/OID linking.
     // An interrupted OID commit must never be bypassed by a new generation.
-    let cache = route_engine::open_service_oid_cache_with_vault(root, vault.clone())?;
-    route_engine::recover_container_task_publication(root, &cache)?;
+    let cache = engine_rel::open_service_oid_cache_with_vault(root, vault.clone())?;
+    engine_rel::recover_container_task_publication(root, &cache)?;
     drop(cache);
-    let report = route_engine::prepare_service_oid_cache_with_vault(root, vault).map_err(|error| {
+    let report = engine_rel::prepare_service_oid_cache_with_vault(root, vault).map_err(|error| {
         anyhow::anyhow!(
             "RBE5100 Backend could not prepare the project OID compiler cache.\n\nCache:\n  {}\n\nError:\n  {error}\n\nNote:\n  Corrupt/stale disposable OID cache state is rebuilt automatically. This failure is a real target, permission, capacity, or compiler invariant error. Startup stopped before the API listener was bound.\n\nHelp:\n  {RUNTIME_IMAGE_COMPILE_HELP}",
-            route_engine::oid_cache_root(root).display()
+            engine_rel::oid_cache_root(root).display()
         )
     })?;
     tracing::debug!(
@@ -35,7 +35,7 @@ pub fn prepare_core_oid_cache(
         total = report.total,
         written = report.written,
         reused = report.reused,
-        cache = %route_engine::oid_cache_root(root).display(),
+        cache = %engine_rel::oid_cache_root(root).display(),
         "prepared project OID compiler cache"
     );
     Ok(report)
@@ -51,8 +51,8 @@ pub fn compile(config: &Config, catalog: Option<&ServiceCatalog>) -> anyhow::Res
 pub fn compile_with_tasks(
     config: &Config,
     catalog: Option<&ServiceCatalog>,
-) -> anyhow::Result<route_engine::relc_linked_image::RelcLinkedImage> {
-    compile_at_root(config, catalog, &runtime_paths::binary_dir())
+) -> anyhow::Result<engine_rel::relc_linked_image::RelcLinkedImage> {
+    compile_at_root(config, catalog, &paths_global::binary_dir())
 }
 
 /// Candidate updates compile the installed project with the candidate compiler
@@ -61,7 +61,7 @@ pub fn compile_at_root(
     config: &Config,
     catalog: Option<&ServiceCatalog>,
     root: &Path,
-) -> anyhow::Result<route_engine::relc_linked_image::RelcLinkedImage> {
+) -> anyhow::Result<engine_rel::relc_linked_image::RelcLinkedImage> {
     let server_path = root.join("server.server");
     let server_source = if server_path.is_file() {
         std::fs::read_to_string(&server_path).map_err(|error| {
@@ -77,7 +77,7 @@ pub fn compile_at_root(
         );
         "server Main {}\n".to_string()
     };
-    let physical = route_engine::discover_physical_rel_sources(
+    let physical = engine_rel::discover_physical_rel_sources(
         &root.join("api"),
         &root.join("module"),
         catalog,
@@ -90,7 +90,7 @@ pub fn compile_at_root(
     let mut settings = effective_settings_json(config);
     let package_graph_sha256 = bind_package_graph_identity(&mut settings, &package_links)?;
     let compiled =
-        route_engine::relc_linked_image::compile_runtime_image_with_packages_and_linked_rel(
+        engine_rel::relc_linked_image::compile_runtime_image_with_packages_and_linked_rel(
             &server_source,
             physical.clone(),
             &settings,
@@ -104,7 +104,7 @@ pub fn compile_at_root(
             ))
         })?;
     let image = &compiled.image;
-    route_engine::validate_runtime_image_routes(image)?;
+    engine_rel::validate_runtime_image_routes(image)?;
     tracing::info!(
         image = %image.image_id,
         source_hash = %image.source_hash,
@@ -122,7 +122,7 @@ pub fn compile_at_root(
 
 fn bind_package_graph_identity(
     settings: &mut serde_json::Value,
-    package_links: &route_engine::relc::PackageLinkContext,
+    package_links: &engine_rel::relc::PackageLinkContext,
 ) -> anyhow::Result<String> {
     let identity = package_links
         .identity_sha256()
@@ -139,12 +139,12 @@ fn bind_package_graph_identity(
 
 /// Preserve source frames when linked compilation wraps a REL parse error.
 fn render_linked_runtime_image_compile_error(
-    error: &route_engine::relc_linked_image::RelcLinkedImageError,
+    error: &engine_rel::relc_linked_image::RelcLinkedImageError,
     server_source: &str,
     physical: &[PhysicalRelSource],
 ) -> String {
     match error {
-        route_engine::relc_linked_image::RelcLinkedImageError::Compile(error) => {
+        engine_rel::relc_linked_image::RelcLinkedImageError::Compile(error) => {
             render_runtime_image_compile_error(error, server_source, physical)
         }
         error => format!(
@@ -331,7 +331,7 @@ fn classify_rel_diagnostic<'a>(fallback: &'a str, message: &str) -> &'a str {
 fn render_rel_parse_diagnostic(
     source_id: &SourceId,
     code: &str,
-    parse_error: &route_engine::ParseError,
+    parse_error: &engine_rel::ParseError,
     help_url: &str,
     physical: &[PhysicalRelSource],
 ) -> String {
@@ -408,7 +408,7 @@ fn physical_source_for<'a>(
 }
 
 fn diagnostic_path(path: &Path) -> String {
-    let root = runtime_paths::binary_dir();
+    let root = paths_global::binary_dir();
     path.strip_prefix(&root)
         .unwrap_or(path)
         .to_string_lossy()
@@ -943,7 +943,7 @@ fn _path_marker(_: &Path) {}
 mod diagnostic_tests {
     use std::collections::BTreeMap;
 
-    use route_engine::relc::{
+    use engine_rel::relc::{
         PackageExportLink, PackageLinkContext, PackageRootLink, PACKAGE_LINK_FORMAT,
     };
 
@@ -959,19 +959,19 @@ mod diagnostic_tests {
 }
 "#;
         let sources = vec![PhysicalRelSource::new(
-            route_engine::RelSourceKind::Module,
+            engine_rel::RelSourceKind::Module,
             "broken",
             "module/broken.module",
             module,
         )];
-        let error = route_engine::compile_runtime_image(
+        let error = engine_rel::compile_runtime_image(
             "server Main {}",
             sources.clone(),
             &serde_json::json!({}),
         )
         .expect_err("invalid REL must fail");
 
-        let error = route_engine::relc_linked_image::RelcLinkedImageError::Compile(error);
+        let error = engine_rel::relc_linked_image::RelcLinkedImageError::Compile(error);
         let rendered =
             render_linked_runtime_image_compile_error(&error, "server Main {}", &sources);
         assert!(rendered.starts_with("RBE5100 "));
@@ -990,12 +990,12 @@ mod diagnostic_tests {
     fn malformed_number_gets_specific_rel1004_diagnostic() {
         let module = "export function broken() { return 1.2.3; }";
         let sources = vec![PhysicalRelSource::new(
-            route_engine::RelSourceKind::Module,
+            engine_rel::RelSourceKind::Module,
             "broken-number",
             "module/broken-number.module",
             module,
         )];
-        let error = route_engine::compile_runtime_image(
+        let error = engine_rel::compile_runtime_image(
             "server Main {}",
             sources.clone(),
             &serde_json::json!({}),
@@ -1010,7 +1010,7 @@ mod diagnostic_tests {
     #[test]
     fn server_semantic_failure_gets_source_frame() {
         let server = "server Main {\n    status bananas;\n}\n";
-        let error = route_engine::compile_runtime_image(server, Vec::new(), &serde_json::json!({}))
+        let error = engine_rel::compile_runtime_image(server, Vec::new(), &serde_json::json!({}))
             .expect_err("invalid Server REL status must fail");
         let rendered = render_runtime_image_compile_error(&error, server, &[]);
         assert!(rendered.contains("error[REL2004]:"));
@@ -1049,14 +1049,14 @@ mod diagnostic_tests {
         bind_package_graph_identity(&mut first_settings, &first_links).unwrap();
         bind_package_graph_identity(&mut second_settings, &second_links).unwrap();
 
-        let first = route_engine::relc::compile_runtime_image_with_packages(
+        let first = engine_rel::relc::compile_runtime_image_with_packages(
             "server Main {}",
             Vec::new(),
             &first_settings,
             &first_links,
         )
         .unwrap();
-        let second = route_engine::relc::compile_runtime_image_with_packages(
+        let second = engine_rel::relc::compile_runtime_image_with_packages(
             "server Main {}",
             Vec::new(),
             &second_settings,

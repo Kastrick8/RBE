@@ -123,8 +123,11 @@ fn main() {
     let extra_literal = format!(
         "pub const EXPECTED_PACKAGE_SERVER_SHA256: &str = {pkg_srv_hash:?};\n         pub const EXPECTED_LIB_SHA256: &str = {lib_hash:?};\n"
     );
-    fs::write(Path::new(&out_dir).join("pkg_and_lib_integrity.rs"), extra_literal)
-        .expect("failed to write pkg_and_lib_integrity.rs");
+    fs::write(
+        Path::new(&out_dir).join("pkg_and_lib_integrity.rs"),
+        extra_literal,
+    )
+    .expect("failed to write pkg_and_lib_integrity.rs");
 
     fs::write(&integrity_dest, source_literal).unwrap_or_else(|err| {
         panic!("backend/build.rs: failed to write generated container integrity source: {err}")

@@ -2,7 +2,7 @@
 //! gets prototyped standalone (Phase −1) before it's wired in here.
 
 use axum::Router;
-use core_lib::AppState;
+use engine_core::AppState;
 
 use super::not_yet_implemented;
 

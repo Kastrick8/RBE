@@ -176,7 +176,7 @@ if [ "$CLOUD_NODE_ONLY" = false ]; then
 	fi
 fi
 
-DIST_ROOT="$REPO_ROOT/dist"; ENGINE_DIR="$REPO_ROOT/engine"; CONTAINER_DIR="$REPO_ROOT/container-runtime"
+DIST_ROOT="$REPO_ROOT/dist"; ENGINE_DIR="$REPO_ROOT/engine"; CONTAINER_DIR="$REPO_ROOT/container"
 for target in "${targets[@]}"; do
     echo ""; echo "=== Building for $target ===" >&2
     if [[ ! "$target" =~ ^[A-Za-z0-9._-]+$ ]] || [ "$target" = "." ] || [ "$target" = ".." ]; then echo "ERROR: unsafe target name '$target'" >&2; exit 1; fi
@@ -195,7 +195,7 @@ for target in "${targets[@]}"; do
     rm -rf -- "$out_dir"; mkdir -p "$dep_dir"
 
     echo "-- container-bin ($target) --" >&2
-    (cd "$CONTAINER_DIR" && invoke_cargo_build container-bin "$target" "$RELEASE")
+    (cd "$CONTAINER_DIR" && invoke_cargo_build container "$target" "$RELEASE" container-bin)
     container_bin_path=$(get_built_binary_path "$CONTAINER_DIR" container-bin "$target" "$RELEASE")
     [ -f "$container_bin_path" ] || { echo "ERROR: container artifact missing: $container_bin_path" >&2; exit 1; }
     container_dest="$dep_dir/container"; [ "$(get_target_os "$target")" = windows ] && container_dest="$container_dest.exe"

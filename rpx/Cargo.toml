@@ -11,9 +11,9 @@ path = "src/main.rs"
 
 [dependencies]
 rbe-logger = { path = "../engine/crates/logger" }
-rbe-package-client = { path = "../package/core/client" }
+package-client = { path = "../package/core/client" }
 rbe-package-downloader = { path = "../package/core/downloader" }
-rbe-package-idtid = { path = "../package/core/idtid" }
+engine-global-idtid = { path = "../package/core/idtid" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

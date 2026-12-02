@@ -313,7 +313,7 @@ fn settings_path_from_args(args: &[String]) -> String {
 
 fn run_package_check(args: &[String]) -> anyhow::Result<String> {
     let settings_path = settings_path_from_args(args);
-    let mut config = config::Config::load(&settings_path)
+    let mut config = engine_global_config::Config::load(&settings_path)
         .map_err(|error| anyhow::anyhow!("failed to load {settings_path}: {error}"))?;
     let io = atomic_io::AtomicIo::new();
     let service_catalog = crate::service_boot::compile(&config.services, &io)?;

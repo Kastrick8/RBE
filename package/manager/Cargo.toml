@@ -1,11 +1,11 @@
 [package]
-name = "rbe-package-manager"
+name = "package-manager"
 version = "0.1.0"
 edition = "2021"
 publish = false
 
 [dependencies]
-rbe-library-installer = { path = "../installer" }
+package-installer = { path = "../installer" }
 rbe-library-lock = { path = "../lock" }
 rbe-library-package = { path = "../format" }
 semver = "1"

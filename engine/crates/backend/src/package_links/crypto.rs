@@ -1,9 +1,9 @@
 use anyhow::{bail, Context};
-use core_lib::{
+use ed25519_dalek::{Signer, SigningKey};
+use engine_core::{
     LibraryCapabilityGrant, LibraryHostCall, LibraryHostCallReply, LibrarySessionBinding,
     MAX_LIBRARY_PAYLOAD_BYTES,
 };
-use ed25519_dalek::{Signer, SigningKey};
 use hmac::{Hmac, Mac};
 use rand::RngCore;
 use serde::Deserialize;

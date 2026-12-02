@@ -1,7 +1,7 @@
 //! `/api/account` — Phase 5 (§10 UAC / Authentication), migrated last.
 
 use axum::Router;
-use core_lib::AppState;
+use engine_core::AppState;
 
 use super::not_yet_implemented;
 

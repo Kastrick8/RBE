@@ -9,7 +9,7 @@ registry HTTPS
     ↓
 rbe-install-runtime
     ↓ validated RegistryPackageIndex
-rbe-library-registry
+package-registry
     ↓
 rbe-library-resolver
 
@@ -26,7 +26,7 @@ Registry package indexes are fetched only from credential-free HTTPS URLs. DNS i
 
 Registry bodies are bounded independently from dependency solving. The default per-index limit is 2 MiB, the hard maximum is 8 MiB, and recursive metadata hydration is capped at 1024 package indexes by default.
 
-The runtime feeds validated indexes into `rbe-library-registry`; it does not duplicate semver/dependency solving.
+The runtime feeds validated indexes into `package-registry`; it does not duplicate semver/dependency solving.
 
 ## Artifact staging
 

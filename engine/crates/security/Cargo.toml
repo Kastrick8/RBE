@@ -1,13 +1,13 @@
 [package]
-name = "security"
+name = "engine-server-security"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-config = { path = "../config" }
+engine-global-config = { path = "../config" }
 atomic-io = { path = "../../../atomic-io" }
-runtime-paths = { path = "../../../runtime-paths" }
+paths-global = { path = "../../../global/paths" }
 tower = { workspace = true }
 axum = { workspace = true }
 tracing = { workspace = true }

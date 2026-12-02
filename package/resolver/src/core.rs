@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rbe_library_installer::PackageRequest;
+use package_installer::PackageRequest;
 use rbe_sdk::LIBRARY_ABI_VERSION;
 use semver::{Version, VersionReq};
 

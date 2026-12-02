@@ -5,7 +5,7 @@
 //! needs, then resolves that set through the managed toolchain boundary.
 
 use crate::toolchain::{CompilerResolver, ResolvedCompiler, ToolchainError};
-use sdk_package::{JsRuntime, PackageLanguage};
+use engine_sdk_package::{JsRuntime, PackageLanguage};
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

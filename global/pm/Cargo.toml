@@ -1,0 +1,18 @@
+[package]
+name = "pm-global"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Unified cross-platform process lifecycle manager (Start, Stop, Restart, New, New with args) with orphan protection and ipc-global stdin seed bootstrap."
+
+[lib]
+name = "process_manager_global"
+path = "src/lib.rs"
+
+[dependencies]
+ipc-global = { path = "../ipc" }
+thiserror = "2"
+tokio = { version = "1", features = ["io-util", "process", "sync", "time", "macros", "rt"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

@@ -7,13 +7,13 @@ pub fn initialize(explicit: bool) -> Result<()> {
     // Remove plaintext before any worker can inherit the process environment.
     let environment_password = std::env::var("RBE_ADMIN_PASSWORD").ok().map(Zeroizing::new);
     std::env::remove_var("RBE_ADMIN_PASSWORD");
-    if api::admin_credentials::load()? {
+    if engine_server::admin_credentials::load()? {
         if explicit {
             println!("Administrator credentials are already configured; no password was replaced.");
         }
         return Ok(());
     }
-    if !api::admin_credentials::deferred() {
+    if !engine_server::admin_credentials::deferred() {
         if explicit {
             bail!("rebuild with --deny-admin-setup to enable installation-owned credentials");
         }
@@ -54,7 +54,7 @@ pub fn initialize(explicit: bool) -> Result<()> {
         eprintln!("Control Room locked: initialize locally with backend --init-admin, or set RBE_ADMIN_PASSWORD for the first unattended boot.");
         return Ok(());
     };
-    api::admin_credentials::initialize(&password)?;
+    engine_server::admin_credentials::initialize(&password)?;
     println!("Administrator verifier stored in protected installation storage.");
     Ok(())
 }

@@ -272,7 +272,7 @@ pub fn parse_service_source(source: &str) -> Result<ServiceProgram, ParseError> 
 pub fn build_routes(
     api_dir: &std::path::Path,
     service_interfaces: &ServiceInterfaces,
-) -> anyhow::Result<axum::Router<core_lib::AppState>> {
+) -> anyhow::Result<axum::Router<engine_core::AppState>> {
     route_collision::validate(api_dir)?;
     discovery::build_routes(api_dir, service_interfaces)
 }
@@ -280,7 +280,7 @@ pub fn build_routes(
 pub fn build_routes_from_image(
     image: &RuntimeImage,
     service_interfaces: &ServiceInterfaces,
-) -> anyhow::Result<axum::Router<core_lib::AppState>> {
+) -> anyhow::Result<axum::Router<engine_core::AppState>> {
     discovery::build_routes_from_image(image, service_interfaces)
 }
 
@@ -288,7 +288,7 @@ pub fn build_routes_from_image_with_package_exports(
     image: &RuntimeImage,
     service_interfaces: &ServiceInterfaces,
     package_exports: std::sync::Arc<dyn PackageExportCaller>,
-) -> anyhow::Result<axum::Router<core_lib::AppState>> {
+) -> anyhow::Result<axum::Router<engine_core::AppState>> {
     discovery::build_routes_from_image_with_package_exports(
         image,
         service_interfaces,

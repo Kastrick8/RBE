@@ -16,22 +16,18 @@ mod video_language;
 use std::path::Path;
 use std::sync::Arc;
 
-use config::Config;
-use security::{HasIpStrikes, HasRateLimiters, IpStrikeTracker, RateLimiters};
-use service_runtime::ServiceManager;
-use supervisor::BackendState;
+use engine_global_config::Config;
+use engine_server_security::{HasIpStrikes, HasRateLimiters, IpStrikeTracker, RateLimiters};
+use engine_server_video_assist::VideoManager;
+use service_controller::ServiceManager;
+use supervisor_global::BackendState;
 use tokio::sync::watch;
-use video_manager::VideoManager;
 
 pub use container_client::{
     ContainerAuthorizedExecution, ContainerCapabilityBinding, ContainerClient,
     ContainerEndpointSnapshot, ContainerExecutionIdentity, ContainerSubmittedTask,
 };
-pub use dns_broker::{
-    call_public_dns, PublicDnsError, PUBLIC_DNS_MAX_QUERY_BYTES, PUBLIC_DNS_MAX_RESULTS,
-    PUBLIC_DNS_TARGET,
-};
-pub use ipc_protocol::{
+pub use container_ipc::{
     CapabilityGrant as ContainerCapabilityGrant, CapabilityKind as ContainerCapabilityKind,
     CtiEventClass, CtiLogLevel, CtiNodeKind, SlotType as ContainerTaskSlotType, TaskEvent,
     TaskEventDescriptor, TaskEventDictionary, TaskEventError, WorkCost as ContainerWorkCost,
@@ -43,6 +39,10 @@ pub use ipc_protocol::{
     MAX_CAPABILITY_PAYLOAD_BYTES as CONTAINER_MAX_CAPABILITY_PAYLOAD_BYTES,
     MAX_CAPABILITY_TARGET_BYTES as CONTAINER_MAX_CAPABILITY_TARGET_BYTES,
     MAX_EXECUTION_INPUT_BYTES as CONTAINER_MAX_EXECUTION_INPUT_BYTES, TASK_EVENT_PACKET_BYTES,
+};
+pub use dns_broker::{
+    call_public_dns, PublicDnsError, PUBLIC_DNS_MAX_QUERY_BYTES, PUBLIC_DNS_MAX_RESULTS,
+    PUBLIC_DNS_TARGET,
 };
 pub use library_host::{
     read_json_message as read_library_message, write_json_message as write_library_message,
@@ -96,7 +96,7 @@ pub struct AppState {
     state_rx: watch::Receiver<BackendState>,
     pub rate_limiters: Arc<RateLimiters>,
     pub ip_strikes: Arc<IpStrikeTracker>,
-    pub vault: Arc<vault_process::VaultClient>,
+    pub vault: Arc<vault_client::VaultClient>,
     pub container: ContainerClient,
     pub services: ServiceManager,
     pub video_manager: Option<Arc<VideoManager>>,
@@ -109,7 +109,7 @@ impl AppState {
     pub fn new(
         config: Arc<Config>,
         state_rx: watch::Receiver<BackendState>,
-        vault: Arc<vault_process::VaultClient>,
+        vault: Arc<vault_client::VaultClient>,
         container: ContainerClient,
         services: ServiceManager,
         video_manager: Option<Arc<VideoManager>>,

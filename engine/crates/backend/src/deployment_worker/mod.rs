@@ -320,7 +320,7 @@ impl WorkerConfig {
 
         let work_root = std::env::var_os("RBE_DEPLOYMENT_WORK_ROOT")
             .map(PathBuf::from)
-            .unwrap_or_else(|| runtime_paths::default_admin_dir().join("deployment-worker"));
+            .unwrap_or_else(|| paths_global::default_admin_dir().join("deployment-worker"));
         if !work_root.is_absolute() {
             anyhow::bail!("RBE_DEPLOYMENT_WORK_ROOT must be absolute");
         }

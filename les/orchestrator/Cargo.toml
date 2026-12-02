@@ -8,7 +8,7 @@ publish = false
 rbe-install-request = { path = "../request" }
 rbe-library-package = { path = "../../package/format" }
 rbe-package-attestation = { path = "../../package/attestation" }
-rbe-package-manager = { path = "../../package/manager" }
+package-manager = { path = "../../package/manager" }
 rbe-project-package = { path = "../../package/project" }
 semver = "1"
 serde = { version = "1", features = ["derive"] }

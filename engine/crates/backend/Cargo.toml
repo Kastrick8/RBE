@@ -18,25 +18,27 @@ name = "deployment-worker"
 path = "src/deployment_worker_main.rs"
 
 [dependencies]
+ipc-global = { path = "../../../global/ipc" }
+pm-global = { path = "../../../global/pm" }
 rbe-logger = { path = "../logger" }
-api = { path = "../api" }
-core-lib = { path = "../core" }
-config = { path = "../config" }
-supervisor = { path = "../supervisor" }
-logging = { path = "../logging" }
-service-runtime = { path = "../service-runtime" }
-video-manager = { path = "../video-manager" }
+engine-server = { path = "../api" }
+engine-core = { path = "../core" }
+engine-global-config = { path = "../config" }
+supervisor-global = { path = "../../../global/supervisor" }
+engine-global-logger = { path = "../logging" }
+service-controller = { path = "../../../service/controller" }
+engine-server-video-assist = { path = "../video-manager" }
 cloud-node = { path = "../cloud-node", default-features = false }
-vault-process = { path = "../../../vault-process" }
+vault-client = { path = "../../../vault/client" }
 atomic-io = { path = "../../../atomic-io" }
-runtime-paths = { path = "../../../runtime-paths" }
+paths-global = { path = "../../../global/paths" }
 error-client = { path = "../../../error-client" }
 rbe-install-request = { path = "../../../les/request" }
 rbe-install-runtime = { path = "../../../les/runtime" }
 rbe-library-resolver = { path = "../../../package/resolver" }
-route-engine = { path = "../route-engine" }
-sdk-package = { path = "../sdk-package" }
-ipc-protocol = { path = "../../../container/crates/ipc-protocol" }
+engine-rel = { path = "../route-engine" }
+engine-sdk-package = { path = "../sdk-package" }
+container-ipc = { path = "../../../container/ipc" }
 axum = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

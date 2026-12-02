@@ -5,7 +5,7 @@ mod linux_x86_64 {
     use std::ptr;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use route_engine::{prepare_service_oid_cache, OidCache};
+    use engine_rel::{prepare_service_oid_cache, OidCache};
 
     const PROT_NONE: i32 = 0;
     const PROT_READ: i32 = 0x1;

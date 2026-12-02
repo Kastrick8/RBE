@@ -10,7 +10,7 @@ rbe-install-executor = { path = "../executor" }
 rbe-install-orchestrator = { path = "../orchestrator" }
 rbe-install-request = { path = "../request" }
 rbe-library-package = { path = "../../package/format" }
-rbe-library-registry = { path = "../../package/registry" }
+package-registry = { path = "../../package/registry" }
 rbe-library-resolver = { path = "../../package/resolver" }
 rbe-package-attestation = { path = "../../package/attestation" }
 rbe-project-package = { path = "../../package/project" }

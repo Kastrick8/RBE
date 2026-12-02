@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 
-use service_runtime::{
+use service_controller::{
     new_service_mother_token, ServiceManager, ServiceMotherReady, ServiceMotherServer,
 };
 
@@ -111,14 +111,14 @@ pub async fn run_child(args: &[String]) -> anyhow::Result<()> {
             "Service runtime bytes changed after parent verification",
         ));
     }
-    let token = service_runtime::read_parent_bootstrap_secret_if_configured("Service Mother")?
+    let token = service_controller::read_parent_bootstrap_secret_if_configured("Service Mother")?
         .ok_or_else(|| {
             anyhow::anyhow!(
                 "Service Mother requires inherited parent authentication; command-line tokens are not accepted"
             )
         })?;
     let runtime_env_frame = if args.iter().any(|arg| arg == "--runtime-env-frame") {
-        service_runtime::read_parent_bootstrap_json_if_configured("Service Mother Runtime ENV")?
+        service_controller::read_parent_bootstrap_json_if_configured("Service Mother Runtime ENV")?
             .ok_or_else(|| {
                 anyhow::anyhow!("Service Mother Runtime ENV frame requires inherited bootstrap")
             })?
@@ -127,7 +127,7 @@ pub async fn run_child(args: &[String]) -> anyhow::Result<()> {
         None
     };
     let er_recovery_key = if args.iter().any(|arg| arg == "--er-recovery-frame") {
-        let value = service_runtime::read_parent_bootstrap_json_if_configured(
+        let value = service_controller::read_parent_bootstrap_json_if_configured(
             "Service Mother ER recovery",
         )?
         .ok_or_else(|| {
@@ -146,7 +146,7 @@ pub async fn run_child(args: &[String]) -> anyhow::Result<()> {
     }
 
     let settings_path = flag_value(args, "--settings").unwrap_or_else(|| "settings.json".into());
-    let config = config::Config::load(&settings_path).map_err(|error| {
+    let config = engine_global_config::Config::load(&settings_path).map_err(|error| {
         anyhow::anyhow!("Service Mother failed to load {settings_path}: {error}")
     })?;
     let parent_supervised = std::env::var_os("RBE_PARENT_LIVENESS_PIPE").is_some();
@@ -215,7 +215,7 @@ pub async fn run_child(args: &[String]) -> anyhow::Result<()> {
         Some(catalog) => {
             let restart_authority = er_recovery_key.clone().map(|key| {
                 Arc::new(crate::er_recovery::ErRecoveryClient::new(key))
-                    as Arc<dyn service_runtime::ServiceRestartAuthority>
+                    as Arc<dyn service_controller::ServiceRestartAuthority>
             });
             match application_root.clone() {
                 Some(application_root) => {
@@ -267,7 +267,7 @@ pub async fn run_child(args: &[String]) -> anyhow::Result<()> {
     let mut control_task = tokio::spawn(async move {
         crate::service_control::run_mother_control(control_manager).await;
     });
-    let mut parent_liveness = service_runtime::parent_liveness_signal_if_configured()?;
+    let mut parent_liveness = service_controller::parent_liveness_signal_if_configured()?;
     let whole_restart_requested = match parent_liveness.as_mut() {
         Some(parent_liveness) => {
             tokio::select! {
@@ -470,32 +470,33 @@ fn ensure_canonical_service_executable(
 
 fn validate_service_compatibility(
     service: &Path,
-    probe: &service_runtime::ServiceCompatibilityProbe,
+    probe: &service_controller::ServiceCompatibilityProbe,
 ) -> anyhow::Result<()> {
-    if probe.protocol != service_runtime::SERVICE_COMPAT_PROTOCOL {
+    if probe.protocol != service_controller::SERVICE_COMPAT_PROTOCOL {
         return Err(service_compat_protocol_error(
             service,
             format!(
                 "Service reports protocol {:?}; backend requires {:?}",
                 probe.protocol,
-                service_runtime::SERVICE_COMPAT_PROTOCOL,
+                service_controller::SERVICE_COMPAT_PROTOCOL,
             ),
         ));
     }
 
     let mut mismatches = Vec::new();
-    if probe.service_runtime_abi != service_runtime::SERVICE_RUNTIME_ABI_VERSION {
+    if probe.service_runtime_abi != service_controller::SERVICE_RUNTIME_ABI_VERSION {
         mismatches.push(format!(
             "runtime ABI {} != {}",
             probe.service_runtime_abi,
-            service_runtime::SERVICE_RUNTIME_ABI_VERSION,
+            service_controller::SERVICE_RUNTIME_ABI_VERSION,
         ));
     }
-    if probe.catalog_fingerprint_abi != service_runtime::SERVICE_CATALOG_FINGERPRINT_ABI_VERSION {
+    if probe.catalog_fingerprint_abi != service_controller::SERVICE_CATALOG_FINGERPRINT_ABI_VERSION
+    {
         mismatches.push(format!(
             "catalog fingerprint ABI {} != {}",
             probe.catalog_fingerprint_abi,
-            service_runtime::SERVICE_CATALOG_FINGERPRINT_ABI_VERSION,
+            service_controller::SERVICE_CATALOG_FINGERPRINT_ABI_VERSION,
         ));
     }
     if probe.package_version != env!("CARGO_PKG_VERSION") {
@@ -567,7 +568,7 @@ async fn probe_service_compatibility(service: &Path) -> anyhow::Result<()> {
     let result = tokio::time::timeout(SERVICE_COMPAT_TIMEOUT, async {
         let line = read_bounded_buffered_line(
             &mut reader,
-            service_runtime::SERVICE_COMPAT_PROBE_MAX_BYTES,
+            service_controller::SERVICE_COMPAT_PROBE_MAX_BYTES,
             "Service compatibility probe",
         )
         .await
@@ -590,13 +591,13 @@ async fn probe_service_compatibility(service: &Path) -> anyhow::Result<()> {
                 format!("Compatibility probe exited with {status}"),
             ));
         }
-        let probe: service_runtime::ServiceCompatibilityProbe = serde_json::from_str(line.trim())
-            .map_err(|error| {
-            service_compat_protocol_error(
-                service,
-                format!("Compatibility response is not valid JSON: {error}"),
-            )
-        })?;
+        let probe: service_controller::ServiceCompatibilityProbe =
+            serde_json::from_str(line.trim()).map_err(|error| {
+                service_compat_protocol_error(
+                    service,
+                    format!("Compatibility response is not valid JSON: {error}"),
+                )
+            })?;
         validate_service_compatibility(service, &probe)
     })
     .await;
@@ -687,7 +688,8 @@ async fn spawn_process(
             anyhow::bail!("Service Mother parent liveness pipe unavailable");
         }
     };
-    if let Err(error) = service_runtime::write_parent_bootstrap_secret(&mut liveness, &token).await
+    if let Err(error) =
+        service_controller::write_parent_bootstrap_secret(&mut liveness, &token).await
     {
         cleanup_failed_spawn(&mut child).await;
         return Err(anyhow::anyhow!(
@@ -695,7 +697,7 @@ async fn spawn_process(
         ));
     }
     if let Err(error) =
-        service_runtime::write_parent_bootstrap_json(&mut liveness, runtime_env).await
+        service_controller::write_parent_bootstrap_json(&mut liveness, runtime_env).await
     {
         cleanup_failed_spawn(&mut child).await;
         return Err(anyhow::anyhow!(
@@ -707,7 +709,7 @@ async fn spawn_process(
             er_control_key,
         ))?;
         if let Err(error) =
-            service_runtime::write_parent_bootstrap_json(&mut liveness, &frame).await
+            service_controller::write_parent_bootstrap_json(&mut liveness, &frame).await
         {
             cleanup_failed_spawn(&mut child).await;
             return Err(anyhow::anyhow!(
@@ -850,7 +852,7 @@ pub async fn spawn(
                 || details.contains("SVC5003")
                 || details.contains("SVC5004")
             {
-                logging::Logger::new("SERVICE")
+                engine_global_logger::Logger::new("SERVICE")
                     .child("MOTHER")
                     .fatal(details);
             }
@@ -1049,15 +1051,15 @@ async fn decide_mother_recovery(
     };
     let client = crate::er_recovery::ErRecoveryClient::new(key.clone());
     match tokio::time::timeout(Duration::from_millis(700), client.decide_process(report)).await {
-        Ok(Ok(service_runtime::ServiceRestartDirective::Restart {
+        Ok(Ok(service_controller::ServiceRestartDirective::Restart {
             minimum_backoff_ms,
             reason,
         })) => (
             Duration::from_millis(minimum_backoff_ms).min(MOTHER_RESTART_MAX_DELAY),
             Some(reason),
         ),
-        Ok(Ok(service_runtime::ServiceRestartDirective::Default)) => (Duration::ZERO, None),
-        Ok(Ok(service_runtime::ServiceRestartDirective::Stop { reason })) => {
+        Ok(Ok(service_controller::ServiceRestartDirective::Default)) => (Duration::ZERO, None),
+        Ok(Ok(service_controller::ServiceRestartDirective::Stop { reason })) => {
             tracing::error!(
                 authority_reason = %reason,
                 "CONTROL ER requested Stop for unexpected critical Service Mother exit; ignoring unsafe stop directive"
@@ -1238,11 +1240,11 @@ async fn cleanup_failed_spawn(child: &mut Child) {
 mod tests {
     use super::*;
 
-    fn current_compat_probe() -> service_runtime::ServiceCompatibilityProbe {
-        service_runtime::ServiceCompatibilityProbe {
-            protocol: service_runtime::SERVICE_COMPAT_PROTOCOL.to_string(),
-            service_runtime_abi: service_runtime::SERVICE_RUNTIME_ABI_VERSION,
-            catalog_fingerprint_abi: service_runtime::SERVICE_CATALOG_FINGERPRINT_ABI_VERSION,
+    fn current_compat_probe() -> service_controller::ServiceCompatibilityProbe {
+        service_controller::ServiceCompatibilityProbe {
+            protocol: service_controller::SERVICE_COMPAT_PROTOCOL.to_string(),
+            service_runtime_abi: service_controller::SERVICE_RUNTIME_ABI_VERSION,
+            catalog_fingerprint_abi: service_controller::SERVICE_CATALOG_FINGERPRINT_ABI_VERSION,
             package_version: env!("CARGO_PKG_VERSION").to_string(),
             build_id: crate::service_integrity::SERVICE_BUILD_ID.to_string(),
             target: crate::service_integrity::SERVICE_TARGET.to_string(),

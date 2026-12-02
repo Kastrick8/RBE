@@ -1,6 +1,6 @@
 # atomic-io
 
-Standalone crate — not a member of `engine/`'s or `container-runtime/`'s
+Standalone crate — not a member of `engine/`'s or `container/`'s
 Cargo workspace. Both depend on it via relative path (`../atomic-io`
 from `vault/`, `../../../atomic-io` from crates two levels deep in
 either workspace). "All writes/reads happen through the atomic

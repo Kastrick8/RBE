@@ -14,7 +14,7 @@ use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, HeaderValue};
 use axum::middleware::Next;
 use axum::response::Response;
-use config::Config;
+use engine_global_config::Config;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -459,7 +459,7 @@ fn append_audit_value(value: &Value) {
     };
     line.push(b'\n');
 
-    let path = runtime_paths::default_admin_dir().join("request.queue.log");
+    let path = paths_global::default_admin_dir().join("request.queue.log");
     let io = REQUEST_AUDIT_IO.get_or_init(AtomicIo::new);
     let _ = io.append_locked(&path, &line);
 }

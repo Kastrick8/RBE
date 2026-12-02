@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use serde_json::Value;
-use video_manager::{
+use engine_server_video_assist::{
     CreateAssetRequest, QueueDownloadRequest, ReserveLiveSessionRequest, VideoAssetState,
     VideoLiveSession, VideoManager, VideoSourceType, VideoVariant,
 };
+use serde_json::Value;
 
 /// Exact public operation names accepted by the Video language facade. RELC,
 /// Container grant lowering, and the trusted host adapter all consume this one
@@ -366,7 +366,7 @@ fn optional_string(
     }
 }
 
-fn public_asset_value(asset: video_manager::VideoAsset) -> Value {
+fn public_asset_value(asset: engine_server_video_assist::VideoAsset) -> Value {
     serde_json::json!({
         "id": asset.id,
         "uri": asset.uri,
@@ -382,7 +382,7 @@ fn public_asset_value(asset: video_manager::VideoAsset) -> Value {
     })
 }
 
-fn public_job_value(job: video_manager::VideoJob) -> Value {
+fn public_job_value(job: engine_server_video_assist::VideoJob) -> Value {
     serde_json::json!({
         "id": job.id,
         "assetId": job.asset_id,
@@ -575,7 +575,7 @@ mod tests {
 
     #[test]
     fn job_language_view_hides_internal_error_text() {
-        let job = video_manager::VideoJob {
+        let job = engine_server_video_assist::VideoJob {
             id: "job-id".into(),
             asset_id: "asset-id".into(),
             job_type: "download".into(),
@@ -666,7 +666,10 @@ mod tests {
             .get_live_session(None, &session_id)
             .unwrap()
             .unwrap();
-        assert_eq!(stored.state, video_manager::VideoLiveSessionState::Ended);
+        assert_eq!(
+            stored.state,
+            engine_server_video_assist::VideoLiveSessionState::Ended
+        );
         drop(language);
         drop(manager);
         cleanup_temp_db(&path);

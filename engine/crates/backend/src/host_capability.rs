@@ -2,20 +2,20 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use core_lib::{
-    call_public_http, video_language_operation_allowed, VideoLanguage, PUBLIC_HTTP_TARGET,
-    VIDEO_CAPABILITY_TARGET_PREFIX,
-};
-use ipc_protocol::{
+use container_ipc::{
     CapabilityKind, HostCapabilityRequest, HostCapabilityResponse, CAPABILITY_ABI_VERSION,
     HOST_CAPABILITY_PROTOCOL_VERSION, MAX_CAPABILITY_OPERATION_BYTES, MAX_CAPABILITY_PAYLOAD_BYTES,
     MAX_CAPABILITY_TARGET_BYTES, MAX_HOST_CAPABILITY_FRAME_BYTES,
+};
+use engine_core::{
+    call_public_http, video_language_operation_allowed, VideoLanguage, PUBLIC_HTTP_TARGET,
+    VIDEO_CAPABILITY_TARGET_PREFIX,
 };
 use rand::RngCore;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
-use service_runtime::{
+use service_controller::{
     service_capability_name_allowed, ServiceManager, SERVICE_CAPABILITY_TARGET_PREFIX,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -137,7 +137,10 @@ impl HostCapabilityBridge {
         *self.services.write().await = Some(manager);
     }
 
-    pub async fn install_video_manager(&self, manager: Option<Arc<video_manager::VideoManager>>) {
+    pub async fn install_video_manager(
+        &self,
+        manager: Option<Arc<engine_server_video_assist::VideoManager>>,
+    ) {
         *self.video.write().await = VideoLanguage::new(manager);
     }
 }

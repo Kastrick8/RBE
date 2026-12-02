@@ -38,7 +38,7 @@ The exact number of active Service workers depends on service mode/lifecycle. Th
 
 The backend builds Route/Module execution from the Runtime Image snapshot rather than treating raw source files as request-time authority.
 
-The active image now has a full lowercase SHA-256 `imageId` derived from the canonical source hash, Route-WASM ABI/compiler versions, and effective settings. See [`runtime-image.md`](runtime-image.md) for the exact identity contract.
+The active image now has a full lowercase SHA-256 `imageId` derived from the canonical source hash, Route-WASM ABI/compiler versions, and effective settings. See [`runtime-image.md`](internal/runtime-image.md) for the exact identity contract.
 
 ## Service Runtime
 
@@ -166,7 +166,7 @@ compile candidate -> validate candidate -> atomically activate
                     keep current image
 ```
 
-The image identity is deterministic, but it is not a digital signature and does not by itself authenticate the publisher. See [`runtime-image.md`](runtime-image.md) and [`source-security.md`](source-security.md).
+The image identity is deterministic, but it is not a digital signature and does not by itself authenticate the publisher. See [`runtime-image.md`](internal/runtime-image.md) and [`source-security.md`](internal/source-security.md).
 
 A complete automatic source watcher/hot-reload coordinator remains separate work.
 

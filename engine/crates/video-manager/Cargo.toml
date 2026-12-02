@@ -1,5 +1,5 @@
 [package]
-name = "video-manager"
+name = "engine-server-video-assist"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

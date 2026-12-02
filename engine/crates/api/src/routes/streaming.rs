@@ -1,7 +1,7 @@
 //! `/api/streaming` — Phase 6, gated on Phase −1's RTMP/WHIP spike (§11).
 
 use axum::Router;
-use core_lib::AppState;
+use engine_core::AppState;
 
 use super::not_yet_implemented;
 

@@ -65,7 +65,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: project-package
+        working-directory: package/project
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -107,7 +107,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: library-package
+        working-directory: package/format
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -128,7 +128,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: library-lock
+        working-directory: package/lock
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -149,7 +149,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: library-installer
+        working-directory: package/installer
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -170,7 +170,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: library-transaction
+        working-directory: package/transaction
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -191,7 +191,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: library-resolver
+        working-directory: package/resolver
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -212,7 +212,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: package-manager
+        working-directory: package/manager
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

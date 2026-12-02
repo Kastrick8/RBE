@@ -11,7 +11,7 @@ mod source_map;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use core_lib::{CtiNodeKind, TaskEventDictionary, CONTAINER_CAPABILITY_ABI_VERSION};
+use engine_core::{CtiNodeKind, TaskEventDictionary, CONTAINER_CAPABILITY_ABI_VERSION};
 
 use crate::oid_link::LinkedRelSymbolSpec;
 use crate::relc::PhysicalRelSource;

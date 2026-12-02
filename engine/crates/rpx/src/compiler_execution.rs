@@ -309,7 +309,7 @@ mod tests {
     use super::*;
     use crate::compile_plan::CompilerPlan;
     use crate::toolchain::{CompilerResolver, ManagedCompilerToolchain};
-    use sdk_package::{JsRuntime, PackageLanguage};
+    use engine_sdk_package::{JsRuntime, PackageLanguage};
 
     const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const HASH_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";

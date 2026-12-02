@@ -8,6 +8,8 @@ __pycache__/
 /tmp
 **.lock
 **/Cargo.lock
-container-runtime/Cargo.lock
+container/Cargo.lock
 data/admin/*.json
 .cache/
+!engine/Cargo.lock
+!container/Cargo.lock

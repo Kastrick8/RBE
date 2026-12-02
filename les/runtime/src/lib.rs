@@ -131,7 +131,7 @@ pub enum InstallRuntimeError {
     #[error(transparent)]
     RegistryContract(#[from] rbe_install_request::RegistryContractError),
     #[error(transparent)]
-    RegistryBridge(#[from] rbe_library_registry::RegistryBridgeError),
+    RegistryBridge(#[from] package_registry::RegistryBridgeError),
     #[error(transparent)]
     PackageArchive(#[from] rbe_library_package::ArchiveError),
     #[error(transparent)]

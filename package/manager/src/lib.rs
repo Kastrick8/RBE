@@ -9,7 +9,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use rbe_library_installer::{
+use package_installer::{
     ConfigArtifact, HostTarget, InstallerError, PackageRequest, RegistryEndpoints, SdkRegistryPlan,
     VersionCatalog,
 };

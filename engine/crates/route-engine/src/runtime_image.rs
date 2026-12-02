@@ -3,13 +3,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, RwLock};
 
-use core_lib::{
+use engine_core::{
     video_language_operation_allowed, ContainerCapabilityGrant, ContainerCapabilityKind,
     CONTAINER_MAX_CAPABILITY_GRANTS_PER_MANIFEST, CONTAINER_MAX_CAPABILITY_OPERATIONS_PER_GRANT,
     CONTAINER_MAX_CAPABILITY_OPERATION_BYTES, CONTAINER_MAX_CAPABILITY_PAYLOAD_BYTES,
     CONTAINER_MAX_CAPABILITY_TARGET_BYTES, PUBLIC_HTTP_TARGET, VIDEO_CAPABILITY_TARGET_PREFIX,
 };
-use service_runtime::{service_capability_name_allowed, SERVICE_CAPABILITY_TARGET_PREFIX};
+use service_controller::{service_capability_name_allowed, SERVICE_CAPABILITY_TARGET_PREFIX};
 use sha2::{Digest, Sha256};
 
 use crate::ast::{FieldFile, ModuleFile, RouteFile, ServiceProgram};

@@ -14,7 +14,7 @@ use axum::http::{
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use core_lib::AppState;
+use engine_core::AppState;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -248,8 +248,8 @@ async fn login(
         );
     }
 
-    let token = service_runtime::new_service_mother_token();
-    let csrf = service_runtime::new_service_mother_token();
+    let token = service_controller::new_service_mother_token();
+    let csrf = service_controller::new_service_mother_token();
     let expires_at = Instant::now() + SESSION_TTL;
     let expires_at_ms = now_ms().saturating_add(SESSION_TTL.as_millis() as u64);
     let session = AdminSession {
@@ -650,7 +650,7 @@ async fn update_settings(
         );
     }
 
-    if let Err(error) = core_lib::validate_settings_file(&temp) {
+    if let Err(error) = engine_core::validate_settings_file(&temp) {
         let _ = fs::remove_file(&temp);
         return json_response(
             StatusCode::UNPROCESSABLE_ENTITY,

@@ -223,7 +223,7 @@ Do not infer that an arbitrary helper can mutate every resolved policy value at 
 
 The resolved ServerPolicy, RuntimeEnv, MiddlewarePlan, Server executable snapshot, and embedded source metadata are stored in the Runtime Image. `settings.json` and `server.server` remain boot/deployment inputs rather than mutable per-request authority.
 
-See [`../relc.md`](../relc.md) and [`../source-security.md`](../source-security.md).
+See [`../relc.md`](../relc.md) and [`../source-security.md`](../internal/source-security.md).
 
 ## Remaining work
 

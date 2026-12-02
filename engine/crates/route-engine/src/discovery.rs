@@ -16,7 +16,7 @@ use axum::http::{header, uri::Authority, HeaderMap, HeaderName, HeaderValue, Sta
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::MethodRouter;
 use axum::Router;
-use core_lib::{
+use engine_core::{
     AppState, ContainerAuthorizedExecution, ContainerCapabilityKind, ContainerExecutionIdentity,
     ContainerWorkCost, CONTAINER_MAX_EXECUTION_INPUT_BYTES, PUBLIC_HTTP_MAX_TIMEOUT_MS,
 };

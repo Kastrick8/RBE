@@ -42,7 +42,7 @@ $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'build.ps1 requires PowerShell 7+' }
 
 $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-$ContainerDir = Join-Path $RepoRoot 'container-runtime'
+$ContainerDir = Join-Path $RepoRoot 'container'
 $EngineDir = Join-Path $RepoRoot 'engine'
 $DistRoot = Join-Path $RepoRoot 'dist'
 $script:GeneratedContainerSigningKey = $false
@@ -296,7 +296,7 @@ try {
 
         Write-Host "-- container-bin ($target) --" -ForegroundColor Cyan
         Push-Location $ContainerDir
-        try { Invoke-Build 'container-bin' $target $Release; $containerPath = Get-BinaryPath $ContainerDir 'container-bin' $target $Release }
+        try { Invoke-Build 'container' $target $Release 'container-bin'; $containerPath = Get-BinaryPath $ContainerDir 'container-bin' $target $Release }
         finally { Pop-Location }
         if (-not (Test-Path $containerPath)) { throw "container dependency was not produced: $containerPath" }
         $containerName = if ((Get-TargetOs $target) -eq 'windows') { 'container.exe' } else { 'container' }

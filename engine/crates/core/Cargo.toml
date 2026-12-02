@@ -1,21 +1,21 @@
 [package]
-name = "core-lib"
+name = "engine-core"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
 [lib]
-name = "core_lib"
+name = "engine_core"
 path = "src/lib.rs"
 
 [dependencies]
-config = { path = "../config" }
-supervisor = { path = "../supervisor" }
-security = { path = "../security" }
-service-runtime = { path = "../service-runtime" }
-video-manager = { path = "../video-manager" }
-vault-process = { path = "../../../vault-process" }
-ipc-protocol = { path = "../../../container/crates/ipc-protocol" }
+engine-global-config = { path = "../config" }
+supervisor-global = { path = "../../../global/supervisor" }
+engine-server-security = { path = "../security" }
+service-controller = { path = "../../../service/controller" }
+engine-server-video-assist = { path = "../video-manager" }
+vault-client = { path = "../../../vault/client" }
+container-ipc = { path = "../../../container/ipc" }
 tracing = { workspace = true }
 tokio = { workspace = true }
 serde_json = { workspace = true }

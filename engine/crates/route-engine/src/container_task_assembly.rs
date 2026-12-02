@@ -12,11 +12,11 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use container_runtime_core::{
+use container_controller::{
     ContainerTaskAssembler, ContainerTaskAssemblyInput, ContainerTaskIndex,
     CTI_COMPILER_ABI_VERSION,
 };
-use ipc_protocol::container_task_image::{
+use container_ipc::container_task_image::{
     cti_sha256, CtiSection, CtiSectionKind, CTI_DEFAULT_ARENA_BYTES, CTI_MAX_SLOTS,
 };
 use sha2::{Digest, Sha256};

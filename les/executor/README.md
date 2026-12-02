@@ -157,8 +157,8 @@ The source identity is designed to represent the extracted source tree rather th
 
 ## Relationship to the rest of the package system
 
-- [`../project-package/README.md`](../project-package/README.md) documents project manifest/lock/cache state.
-- [`../doc/library-system.md`](../doc/library-system.md) is the authoritative high-level package/library architecture.
+- [`../../package/project/README.md`](../../package/project/README.md) documents project manifest/lock/cache state.
+- [`../../doc/internal/library-system.md`](../../doc/internal/library-system.md) is the authoritative high-level package/library architecture.
 - `install-request` parses install targets and produces trusted plans but intentionally performs no I/O itself.
 - the install orchestrator owns durable session/lease/activation behavior.
 - package attestation owns trust/quarantine decisions after source/build verification.

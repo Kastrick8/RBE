@@ -8,7 +8,7 @@ All `container` integration crates live under `container/integrate/`:
 
 - `container/integrate/les/i/` (`container-les-integration`) — `settings.json` `les` group config (`nodejs:24.x.x^^` generation syntax), `builtins::script` dispatch for `.module` and `.service`, and `rbe.sys.les.lc.<lang>` Language Cache planning.
 - `container/integrate/service/i/` (`container-service-integration`) — binds `.service` (and `.module`) units into `container` workers with `builtins::script` and `rbe.sys.les.lc` env bindings.
-- `container/integrate/backend/i/` (`container-backend-integration`) — `backend` Controller auto-detection, `settings.json` auto-enable + clean relaunch, and `rbe.sys.les` startup hydration planning.
+- `container/integration/engine/` (`container-integration-engine`) — `backend` Controller auto-detection, `settings.json` auto-enable + clean relaunch, and `rbe.sys.les` startup hydration planning.
 
 ## Runtime topology
 
@@ -40,7 +40,7 @@ Every execution receives a unique `ExecutionId` and carries an explicit resource
 Each Environment owns an ephemeral workspace under:
 
 ```text
-./data/container-runtime/environments/<environment-id>/
+./data/container/environments/<environment-id>/
 ```
 
 The default quota metadata is **100 MiB per Environment**, and the workspace is wiped/recreated when that Environment is restarted. The current WASM ABI does not expose arbitrary host filesystem access yet, so the 100 MiB value is currently the Environment storage budget and lifecycle boundary rather than a filesystem-level quota primitive. Production Linux filesystem enforcement still belongs in the hardened rootfs/tmpfs layer.
@@ -70,7 +70,7 @@ The container launches a small sibling monitor process from the same executable 
 It writes its own audit trail to:
 
 ```text
-./data/container-runtime/container-monitor.log
+./data/container/container-monitor.log
 ```
 
 The monitor is intentionally narrow: it does not own execution policy and cannot submit jobs.
@@ -83,7 +83,7 @@ Artifacts are persisted under the container-owned runtime data directory and res
 
 ## Control IPC
 
-`ipc-protocol` defines versioned length-prefixed JSON messages for the standalone container process. The control service binds only when explicitly requested and requires `RBE_CONTAINER_TOKEN` for request authentication.
+`container-ipc` defines versioned length-prefixed JSON messages for the standalone container process. The control service binds only when explicitly requested and requires `RBE_CONTAINER_TOKEN` for request authentication.
 
 The current control surface includes:
 

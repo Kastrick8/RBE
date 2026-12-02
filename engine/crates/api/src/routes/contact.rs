@@ -2,7 +2,7 @@
 //! bin, Brotli archive, retention/purging).
 
 use axum::Router;
-use core_lib::AppState;
+use engine_core::AppState;
 
 use super::not_yet_implemented;
 

@@ -45,13 +45,13 @@ COMPONENTS: Dict[str, Tuple[Path, Optional[str], str, str, str]] = {
 	"backend": (ENGINE_DIR, None, "backend", "backend", "backend"),
 	"service": (ENGINE_DIR, None, "backend", "service", "service"),
 	"cloud-node": (ENGINE_DIR, None, "cloud-node", "cloud_node", "cloud_node"),
-	"container": (CONTAINER_DIR, None, "container-bin", "container-bin", "container"),
+	"container": (CONTAINER_DIR, None, "container", "container-bin", "container"),
 	"rpx": (REPO_ROOT, "engine/crates/rpx/Cargo.toml", "rpx", "rpx", "rpx"),
-	"rel-lsp": (ENGINE_DIR, None, "rel-lsp", "rel-lsp", "rel-lsp"),
-	"sdk-backend": (REPO_ROOT, "engine/crates/sdk-backend/Cargo.toml", "sdk-backend", "sdk-backend", "backend"),
+	"rel-lsp": (ENGINE_DIR, None, "engine-server-lsp", "rel-lsp", "rel-lsp"),
+	"sdk-backend": (REPO_ROOT, "engine/crates/sdk-backend/Cargo.toml", "engine-sdk", "sdk-backend", "backend"),
 	"package-server": (PACKAGE_DIR, None, "rbe-package-server", "rbe-package-server", "rbe-package-server"),
 	"logger": (ENGINE_DIR, None, "rbe-logger", "rbe-logger", "rbe-logger"),
-	"lib": (LIB_DIR, None, "rbe-lib", "lib", "lib"),
+	"lib": (LIB_DIR, None, "engine-lib", "lib", "lib"),
 }
 
 COMPONENT_ORDER = (
@@ -621,7 +621,7 @@ def resolve_git_build_id() -> str:
 def prebuild_dependencies(target: str, cfg: BuildConfig, env: Dict[str, str]) -> None:
 	"""Stage 0: Fetches and compiles core shared dependencies BEFORE building RBE executables."""
 	dep_steps = [
-		(PACKAGE_DIR, ["cargo", "check", "-p", "rbe-package-idtid", "-p", "rbe-package-client", "-p", "rbe-package-downloader"]),
+		(PACKAGE_DIR, ["cargo", "check", "-p", "engine-global-idtid", "-p", "package-client", "-p", "rbe-package-downloader"]),
 		(LES_DIR, ["cargo", "check", "-p", "les-core", "-p", "les-scripter"]),
 		(ENGINE_DIR, ["cargo", "check", "-p", "rbe-logger"]),
 	]
@@ -640,8 +640,8 @@ def run_workspace_tests(env: Optional[Dict[str, str]] = None, dry_run: bool = Fa
 	run_env.setdefault("CARGO_TARGET_DIR", resolve_shared_cargo_target())
 	suites = [
 		("les", LES_DIR, ["cargo", "test", "-p", "les-core", "-p", "les-scripter"]),
-		("container-integrate", CONTAINER_DIR, ["cargo", "test", "-p", "container-les-integration", "-p", "container-service-integration", "-p", "container-backend-integration"]),
-		("package-core", PACKAGE_DIR, ["cargo", "test", "-p", "rbe-package-idtid", "-p", "rbe-package-client", "-p", "rbe-package-downloader", "-p", "rbe-package-server"]),
+		("container-integrate", CONTAINER_DIR, ["cargo", "test", "-p", "container-les-integration", "-p", "container-service-integration", "-p", "container-integration-engine"]),
+		("package-core", PACKAGE_DIR, ["cargo", "test", "-p", "engine-global-idtid", "-p", "package-client", "-p", "rbe-package-downloader", "-p", "rbe-package-server"]),
 		("logger", ENGINE_DIR, ["cargo", "test", "-p", "rbe-logger"]),
 	]
 	print("\n=== RBE Test Suite ===")
