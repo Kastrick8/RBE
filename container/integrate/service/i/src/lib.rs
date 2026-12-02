@@ -101,14 +101,10 @@ pub fn plan_service_dispatch(
             pkg,
             enable_v8_compile_cache,
         ))
-    } else if let Some(py_manifest) = binding.python_manifest_bytes.as_deref() {
-        Some(LanguageCachePlan::for_python(
-            rbe_sys_root,
-            RequestedLanguage::Python,
-            py_manifest,
-        ))
     } else {
-        None
+        binding.python_manifest_bytes.as_deref().map(|py_manifest| {
+            LanguageCachePlan::for_python(rbe_sys_root, RequestedLanguage::Python, py_manifest)
+        })
     };
 
     let mut worker_env = vec![
