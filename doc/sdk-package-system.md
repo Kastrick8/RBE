@@ -250,7 +250,7 @@ backend sdk toolchain \
   -file=/trusted/staging/rpx-toolchain.json
 ```
 
-Before the descriptor is copied into `.rbe/rpx-toolchain.json`, `sdk-backend` parses the strict RPX schema and verifies every absolute compiler/entry file against its pinned SHA-256. A failed handoff does not replace the existing project toolchain. Reinstalling the SDK without a new handoff preserves an existing managed toolchain only after re-verifying every pin.
+Before the descriptor is copied into `.rbe/rpx-toolchain.json`, `engine-sdk` parses the strict RPX schema and verifies every absolute compiler/entry file against its pinned SHA-256. A failed handoff does not replace the existing project toolchain. Reinstalling the SDK without a new handoff preserves an existing managed toolchain only after re-verifying every pin.
 
 `sdk.lock.json` records whether the SDK installation has admitted a managed toolchain. `backend sdk status` re-verifies the managed compiler identities when that state is present. Older installs without a managed map remain readable and report `NOT CONFIGURED`; RPX compilation remains fail-closed unless an author explicitly uses `--allow-host-toolchain` for local development.
 

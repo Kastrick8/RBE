@@ -40,7 +40,7 @@ class ShellBuilderTests(unittest.TestCase):
 				with self.subTest(target=target, explicit=explicit), tempfile.TemporaryDirectory() as temporary:
 					root = Path(temporary).resolve()
 					shutil.copyfile(ROOT / "build-core.sh", root / "build-core.sh")
-					for directory in ("engine", "container-runtime", "bin"):
+					for directory in ("engine", "container", "bin"):
 						(root / directory).mkdir()
 					# All subprocesses use fixtures; rustup must not install targets.
 					fixtures = {

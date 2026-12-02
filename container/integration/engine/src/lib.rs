@@ -1,4 +1,4 @@
-//! Container ↔ Backend Controller integration (`container/integrate/backend/i`).
+//! Container ↔ Backend Controller integration (`container/integration/engine`).
 //!
 //! Coordinates the RBE `backend` Controller with `container` and LES:
 //! 1. **Auto-detect & clean relaunch**: Scans `.module` and `.service` source texts.

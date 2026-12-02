@@ -1,6 +1,6 @@
 # LES — RBE Language Executor System (`les/` & `container/integrate/`)
 
-RBE's **Language Executor System (LES)** consolidates all managed runtime definitions, downloader/hydrator code, install orchestration, and OS script planning under [`les/`](../les/README.md), and wires them into the standalone [`container/`](../container/README.md) runtime under `container/integrate/`:
+RBE's **Language Executor System (LES)** consolidates all managed runtime definitions, downloader/hydrator code, install orchestration, and OS script planning under [`les/`](../../les/README.md), and wires them into the standalone [`container/`](../../container/README.md) runtime under `container/integrate/`:
 
 ## Workspace Layout
 
@@ -12,10 +12,10 @@ RBE's **Language Executor System (LES)** consolidates all managed runtime defini
 - `les/orchestrator` (`rbe-install-orchestrator`) — install graph planning (moved from `install-orchestrator/`)
 - `les/runtime` (`rbe-install-runtime`) — HTTPS downloader, SHA-256 verifier, and hydrator (moved from `install-runtime/`)
 
-### `container/integrate/` (renamed from `container-runtime/`)
+### `container/integrate/` (renamed from `container/`)
 - `container/integrate/les/i/` (`container-les-integration`) — `settings.json` `les` group parser, `"nodejs:24.x.x^^"` generation-rolling version syntax, `builtins::script` dispatch for **both `.module` and `.service`**, and `rbe.sys.les.lc.<lang>` Language Cache planning
 - `container/integrate/service/i/` (`container-service-integration`) — binds `.service` (and `.module`) units into `container` workers with `builtins::script` and `rbe.sys.les.lc` env propagation
-- `container/integrate/backend/i/` (`container-backend-integration`) — `backend` Controller auto-detection, `settings.json` auto-enable + clean relaunch signal, and `rbe.sys.les` / `rbe.sys.les.lc` startup hydration task
+- `container/integration/engine/` (`container-integration-engine`) — `backend` Controller auto-detection, `settings.json` auto-enable + clean relaunch signal, and `rbe.sys.les` / `rbe.sys.les.lc` startup hydration task
 
 > **Change note:** `rbe.sys.rust` has been removed from LES. RBE itself is compiled Rust, so Rust script compilation is no longer treated as a managed runtime target.
 
@@ -43,7 +43,7 @@ RBE's **Language Executor System (LES)** consolidates all managed runtime defini
 ```
 
 - **`les.enable`**: When `true`, `backend` runs the LES startup hydration task to download/cache runtimes under `rbe.sys.les` and warm dependency caches under `rbe.sys.les.lc`.
-- **`les.autoDetect`**: When `les.enable` is `false` and `autoDetect` is `true`, `container-backend-integration` scans `.module` and `.service` units for JS/TS/Python/OS scripts, flips `les.enable` to `true`, appends detected languages to `les.scripter.language-to-have`, and signals a clean relaunch.
+- **`les.autoDetect`**: When `les.enable` is `false` and `autoDetect` is `true`, `container-integration-engine` scans `.module` and `.service` units for JS/TS/Python/OS scripts, flips `les.enable` to `true`, appends detected languages to `les.scripter.language-to-have`, and signals a clean relaunch.
 - **`les.scripter.language-to-have`**: Accepts bare language names (`"nodejs"`, `"bunjs"`, `"python"`, `"pypy"`, `"cython"`, `"codon"`) or versioned specs. The `^^` suffix (e.g. `"nodejs:24.x.x^^"`) tracks the latest release on that major generation line.
 
 ## `builtins::script` (`.module` + `.service`)
@@ -66,4 +66,4 @@ Both `.module` and `.service` units invoke managed languages and OS scripts thro
 
 ## Planned Docker / VM Isolation
 
-Admin-gated `.rbe.docker` + `settings.json` container/VM provisioning is tracked in [`todo.md`](../todo.md).
+Admin-gated `.rbe.docker` + `settings.json` container/VM provisioning is tracked in [`todo.md`](../../todo.md).

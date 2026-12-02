@@ -3,7 +3,7 @@
 //! current working directory.** This is the one, single implementation
 //! of that rule — see the docs on [`binary_dir`] for the full
 //! reasoning (it was originally written as a doc comment on
-//! `route_engine::paths`, then duplicated by hand into `container-bin`
+//! `engine_rel::paths`, then duplicated by hand into `container` (`container/bin/`)
 //! when that process needed the same thing, and was about to be
 //! duplicated a THIRD time into `security::timing` for the request-
 //! audit log path).
@@ -14,7 +14,7 @@
 //! The moment any one call site got missed — or, worse, a brand new
 //! subsystem hardcoded `"./data/admin/..."` directly instead of
 //! reaching for the existing helper (exactly what happened with the
-//! new `request.queue.log` path and the new `vault-process` daemon's
+//! new `request.queue.log` path and the new `vault-client` daemon's
 //! default `--data-dir`) — every OTHER process's `./data/admin`-style
 //! path could point somewhere else entirely, depending on each
 //! process's own CWD when it happened to be launched. That's the

@@ -1,7 +1,7 @@
 # Proposed SDK compatibility improvements
 
 Status: design proposal from the [roadmap](../rel-roadmap.md). RBE already has a
-[Library Protocol handshake](../../sdk/protocol/README.md) with package identity,
+[Library Protocol handshake](../../../sdk/protocol/README.md) with package identity,
 SDK version, ABI range, runtime metadata and feature/capability separation. Extend
 that foundation; do not introduce a competing handshake or assume it is absent.
 

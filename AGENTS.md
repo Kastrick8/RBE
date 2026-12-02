@@ -15,7 +15,7 @@
 - `container/` — Sandboxed execution workspace (`container/bin/` `container`, `container/controller/` `container-controller`, `container/environment/` `container-environment`, `container/execute/` `container-execute`, `container/ipc/` `container-ipc`, `container/integration/engine/` `container-integration-engine`, plus `resource-limits`, `sandbox-primitives`, `container-les-integration`, `container-service-integration`).
 - `atomic-io/` — Atomic file I/O crate.
 - `editors/vscode-rel/` — Minimal VS Code extension for REL wired to `rpx lsp`.
-- `doc/` — **THE ONLY canonical documentation directory.**
+- `doc/` — **THE ONLY canonical documentation directory** (public docs at `doc/`, internal crate/architecture specs at `doc/internal/`, historical notes at `doc/archive/`).
 
 ## 2. Documentation Rules (Strict)
 

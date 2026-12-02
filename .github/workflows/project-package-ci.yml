@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: project-package
+        working-directory: package/project
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

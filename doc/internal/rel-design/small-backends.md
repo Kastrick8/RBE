@@ -36,7 +36,7 @@ not a change to the current `http` contract.
 
 ## Validation and predictable failures
 
-Extend [FieldManager](../field-manager.md), which already resolves typed fields
+Extend [FieldManager](../../field-manager.md), which already resolves typed fields
 once per request and keeps pure `.field` sources deterministic. Explore reusable
 object/body schemas, bounded nested collections, clear field paths, stable error
 codes and optional stricter coercion.

@@ -2,7 +2,7 @@
 
 Status: design proposal from the [roadmap](../rel-roadmap.md), not the current
 grammar reference. All examples below are proposed syntax. Existing grammar is
-documented in [REL](../rel.md) and the source-role guides.
+documented in [REL](../../rel.md) and the source-role guides.
 
 ## Function declarations
 

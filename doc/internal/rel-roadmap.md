@@ -19,8 +19,8 @@ Design decisions must work for unrelated applications and hosting providers.
 | [Small backends](rel-design/small-backends.md) | Authoring, validation, storage, caches, optional features and measurement |
 | [SDK compatibility and versions](rel-design/sdk-versioning.md) | Language levels, ABI/protocol negotiation, package identity and binary pins |
 
-For current behavior, start with [REL](rel.md), [compatibility](compatibility.md),
-[FieldManager](field-manager.md), and [binary updates](binary-updates.md).
+For current behavior, start with [REL](../rel.md), [compatibility](../compatibility.md),
+[FieldManager](../field-manager.md), and [binary updates](binary-updates.md).
 
 ## Feature and use-case table
 

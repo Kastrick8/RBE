@@ -134,7 +134,7 @@ RBE only chooses and shares the cache location. Cargo remains the cache-validity
 
 A shared target directory provides two useful forms of reuse:
 
-- **same-build reuse** — `container-bin`, `service`, `cloud_node`, `backend`, RPX, and SDK builds can reuse matching dependency artifacts rather than recompiling common crates in isolated workspace `target/` directories;
+- **same-build reuse** — `container` (`container/bin/`, binary `container-bin`), `service`, `cloud_node`, `backend`, RPX, and SDK builds can reuse matching dependency artifacts rather than recompiling common crates in isolated workspace `target/` directories;
 - **cross-build reuse** — deployment hosts that persist the selected cache directory can restore unchanged Cargo artifacts on the next build.
 
 This is specifically intended to prevent expensive dependencies from being rebuilt just because RBE moved from one binary/workspace to another. If Cargo determines that the fingerprint still matches, heavy crates such as `wasmtime`, `tokio`, `serde`, `syn`, `ring`, and their transitive dependencies are reused from the shared target directory instead of starting again from `Compiling ...` for each RBE component. A changed feature set, target, compiler version, build script input, or other Cargo fingerprint can still require a rebuild, which is correct.

@@ -9,7 +9,7 @@
 //! (for payment) the encryption boundary around processing. It is
 //! **not** the OS-level sandboxing itself (namespaces, cgroups,
 //! actually spawning isolated processes) — that's `sandbox-primitives`
-//! and `execution-engine`, still stubbed elsewhere in this workspace,
+//! and `container-execute`, still stubbed elsewhere in this workspace,
 //! not touched by this change. Once those exist, they're the natural
 //! caller of [`registry::EnvironmentRegistry::record_general_execution`]
 //! /`record_payment_execution` with real measured usage, and the thing

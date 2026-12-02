@@ -269,16 +269,16 @@ treated as unsafe and ignored, so an ER bug cannot permanently remove the
 ### CONTROL ER Vault child recovery
 
 The separate Vault child is also connected to the critical-process recovery
-boundary without making `vault-process` depend on backend/ER. `vault-process`
+boundary without making `vault-client` depend on backend/ER. `vault-client`
 defines a neutral bounded recovery-authority interface; backend adapts that
 interface to the same per-backend-generation CONTROL ER capability from a
-separate `vault-process-io` thread.
+separate `vault-client-io` thread.
 
 When the Vault child exits unexpectedly, the report contains only its PID,
 portable exit code or Unix signal, uptime, prior recovery attempts, observation
 phase, and a fixed non-sensitive operation class such as `credential-get` or
 `credential-set`. Backend adds only fixed runtime context (`credential-runtime`,
-`stdio-json`, and `vault-process-io`). Credential names, callers, credential
+`stdio-json`, and `vault-client-io`). Credential names, callers, credential
 values, session tokens, Secret Service data, Vault ACL contents, Runtime ENV
 values, and protocol request/response bodies are never sent to ER.
 

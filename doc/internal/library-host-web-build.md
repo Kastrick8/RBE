@@ -463,7 +463,7 @@ The current implementation is primarily split across:
 - `install-runtime/` — verified package snapshots and worker identity evidence;
 - `install-executor/src/worker_launch.rs` and `install-executor/src/worker_proxy.rs` — sealed worker launch inputs and strict Container proxy bootstrap bridging;
 - `install-executor/src/web_build.rs` — managed Bun/npm lock-resolution and final-build contracts;
-- `container-runtime/crates/ipc-protocol/` — worker proxy bootstrap/result/status framing;
-- `container-runtime/crates/container-bin/src/library_worker_proxy*.rs` — Container-side independent verification, one-shot execution, live sandbox setup, startup status, and raw Library Protocol relay.
+- `container/ipc/` — worker proxy bootstrap/result/status framing;
+- `container/bin/src/library_worker_proxy*.rs` — Container-side independent verification, one-shot execution, live sandbox setup, startup status, and raw Library Protocol relay.
 
 When these boundaries change, update this document in the same RBE change so external hosts do not accidentally depend on an older trust model.

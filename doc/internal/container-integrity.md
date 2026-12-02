@@ -19,7 +19,7 @@ Linux uses `backend` and `container` instead of `.exe`.
 
 ## Build-time binding
 
-The combined build must compile `container-bin` first and set:
+The combined build must compile `container` (`container/bin/`, binary `container-bin`) first and set:
 
 ```text
 RBE_CONTAINER_BIN_PATH=<exact-built-container-binary>

@@ -42,7 +42,7 @@ $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'build.ps1 requires PowerShell 7+' }
 
 $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-$ContainerDir = Join-Path $RepoRoot 'container-runtime'
+$ContainerDir = Join-Path $RepoRoot 'container'
 $EngineDir = Join-Path $RepoRoot 'engine'
 $DistRoot = Join-Path $RepoRoot 'dist'
 $script:GeneratedContainerSigningKey = $false

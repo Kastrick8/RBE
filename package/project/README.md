@@ -64,4 +64,4 @@ Installation is project-transactional rather than package-by-package activation.
 
 A candidate graph is prepared and verified first. Only after every required graph member is ready does RBE write `package.lock.rbe.yaml.next` and atomically replace `package.lock.rbe.yaml`. A crash before that swap leaves the previously active graph authoritative while allowing verified cache work to be reused.
 
-See [`../doc/library-system.md`](../doc/library-system.md) for the full package/install architecture and [`../install-executor/README.md`](../install-executor/README.md) for the execution/hydration security contract.
+See [`../../doc/internal/library-system.md`](../../doc/internal/library-system.md) for the full package/install architecture and [`../../les/executor/README.md`](../../les/executor/README.md) for the execution/hydration security contract.

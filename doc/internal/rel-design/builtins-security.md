@@ -9,7 +9,7 @@ implemented by this document.
 
 This is a grouped inventory, not an exhaustive alias/signature reference. Import
 recognition is distinct from permitted authority and working execution. See
-[compatibility](../compatibility.md) for role restrictions.
+[compatibility](../../compatibility.md) for role restrictions.
 
 | Surface | Current behavior / boundary | Useful next work |
 | --- | --- | --- |
@@ -35,13 +35,13 @@ recognition is distinct from permitted authority and working execution. See
 
 Vault and host admission are security architecture, not permission for arbitrary
 REL code to read secrets. Preserve [source/security boundaries](../source-security.md)
-and the separate [storage contract](../storage.md).
+and the separate [storage contract](../../storage.md).
 
 ## Concrete first fixes
 
 ### SEC-01 — Argon2 work bounds
 
-Evidence: [`call_crypto_argon`](../../engine/crates/route-engine/src/modules.rs)
+Evidence: [`call_crypto_argon`](../../../engine/crates/route-engine/src/modules.rs)
 parses a bounded PHC string, checks `argon2id`, then delegates verification. The
 wrapper does not impose explicit ceilings on encoded memory/time/parallelism
 parameters before expensive verification. Encoded length limits do not bound those
@@ -60,7 +60,7 @@ work starts; never run an attacker-sized allocation as a regression test.
 
 ### SEC-02 — HTTP deadline and error hygiene
 
-Evidence: [`call_public_http`](../../engine/crates/core/src/network_broker.rs)
+Evidence: [`call_public_http`](../../../engine/crates/core/src/network_broker.rs)
 awaits explicit DNS resolution before constructing the reqwest client whose
 timeouts apply to the later request. Give the entire operation one deadline,
 including admission/DNS/connect/send/body. This is a timeout coverage gap, not a
@@ -78,7 +78,7 @@ redirects and cancellation. Existing negative network tests must continue passin
 
 ### SEC-03 — bounded structured logs
 
-Evidence: [`call_log`](../../engine/crates/route-engine/src/modules.rs) formats
+Evidence: [`call_log`](../../../engine/crates/route-engine/src/modules.rs) formats
 the first value using `Debug`, supports only info/warn, and has no local structured
 field/redaction/truncation budget. Applications can accidentally emit sensitive or
 very large values. This does not establish that a specific deployed log leaked.

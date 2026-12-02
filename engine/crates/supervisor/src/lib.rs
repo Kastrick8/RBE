@@ -1,7 +1,7 @@
 //! In-process async supervisor.
 //!
 //! Internal trusted tasks remain Tokio tasks. User-authored `.service` files are
-//! separate OS processes owned by `service-runtime`; both systems share the same
+//! separate OS processes owned by `service-controller`; both systems share the same
 //! top-level backend lifecycle.
 
 use std::collections::HashMap;

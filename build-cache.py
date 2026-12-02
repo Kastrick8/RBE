@@ -22,7 +22,7 @@ def select_target(root: Path) -> tuple[Path, str]:
 		return (root / os.environ["RBE_BUILD_CACHE_DIR"] / "cargo-target").resolve(), "RBE_BUILD_CACHE_DIR"
 	# Cargo metadata honors workspace/ancestor/CARGO_HOME config, including
 	# relative paths and paths containing spaces. No registry access is needed.
-	for workspace in (root / "engine", root / "container-runtime"):
+	for workspace in (root / "engine", root / "container"):
 		result = subprocess.run(
 			["cargo", "metadata", "--offline", "--no-deps", "--format-version", "1"],
 			cwd=workspace, check=True, capture_output=True, text=True,
@@ -35,7 +35,7 @@ def select_target(root: Path) -> tuple[Path, str]:
 	if os.environ.get("XDG_CACHE_HOME"):
 		return (root / os.environ["XDG_CACHE_HOME"] / "rbe-build/cargo-target").resolve(), "XDG_CACHE_HOME"
 	shared = root / ".cache/rbe-build/cargo-target"
-	for target in (shared, root / "engine/target", root / "container-runtime/target", root / "target"):
+	for target in (shared, root / "engine/target", root / "container/target", root / "target"):
 		if (target / ".rustc_info.json").is_file():
 			return target.resolve(), "existing Cargo target"
 	return shared.resolve(), "RBE local fallback"

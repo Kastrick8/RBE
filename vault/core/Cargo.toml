@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 # Standalone crate — NOT a member of engine/'s workspace (or
-# container-runtime/'s). Both `engine/crates/core` and the container
+# container/'s). Both `engine/crates/core` and the container
 # runtime's payment environment depend on this via relative path, so
 # there's one implementation of OS-credential-store access +
 # encrypted-file fallback to get right, not two copies to keep in

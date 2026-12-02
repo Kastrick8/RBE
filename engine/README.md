@@ -21,7 +21,7 @@ project-root/
 ├── module/                   <- .module files — sibling of the compiled binary at runtime
 ├── vault/                     SHARED crate — OS credential store + encrypted fallback (§8)
 ├── atomic-io/                  SHARED crate — the atomic global read/writer
-└── container-runtime/       <- SEPARATE Cargo workspace, the sandbox container's own repo
+└── container/       <- SEPARATE Cargo workspace, the sandbox container's own repo
 ```
 
 `vault` and `atomic-io` are standalone crates, not members of this
@@ -136,7 +136,7 @@ problems earliest:
    ```
    cargo test --manifest-path ../atomic-io/Cargo.toml
    cargo test --manifest-path ../vault/Cargo.toml
-   cargo test --manifest-path ../container-runtime/Cargo.toml --workspace
+   cargo test --manifest-path ../container/Cargo.toml --workspace
    ```
    The vault and payment-environment tests (encryption round-trip,
    tamper-detection) matter most here — those are the hand-written
@@ -198,7 +198,7 @@ problems earliest:
     Expect it to print a health snapshot for all six environments
     (`general-1`..`general-5`, `payment`), all `Healthy`, then exit.
     This is *not* the real container process yet — see
-    `container-runtime/README.md` for exactly what's real here and
+    `container/README.md` for exactly what's real here and
     what's still a stub.
 
 10. **Check `data/admin/`** appears (relative to wherever you ran the

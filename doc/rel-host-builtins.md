@@ -39,5 +39,5 @@ execution may use them after RELC and the host authority grant them. Server REL 
 imports through the shared grammar; actual helper execution remains gated by the Server host bridge.
 
 Native ZIP operations now execute within Backend. See
-[`request-time-capabilities.md`](request-time-capabilities.md) for limits and result
+[`request-time-capabilities.md`](internal/request-time-capabilities.md) for limits and result
 shapes; archive calls remain deferred until `workspace.run` or `workspace.temp`.

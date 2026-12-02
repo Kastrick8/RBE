@@ -105,4 +105,4 @@ A Runtime Image pins the OID/index generation and native Service identities it w
 
 Native OIDs are the fast compiled path. Library Host is the bounded external-runtime path. A package operation may eventually lower entirely to native code, or its native fragment may bridge to an approved managed runtime. The OID number itself never bypasses Library Host, Vault, package verification, or capability authorization.
 
-See [`library-host.md`](library-host.md) and [`relc.md`](relc.md).
+See [`library-host.md`](library-host.md) and [`relc.md`](../relc.md).

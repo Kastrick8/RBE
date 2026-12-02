@@ -23,7 +23,7 @@ class BuildCacheTests(unittest.TestCase):
 		# Windows may return an 8.3 temporary path; Cargo and the resolver use
 		# the canonical long path. Compare the actual directory identity.
 		self.root = Path(self.temporary.name).resolve()
-		for workspace in ("engine", "container-runtime"):
+		for workspace in ("engine", "container"):
 			path = self.root / workspace
 			path.mkdir()
 			(path / "Cargo.toml").write_text('[workspace]\nmembers = ["alpha", "beta", "app"]\nresolver = "2"\n')

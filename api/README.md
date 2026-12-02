@@ -251,7 +251,7 @@ grammar, `./` meaning root — is intended to be identical, so a
 another module.
 
 **Resolution**, as designed — and this part IS already built
-(`route_engine::paths`), even though loading the file's contents isn't
+(`engine_rel::paths`), even though loading the file's contents isn't
 yet: when a `.route` (or `.module`) file imports a custom path or a
 `module&name` shorthand, the engine resolves it against the compiled
 binary's own directory (never the CWD), defaulting to the `/module/`

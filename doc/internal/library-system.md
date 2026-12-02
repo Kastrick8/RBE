@@ -367,7 +367,7 @@ rbe-install-request::registry
   parse + validate wire/trust metadata
         |
         v
-rbe-library-registry
+package-registry
   source-only adapter
   transactional catalog ingestion
         |

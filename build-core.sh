@@ -176,7 +176,7 @@ if [ "$CLOUD_NODE_ONLY" = false ]; then
 	fi
 fi
 
-DIST_ROOT="$REPO_ROOT/dist"; ENGINE_DIR="$REPO_ROOT/engine"; CONTAINER_DIR="$REPO_ROOT/container-runtime"
+DIST_ROOT="$REPO_ROOT/dist"; ENGINE_DIR="$REPO_ROOT/engine"; CONTAINER_DIR="$REPO_ROOT/container"
 for target in "${targets[@]}"; do
     echo ""; echo "=== Building for $target ===" >&2
     if [[ ! "$target" =~ ^[A-Za-z0-9._-]+$ ]] || [ "$target" = "." ] || [ "$target" = ".." ]; then echo "ERROR: unsafe target name '$target'" >&2; exit 1; fi

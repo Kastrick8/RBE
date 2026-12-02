@@ -54,7 +54,7 @@ impl EnvironmentRuntime {
         let swamp_count = swamp_count.max(1);
         let workers_per_swamp = workers_per_swamp.max(1);
         // Resolved relative to the binary's own directory, not the CWD
-        // — see `runtime_paths`'s crate doc comment.
+        // — see `paths_global`'s crate doc comment.
         let storage_path = paths_global::binary_dir()
             .join("data")
             .join("container-runtime")

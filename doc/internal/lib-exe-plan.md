@@ -1,6 +1,6 @@
 # lib.exe Component Host Plan
 
-**Status:** planning only; no executable, crate, or process has been moved by this document.
+**Status:** planning document reconciled to current branch crate names (`engine-lib`, `engine-server-lsp`, `engine-sdk`, `package-registry`). Component host consolidation into `lib.exe` is still planned and not yet implemented.
 **Source baseline:** `main` at `623a750f65b6a27c006dc6bcfea8a170bbcee0cd`.
 **Related audit:** [Crate responsibility and naming audit](crate-naming-audit.md).
 
@@ -30,8 +30,8 @@ These are components users/operators may invoke through `lib.exe` when included 
 | Command | Component | Current source | Planned direction |
 |---|---|---|---|
 | `package-server` | Package Server | `package/core/server` (`rbe-package-server`) | Link server implementation into lib.exe; expose `lib.exe package-server ...`. |
-| `lsp` | REL Language Server | `engine/crates/rel-lsp` (`rel-lsp`) | Host the LSP server through `lib.exe lsp`; stop requiring a separate `rel-lsp.exe` distribution. |
-| `sdk` | SDK toolchain/activation CLI | `engine/crates/sdk-backend` (`sdk-backend`) | Rename the misleading package away from `sdk-backend`; expose `lib.exe sdk ...`. |
+| `lsp` | REL Language Server | `engine/crates/rel-lsp` (`engine-server-lsp`) | Host the LSP server through `lib.exe lsp`; stop requiring a separate `rel-lsp.exe` distribution. |
+| `sdk` | SDK toolchain/activation CLI | `engine/crates/sdk-backend` (`engine-sdk`) | Package renamed to `engine-sdk`; next step is exposing `lib.exe sdk ...`. |
 
 ### Internal components
 
@@ -44,15 +44,15 @@ These are not ordinary user-facing installed tools. They are started or called b
 | Install request contracts | Install host / backend boundary | `les/request` (`rbe-install-request`) | Shared request/serialization contract. No network or process side effects. |
 | Install executor | Install host | `les/executor` (`rbe-install-executor`) | Owns trusted execution/security contracts and bounded worker execution. |
 | Install orchestrator | Install host | `les/orchestrator` (`rbe-install-orchestrator`) | Owns install plan/session orchestration. |
-| Install client | Backend-facing install request / host-side package preparation | `les/runtime` (rename `rbe-install-runtime` → `rbe-install-client`) | Performs bounded network/staging and activation work. Must not own the backend's dependency solver after the interface split. |
+| Install client | Backend-facing install request / host-side package preparation | `les/runtime` (`rbe-install-runtime`, intentionally kept untouched until the backend-resolver IPC split) | Performs bounded network/staging and activation work. Must not own the backend's dependency solver after the interface split. |
 
 ## Backend-owned functionality
 
 `rbe-library-resolver` remains in `backend.exe`. Backend owns package/library resolution and supplies a validated, serializable plan to the lib-hosted install components.
 
 The current dependency graph does not yet satisfy this boundary:
-- `rbe-install-runtime` depends on `rbe-library-resolver` and `rbe-library-registry`.
-- `rbe-library-registry` depends on the resolver.
+- `rbe-install-runtime` depends on `rbe-library-resolver` and `package-registry`.
+- `package-registry` depends on the resolver.
 - `backend` currently links both the install runtime and resolver directly.
 
 Before moving the install client into lib.exe, define the backend-to-lib request/response contract, decide which side owns registry-index validation/catalog construction, and remove the install client's direct dependency on the backend resolver. Do not solve this by duplicating the resolver in lib.exe.
@@ -114,7 +114,7 @@ The final build configuration should distinguish:
 
 ## Existing state on main
 
-- `lib/Cargo.toml` defines the `rbe-lib` package and `lib` binary.
+- [`lib/Cargo.toml`](../../lib/Cargo.toml) defines the `engine-lib` package and `lib` binary.
 - `lib/src/main.rs` currently supports `--pkg-server` and `--idtid` modes.
 - Package Server implementation is already a dependency of lib.exe.
 - `build.py` currently has separate component entries for `cloud-node`, `rel-lsp`, `sdk-backend`, `package-server`, `logger`, and `lib`.

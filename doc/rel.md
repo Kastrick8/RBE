@@ -96,7 +96,7 @@ RELC links exact source/program snapshots into the Runtime Image. Normal Route/M
 
 Service process activation additionally verifies the catalog/source fingerprint supplied by the parent before trusting a `.service` body. Service Mother and Service workers start from a scrubbed process environment and receive only RBE-owned bootstrap metadata/capabilities.
 
-See [`source-security.md`](source-security.md).
+See [`source-security.md`](internal/source-security.md).
 
 ## Recursion and dependency cycles
 
