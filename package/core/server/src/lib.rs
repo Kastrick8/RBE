@@ -860,6 +860,16 @@ fn map_am_error(err: AmError) -> (StatusCode, String) {
     }
 }
 
+/// Generate a one-time high-entropy (192-bit) bootstrap password when neither
+/// `RBE_PKG_ROOT_PASS` nor `RBE_ADMIN_PASSWORD` is configured, preventing weak
+/// hardcoded default credentials on first boot.
+pub fn generate_ephemeral_bootstrap_password() -> String {
+    use rand::RngCore;
+    let mut bytes = [0u8; 24];
+    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    hex::encode(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1063,4 +1073,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&cache_dir);
         let _ = std::fs::remove_dir_all(&data_dir);
     }
+}
+
+#[test]
+fn ephemeral_bootstrap_password_is_high_entropy_and_unique() {
+    let a = generate_ephemeral_bootstrap_password();
+    let b = generate_ephemeral_bootstrap_password();
+    assert_eq!(a.len(), 48);
+    assert_ne!(a, "change-me");
+    assert_ne!(a, b);
 }

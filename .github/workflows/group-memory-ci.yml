@@ -1,6 +1,10 @@
 name: Group Memory CI
 
 on:
+  pull_request:
+    paths:
+      - 'group-memory/**'
+      - '.github/workflows/group-memory-ci.yml'
   push:
     paths:
       - "group-memory/**"

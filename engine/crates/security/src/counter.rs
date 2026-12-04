@@ -39,7 +39,7 @@ impl WindowedCounter {
     /// this key has expired, it resets to 1.
     pub fn hit(&self, key: &str, window: Duration) -> u32 {
         let now = Instant::now();
-        let mut entries = self.entries.lock().unwrap();
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
 
         match entries.get_mut(key) {
             Some(entry) if now.duration_since(entry.window_start) < window => {
@@ -65,7 +65,7 @@ impl WindowedCounter {
     /// task, not per-request.
     pub fn sweep(&self, max_age: Duration) {
         let now = Instant::now();
-        let mut entries = self.entries.lock().unwrap();
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         entries.retain(|_, entry| now.duration_since(entry.window_start) < max_age);
     }
 }

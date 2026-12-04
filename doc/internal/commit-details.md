@@ -1,0 +1,35 @@
+# RBE — Commit Details Ledger
+
+> **Mandatory rule (`AGENTS.md` §2.4 & `CLAUDE.md`):** Every commit MUST prepend a new section at the top of this file recording the exact tracking IDs (`H-XX` health, `A-XX` architecture, `M-XX` maintenance/feature), files changed, behavioral changes, and verification commands run.
+
+---
+
+## 2026-12-04 — Repository Health Checkup Phase 1 + Critical Security & Panic Hardening (`fix/repository-health-build-py`)
+
+### Tracking IDs Resolved
+- **H-01 (Critical — Container CI Clippy):** Extracted `ActiveTaskPinMap` type alias in [`container/bin/src/main.rs`](../../container/bin/src/main.rs) (`CTI_ACTIVE_TASKS`, `active_task_pins()`), clearing `clippy::type_complexity` so Container CI reaches `cargo test`.
+- **H-02 (High — CI Coverage Blind Spots):**
+  - Added least-privilege [`workspaces-ci.yml`](../../.github/workflows/workspaces-ci.yml) (`permissions: contents: read`) running `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` for `global/`, `service/`, `atomic-io/`, `error-client/`, `storage-sync-journal/`, and `lib/`.
+  - Added `pull_request` trigger to [`group-memory-ci.yml`](../../.github/workflows/group-memory-ci.yml).
+  - Fixed 2 `clippy::manual_is_multiple_of` lints in [`global/ipc/src/lib.rs`](../../global/ipc/src/lib.rs) caught by the new `global/` Clippy check.
+- **H-03 (High — Obsolete Write-Enabled Workflows):** Removed `.github/workflows/one-shot-phase6-process-bench.yml`, `.github/workflows/tls-lock-refresh-once.yml`, and `.github/scripts/phase6_process_bench_patch.py` per `AGENTS.md` §5.
+- **H-04 (High — Lockfile Policy):** Reconciled [`.gitignore`](../../.gitignore) to remove duplicate `container/Cargo.lock` and explicitly unignore all 4 tracked lockfiles (`!engine/Cargo.lock`, `!container/Cargo.lock`, `!atomic-io/Cargo.lock`, `!sdk/rbe-sdk/Cargo.lock`); refreshed `engine/Cargo.lock` and `container/Cargo.lock`.
+- **H-05 (Medium — macOS Matrix Cancellations):** Set `fail-fast: false` and `timeout-minutes: 45` on [`runtime-binaries.yml`](../../.github/workflows/runtime-binaries.yml) and [`sdk-toolchain.yml`](../../.github/workflows/sdk-toolchain.yml).
+- **H-06 (Medium — Zero-Test Crates & Unused Dependencies):**
+  - Removed 3 unused direct dependencies: `anyhow` from `engine/crates/config/Cargo.toml`, `tower` from `engine/crates/security/Cargo.toml`, and `error-client` from `vault/core/Cargo.toml`.
+  - Added unit tests to [`global/paths/src/lib.rs`](../../global/paths/src/lib.rs) (`paths-global`) and [`lib/src/main.rs`](../../lib/src/main.rs) (`engine-lib`), bringing test coverage to **58/58 Cargo packages**.
+- **H-07 (Medium — Documentation Count Drift):** Reconciled package/manifest counts (`58` packages / `64` manifests including `6` workspaces) across [`README.md`](../../README.md) and [`doc/README.md`](../README.md).
+- **A-08 (Critical — Hardcoded Default RootAdmin Password):** Added 192-bit CSPRNG `generate_ephemeral_bootstrap_password()` (+ unit test) in [`package/core/server/src/lib.rs`](../../package/core/server/src/lib.rs) and replaced the hardcoded `"change-me"` fallback in both [`package/core/server/src/main.rs`](../../package/core/server/src/main.rs) and [`lib/src/main.rs`](../../lib/src/main.rs).
+- **A-14 (Low–Med — Security-Boundary `.unwrap()` Panics):** Replaced all 15 non-test `.lock().unwrap()` calls in [`engine/crates/security/src/counter.rs`](../../engine/crates/security/src/counter.rs), [`engine/crates/security/src/ip_strikes.rs`](../../engine/crates/security/src/ip_strikes.rs), [`container/environment/src/abuse.rs`](../../container/environment/src/abuse.rs), and [`container/environment/src/registry.rs`](../../container/environment/src/registry.rs) with poison-recovering `.lock().unwrap_or_else(|e| e.into_inner())`.
+- **M-01 (Process / Agent Governance):** Created [`doc/internal/health-audit.md`](health-audit.md) and [`doc/internal/commit-details.md`](commit-details.md); updated [`AGENTS.md`](../../AGENTS.md) and [`CLAUDE.md`](../../CLAUDE.md) so every future commit updates this ledger.
+
+### Newly Audited & Tracked for Next Phases (Not Changed in This Commit)
+- **H-08:** 15 oversized Rust files >1,500 lines.
+- **H-09:** 66/70 `unsafe` blocks lack nearby `// SAFETY:` comments.
+- **A-01 – A-07, A-09 – A-13:** Cross-workspace logger/engine cycle (`A-01`), `les ↔ package` cycle (`A-02`), `engine-rel` compiler/runtime split (`A-03`), `backend` 3-binary split (`A-04`), live `pm-global`/`ipc-global` cutover (`A-05`), duplicate `rpx` binaries (`A-06`), dependency major-version alignment (`A-07`), 25 `OnceLock<Mutex<...>>` global statics (`A-09`), `engine-core` kitchen-sink split (`A-10`), production shell spawns (`A-11`), sync `thread::sleep` in `binary_updates.rs` (`A-12`), and `build.rs` compile-time coupling (`A-13`).
+
+### Verification Run
+- `cargo fmt --all -- --check` across all 18 workspaces and standalone manifests — **passed**.
+- `cargo clippy --workspace --all-targets --locked -- -D warnings` on `engine/` and `container/` — **passed (0 warnings)**.
+- `cargo clippy --all-targets -- -D warnings` + `cargo test` on `global/`, `service/`, `lib/`, `engine-server-security`, `container-environment`, and `rbe-package-server` — **passed**.
+- Markdown relative-link audit across the entire repository (outside `doc/archive/`) — **0 broken links**.

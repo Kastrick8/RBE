@@ -8,7 +8,6 @@ publish.workspace = true
 engine-global-config = { path = "../config" }
 atomic-io = { path = "../../../atomic-io" }
 paths-global = { path = "../../../global/paths" }
-tower = { workspace = true }
 axum = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }

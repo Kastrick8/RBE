@@ -1,0 +1,97 @@
+name: Workspaces CI
+
+on:
+  pull_request:
+    paths:
+      - 'global/**'
+      - 'service/**'
+      - 'vault/**'
+      - 'lib/**'
+      - 'atomic-io/**'
+      - 'error-client/**'
+      - 'storage-sync-journal/**'
+      - '.github/workflows/workspaces-ci.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'global/**'
+      - 'service/**'
+      - 'vault/**'
+      - 'lib/**'
+      - 'atomic-io/**'
+      - 'error-client/**'
+      - 'storage-sync-journal/**'
+      - '.github/workflows/workspaces-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workspaces-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  global:
+    name: Global workspace (ipc, pm, paths, supervisor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: global
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: global
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+
+  service:
+    name: Service workspace (service-core, service-controller)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: service
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+
+  shared-crates:
+    name: Shared & standalone crates (atomic-io, error-client, storage-sync-journal, lib)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check & test standalone crates
+        run: |
+          for mf in atomic-io/Cargo.toml error-client/Cargo.toml storage-sync-journal/Cargo.toml lib/Cargo.toml; do
+            echo "=== $mf ==="
+            cargo fmt --manifest-path "$mf" --all -- --check
+            cargo clippy --manifest-path "$mf" --all-targets -- -D warnings
+            cargo test --manifest-path "$mf"
+          done

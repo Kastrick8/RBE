@@ -41,6 +41,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine
+      - name: Generate engine workspace lockfile
+        run: cargo generate-lockfile --manifest-path engine/Cargo.toml
       - name: worker fmt
         run: |
           # git_exec_impl.rs is an include-only implementation file; the broad

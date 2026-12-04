@@ -6,6 +6,8 @@ Internal crate maps, process boundaries, IPC/security contracts, build-system sp
 
 ## Crate Map & Reconstruction
 
+- [`commit-details.md`](commit-details.md) — Per-commit engineering ledger (updated on every commit with exact IDs, files, and verification).
+- [`health-audit.md`](health-audit.md) — Repository & architecture health audit ledger (`H-01`–`H-10`, `A-01`–`A-07`).
 - [`crates.md`](crates.md) — Fact-checked inventory of all 58 Cargo packages across 6 workspaces with direct source links.
 - [`crate-naming-audit.md`](crate-naming-audit.md) — Applied crate naming & structural reconstruction ledger (`vault/`, `container/`, `service/`, `engine/`, `package/`, `lib/`).
 - [`ipc-global.md`](ipc-global.md)

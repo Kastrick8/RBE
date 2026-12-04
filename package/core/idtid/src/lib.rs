@@ -113,18 +113,10 @@ pub struct SignedIdtidHeaders {
 }
 
 /// Enforces that `IDTID` and machine telemetry never cross an unencrypted channel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct IdtidTransportPolicy {
     /// Allows plain `http://` ONLY for loopback (`127.0.0.1`, `localhost`, `::1`).
     pub allow_insecure_loopback: bool,
-}
-
-impl Default for IdtidTransportPolicy {
-    fn default() -> Self {
-        Self {
-            allow_insecure_loopback: false,
-        }
-    }
 }
 
 impl IdtidTransportPolicy {

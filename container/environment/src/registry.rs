@@ -71,7 +71,7 @@ impl EnvironmentRegistry {
         });
 
         {
-            let mut health = env.health.lock().unwrap();
+            let mut health = env.health.lock().unwrap_or_else(|e| e.into_inner());
             if succeeded {
                 health.record_success();
             } else {
@@ -96,7 +96,10 @@ impl EnvironmentRegistry {
         succeeded: bool,
     ) -> AbuseVerdict {
         {
-            let mut health = self.payment_health.lock().unwrap();
+            let mut health = self
+                .payment_health
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if succeeded {
                 health.record_success();
             } else {
@@ -113,12 +116,19 @@ impl EnvironmentRegistry {
     pub fn health_snapshot(&self) -> Vec<(EnvironmentId, HealthStatus)> {
         let mut out = Vec::with_capacity(EnvironmentId::ALL.len());
         for id in EnvironmentId::GENERAL {
-            let status = self.general[&id].health.lock().unwrap().status();
+            let status = self.general[&id]
+                .health
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .status();
             out.push((id, status));
         }
         out.push((
             EnvironmentId::Payment,
-            self.payment_health.lock().unwrap().status(),
+            self.payment_health
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .status(),
         ));
         out
     }

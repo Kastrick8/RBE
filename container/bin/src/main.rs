@@ -45,13 +45,12 @@ const EVENT_LOG_KEEP_BYTES: u64 = 8 * 1024 * 1024;
 const MONITOR_LOG_MAX_BYTES: u64 = 16 * 1024 * 1024;
 const MONITOR_LOG_KEEP_BYTES: u64 = 4 * 1024 * 1024;
 static EVENT_LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-static CTI_ACTIVE_TASKS: OnceLock<
-    Mutex<std::collections::HashMap<String, (Arc<LoadedTaskImage>, WorkCost, usize)>>,
-> = OnceLock::new();
+type ActiveTaskPinMap = std::collections::HashMap<String, (Arc<LoadedTaskImage>, WorkCost, usize)>;
+
+static CTI_ACTIVE_TASKS: OnceLock<Mutex<ActiveTaskPinMap>> = OnceLock::new();
 static CTI_PROFILES: OnceLock<TaskExecutionProfileStore> = OnceLock::new();
 
-fn active_task_pins(
-) -> &'static Mutex<std::collections::HashMap<String, (Arc<LoadedTaskImage>, WorkCost, usize)>> {
+fn active_task_pins() -> &'static Mutex<ActiveTaskPinMap> {
     CTI_ACTIVE_TASKS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
 }
 

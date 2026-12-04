@@ -74,7 +74,7 @@ impl IpStrikeTracker {
         let now = Instant::now();
 
         let count = {
-            let mut strikes = self.strikes.lock().unwrap();
+            let mut strikes = self.strikes.lock().unwrap_or_else(|e| e.into_inner());
             let entry = strikes
                 .entry((key.clone(), category))
                 .or_insert(StrikeEntry {
@@ -92,7 +92,7 @@ impl IpStrikeTracker {
         if count >= self.config.strike_threshold {
             self.bans
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .insert(key, BanEntry { banned_at: now });
             tracing::warn!(ip = %ip, ?category, strikes = count, "IP banned");
             true
@@ -105,7 +105,7 @@ impl IpStrikeTracker {
         let key = normalize_key(ip);
         let ban_duration = Duration::from_secs(self.config.ban_duration_secs);
         let now = Instant::now();
-        let mut bans = self.bans.lock().unwrap();
+        let mut bans = self.bans.lock().unwrap_or_else(|e| e.into_inner());
         match bans.get(&key) {
             Some(entry) if now.duration_since(entry.banned_at) < ban_duration => true,
             Some(_) => {
@@ -119,7 +119,7 @@ impl IpStrikeTracker {
     pub fn ban_snapshots(&self) -> Vec<BanSnapshot> {
         let now = Instant::now();
         let duration = Duration::from_secs(self.config.ban_duration_secs);
-        let mut bans = self.bans.lock().unwrap();
+        let mut bans = self.bans.lock().unwrap_or_else(|e| e.into_inner());
         bans.retain(|_, entry| now.duration_since(entry.banned_at) < duration);
         let mut output = bans
             .iter()
@@ -139,7 +139,7 @@ impl IpStrikeTracker {
     pub fn strike_snapshots(&self) -> Vec<StrikeSnapshot> {
         let now = Instant::now();
         let window = Duration::from_secs(self.config.strike_window_secs);
-        let mut strikes = self.strikes.lock().unwrap();
+        let mut strikes = self.strikes.lock().unwrap_or_else(|e| e.into_inner());
         strikes.retain(|_, entry| now.duration_since(entry.window_start) < window);
         let mut output = strikes
             .iter()
@@ -164,11 +164,11 @@ impl IpStrikeTracker {
         let ban_duration = Duration::from_secs(self.config.ban_duration_secs);
         self.strikes
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .retain(|_, e| now.duration_since(e.window_start) < strike_window);
         self.bans
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .retain(|_, e| now.duration_since(e.banned_at) < ban_duration);
     }
 }
