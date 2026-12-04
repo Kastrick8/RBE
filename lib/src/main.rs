@@ -17,7 +17,7 @@ use tokio::net::TcpListener;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mode = args.first().map(|s| s.as_str()).unwrap_or("--help");
+    let mode = resolve_mode(&args);
 
     match mode {
         "--pkg-server" => {
@@ -41,7 +41,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 std::env::var("RBE_PKG_ROOT_USER").unwrap_or_else(|_| "root".to_string());
             let root_pass = std::env::var("RBE_PKG_ROOT_PASS")
                 .or_else(|_| std::env::var("RBE_ADMIN_PASSWORD"))
-                .unwrap_or_else(|_| "change-me".to_string());
+                .unwrap_or_else(|_| {
+                    logger.log(
+                        LogLevel::Warn,
+                        "lib.am",
+                        "Neither RBE_PKG_ROOT_PASS nor RBE_ADMIN_PASSWORD is set; generated ephemeral one-time RootAdmin bootstrap password.",
+                    );
+                    rbe_package_server::generate_ephemeral_bootstrap_password()
+                });
 
             let (state, bootstrap_token) =
                 PackageHostState::open_or_bootstrap(config, &root_user, &root_pass)?;
@@ -97,4 +104,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     Ok(())
+}
+
+/// Resolve the requested internal subcommand mode from CLI arguments.
+fn resolve_mode(args: &[String]) -> &str {
+    args.first().map(|s| s.as_str()).unwrap_or("--help")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_mode_defaults_to_help_when_empty() {
+        let args: Vec<String> = Vec::new();
+        assert_eq!(resolve_mode(&args), "--help");
+    }
+
+    #[test]
+    fn resolve_mode_selects_known_flags() {
+        assert_eq!(resolve_mode(&["--pkg-server".to_string()]), "--pkg-server");
+        assert_eq!(resolve_mode(&["--idtid".to_string()]), "--idtid");
+    }
 }

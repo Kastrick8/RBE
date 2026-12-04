@@ -355,7 +355,9 @@ impl CipherState {
             .seq
             .checked_add(1)
             .ok_or(IpcError::SequenceExhausted)?;
-        if self.config.rekey_interval > 0 && self.send.seq % self.config.rekey_interval == 0 {
+        if self.config.rekey_interval > 0
+            && self.send.seq.is_multiple_of(self.config.rekey_interval)
+        {
             self.send.ratchet(&self.context_aad);
         }
 
@@ -438,7 +440,9 @@ impl CipherState {
             .seq
             .checked_add(1)
             .ok_or(IpcError::SequenceExhausted)?;
-        if self.config.rekey_interval > 0 && self.recv.seq % self.config.rekey_interval == 0 {
+        if self.config.rekey_interval > 0
+            && self.recv.seq.is_multiple_of(self.config.rekey_interval)
+        {
             self.recv.ratchet(&self.context_aad);
         }
 

@@ -24,7 +24,8 @@
 	- **In source:** Module doc comments (`//!`), public item doc comments (`///`), and clear inline comments on non-trivial logic.
 	- **In `doc/`:** Update the matching guide under `doc/` (and `doc/error-codes/` + `catalog.json` if adding error codes).
 2. **Never use `docs/`:** `doc/` is the sole documentation folder. Never create `docs/` or write new files into it. If legacy `docs/` files still exist, audit and merge any accurate information into `doc/` before deleting the legacy file—never discard accurate info without acknowledging and migrating it.
-3. **Keep `doc/README.md` in sync:** Any new document added under `doc/` must be linked from `doc/README.md`.
+3. **Keep `doc/README.md` in sync:** Any new document added under `doc/` must be linked from `doc/README.md` (or `doc/internal/README.md` for internal docs).
+4. **Update `doc/internal/commit-details.md` on every commit:** Every commit MUST prepend a concise, factual entry to `doc/internal/commit-details.md` listing the exact finding/tracking IDs (`H-XX`, `A-XX`, `M-XX`, etc.), modified/added/removed files, behavioral or architectural changes, and verification commands run.
 
 ## 3. Code Style & Quality
 

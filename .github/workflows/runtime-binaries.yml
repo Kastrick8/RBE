@@ -17,6 +17,7 @@ concurrency:
 jobs:
   plan:
     runs-on: ubuntu-22.04
+    timeout-minutes: 45
     outputs:
       metadata: ${{ steps.plan.outputs.metadata }}
       version: ${{ steps.plan.outputs.version }}
@@ -64,6 +65,7 @@ jobs:
           - os: macos-14
             target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     env:
       RBE_BINARY_METADATA: ${{ needs.plan.outputs.metadata }}
       RBE_BINARY_VERSION: ${{ needs.plan.outputs.version }}
@@ -113,6 +115,7 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [plan, build]
     runs-on: ubuntu-22.04
+    timeout-minutes: 45
     # Tag leases protect refs; serialization also protects multi-step Release asset updates.
     concurrency:
       group: runtime-binary-publication

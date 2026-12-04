@@ -53,3 +53,21 @@ pub fn binary_dir() -> PathBuf {
 pub fn default_admin_dir() -> PathBuf {
     binary_dir().join("data").join("admin")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn binary_dir_returns_existing_directory() {
+        let dir = binary_dir();
+        assert!(dir.is_dir(), "expected binary_dir {:?} to exist", dir);
+    }
+
+    #[test]
+    fn default_admin_dir_is_nested_under_binary_dir() {
+        let base = binary_dir();
+        let admin = default_admin_dir();
+        assert_eq!(admin, base.join("data").join("admin"));
+    }
+}

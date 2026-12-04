@@ -50,7 +50,7 @@ Canonical user-facing documentation for **RBE (Rust Backend Engine)** and **REL 
 ## Internal & Crate Documentation
 
 - [`internal/README.md`](internal/README.md) — Full index of internal architecture, security, build, and design docs.
-- [`internal/crates.md`](internal/crates.md) — Fact-checked inventory of all 56 Cargo packages with direct source links.
+- [`internal/crates.md`](internal/crates.md) — Fact-checked inventory of all 58 Cargo packages (64 manifests including 6 workspace roots) with direct source links.
 - [`internal/crate-naming-audit.md`](internal/crate-naming-audit.md) — Applied crate reconstruction ledger.
 - [`internal/lib-exe-plan.md`](internal/lib-exe-plan.md) — Internal `lib.exe` (`engine-lib`) component-host plan.
 - Component READMEs: [`package/project/README.md`](../package/project/README.md) · [`les/executor/README.md`](../les/executor/README.md) · [`todo.md`](../todo.md)
