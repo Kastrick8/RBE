@@ -25,15 +25,10 @@ pub fn validate_compiler_sections(task: &LoadedTaskImage) -> Result<(), String> 
         task.task_oid(),
     )?;
     let resource_arena_limit =
-        let resource_arena_limit =
         validate_resource_policy(section(&image.sections, CtiSectionKind::ResourcePolicy)?)?;
     let (slot_arena_limit, _) = crate::CompiledTaskGraph::slot_layout_limits(task)?;
     if resource_arena_limit > slot_arena_limit {
         return Err("CTI RESOURCE_POLICY arena limit exceeds SLOT_LAYOUT capacity".into());
-    }
-    let (slot_arena_limit, _) = crate::CompiledTaskGraph::slot_layout_limits(task)?;
-    if resource_arena_limit != slot_arena_limit {
-        return Err("CTI RESOURCE_POLICY arena limit does not match SLOT_LAYOUT".into());
     }
     validate_dependencies(section(&image.sections, CtiSectionKind::Dependencies)?)?;
     validate_checksums(section(&image.sections, CtiSectionKind::Checksums)?, task)?;
