@@ -719,7 +719,10 @@ mod interruption_tests {
     #[test]
     fn rejects_dependency_cycles_before_execution() {
         let task = task_with_edges(None, None, None, CtiNodeKind::Return, true);
-        let error = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap_err();
+        let error = match TaskExecution::new(task, b"input", Duration::from_secs(60)) {
+            Ok(_) => panic!("dependency cycle must be rejected during graph loading"),
+            Err(error) => error,
+        };
         assert!(error.contains("dependency graph contains a cycle"));
     }
 }

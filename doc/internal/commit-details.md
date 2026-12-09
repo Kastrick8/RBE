@@ -1,3 +1,19 @@
+## 2026-12-09 — CTI dependency-cycle test compile correction (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-17:** Replaced `unwrap_err()` in the dependency-cycle test because its success type (`TaskExecution`) intentionally does not implement `Debug`. The test now explicitly matches the error result; production code is unchanged.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — test-only error extraction correction.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Container CI for the first graph-hardening commit: **failed in test compilation only** because `unwrap_err()` imposed an unnecessary `Debug` bound on `TaskExecution`; format and dependency resolution passed.
+- Main CI for the preceding lifecycle change: **passed**.
+- CI for this correction pending.
+
+---
+
 ## 2026-12-09 — CTI fixture wire-order correction (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved
