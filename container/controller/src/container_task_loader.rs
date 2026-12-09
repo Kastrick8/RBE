@@ -1,9 +1,8 @@
 //! Immutable Container Task Image loading and RuntimeImage + TaskOID lookup.
 //!
-//! Phase 4 stops at validated addressing. This module deliberately does not
-//! schedule CTI graph nodes or execute WASM/Service/QuickDB work; it only turns
-//! Phase 3 cache entries into immutable, hash-verified Task images that the
-//! Controller can address by `(RuntimeImage, TaskOID)`.
+//! The loader turns compiler cache entries into immutable, hash-verified
+//! Task images and validates every runtime-consumed section needed before
+//! publication. Scheduling and execution remain Controller responsibilities.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -258,6 +257,9 @@ impl ContainerTaskLoader {
         // substitute for validating the graph, capability table, code payload,
         // and diagnostic metadata that runtime code will later consume.
         CompiledTaskGraph::from_task(&loaded).map_err(|error| {
+            ContainerTaskLoadError::MalformedCti(format!("TaskOID {task_oid}: {error}"))
+        })?;
+        CompiledTaskGraph::validate_slot_layout(&loaded).map_err(|error| {
             ContainerTaskLoadError::MalformedCti(format!("TaskOID {task_oid}: {error}"))
         })?;
         CompiledCapabilityTable::from_task(&loaded).map_err(|error| {
@@ -806,6 +808,27 @@ mod tests {
             .find(|section| section.kind == CtiSectionKind::Capabilities.code())
             .unwrap();
         capabilities.data.extend_from_slice(&[0, 1]);
+        commit(&assembler, task);
+
+        let error = ContainerTaskLoader::new(&root)
+            .load_runtime_image(runtime_image)
+            .unwrap_err();
+        assert!(matches!(error, ContainerTaskLoadError::MalformedCti(_)));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn malformed_slot_layout_is_rejected_before_task_table_publication() {
+        let root = temp_root("malformed-slot-layout");
+        let runtime_image = [14; 32];
+        let assembler = ContainerTaskAssembler::new(&root);
+        let mut task = input(runtime_image, 31_844, 9, CAPABILITY_ABI_VERSION);
+        let layout = task
+            .sections
+            .iter_mut()
+            .find(|section| section.kind == CtiSectionKind::SlotLayout.code())
+            .unwrap();
+        layout.data[4..8].copy_from_slice(&0u32.to_be_bytes());
         commit(&assembler, task);
 
         let error = ContainerTaskLoader::new(&root)

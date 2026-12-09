@@ -1,3 +1,19 @@
+## 2026-12-10 — Validate CTI slot layout before RuntimeImage publication (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-23 (High — CTI load integrity):** Reused the execution slot-layout decoder during loader validation. Invalid ABI/reserved fields, arena bounds, slot counts, and trailing bytes now reject a CTI before its Task image enters the RuntimeImage table. TaskExecution uses the same decoder, avoiding a second interpretation of the payload.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — shared slot-layout decoder and validation entry point.
+- `container/controller/src/container_task_loader.rs` — validate SLOT_LAYOUT before publication and remove obsolete phase-based module comment.
+- `doc/internal/health-audit.md` — recorded A-23.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Pending GitHub Actions for this commit.
+
+---
+
 ## 2026-12-09 — CTI v1 fixture rustfmt correction (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved
