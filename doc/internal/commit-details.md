@@ -1,3 +1,19 @@
+## 2026-12-09 — CTI formatting verification follow-up (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-15:** Adjusted the new CTI interruption tests to rustfmt's canonical layout after the first main CI run correctly rejected three long `assert_eq!` expressions. No runtime behavior changed.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — rustfmt-only correction.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Initial Container CI: **passed** (format, check, Clippy, tests).
+- Initial main CI: **failed only at engine `cargo fmt --all -- --check`**, reporting the three formatting differences above; remaining engine steps were skipped.
+- Re-run of Container CI and main CI pending this formatting correction.
+
+---
+
 ## 2026-12-09 — CTI interruption-edge execution (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved

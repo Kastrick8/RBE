@@ -518,12 +518,18 @@ mod interruption_tests {
 
     #[test]
     fn cancellation_takes_precedence_when_both_interruptions_are_observed() {
-        assert_eq!(detect_interruption(true, true), Some(TaskInterruption::Cancelled));
+        assert_eq!(
+            detect_interruption(true, true),
+            Some(TaskInterruption::Cancelled)
+        );
     }
 
     #[test]
     fn deadline_selects_timeout_interruption() {
-        assert_eq!(detect_interruption(false, true), Some(TaskInterruption::Timeout));
+        assert_eq!(
+            detect_interruption(false, true),
+            Some(TaskInterruption::Timeout)
+        );
     }
 
     #[test]
@@ -538,6 +544,9 @@ mod interruption_tests {
         let mut node = node();
         node.timeout = None;
         assert_eq!(TaskInterruption::Timeout.edge(&node), None);
-        assert_eq!(TaskInterruption::Timeout.message(), "Task execution deadline exceeded");
+        assert_eq!(
+            TaskInterruption::Timeout.message(),
+            "Task execution deadline exceeded"
+        );
     }
 }
