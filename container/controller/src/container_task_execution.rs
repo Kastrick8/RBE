@@ -542,21 +542,23 @@ mod interruption_tests {
         layout.extend_from_slice(&2u16.to_be_bytes());
         layout.extend_from_slice(&0u16.to_be_bytes());
 
-        Arc::new(LoadedTaskImage::from_test_image(container_ipc::ContainerTaskImage {
-            header: CtiHeaderV1 {
-                flags: 0,
-                task_oid: 1,
-                capability_abi: 1,
-                entry_node: 0,
-                target_id: 0,
-                runtime_image_sha256: [0; 32],
-                task_semantic_sha256: [0; 32],
+        Arc::new(LoadedTaskImage::from_test_image(
+            container_ipc::ContainerTaskImage {
+                header: CtiHeaderV1 {
+                    flags: 0,
+                    task_oid: 1,
+                    capability_abi: 1,
+                    entry_node: 0,
+                    target_id: 0,
+                    runtime_image_sha256: [0; 32],
+                    task_semantic_sha256: [0; 32],
+                },
+                sections: vec![
+                    CtiSection::required(CtiSectionKind::Graph, graph),
+                    CtiSection::required(CtiSectionKind::SlotLayout, layout),
+                ],
             },
-            sections: vec![
-                CtiSection::required(CtiSectionKind::Graph, graph),
-                CtiSection::required(CtiSectionKind::SlotLayout, layout),
-            ],
-        }))
+        ))
     }
 
     fn node() -> TaskGraphNode {
@@ -611,7 +613,9 @@ mod interruption_tests {
         let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
         let cancelled = AtomicBool::new(true);
         let output = execution
-            .run(&cancelled, |_, _, _| panic!("interrupted WASM node must not dispatch"))
+            .run(&cancelled, |_, _, _| {
+                panic!("interrupted WASM node must not dispatch")
+            })
             .unwrap();
         assert_eq!(output, b"input");
     }
@@ -622,7 +626,9 @@ mod interruption_tests {
         let mut execution = TaskExecution::new(task, b"input", Duration::ZERO).unwrap();
         let cancelled = AtomicBool::new(false);
         let output = execution
-            .run(&cancelled, |_, _, _| panic!("timed-out WASM node must not dispatch"))
+            .run(&cancelled, |_, _, _| {
+                panic!("timed-out WASM node must not dispatch")
+            })
             .unwrap();
         assert_eq!(output, b"input");
     }

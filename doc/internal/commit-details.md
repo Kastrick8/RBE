@@ -1,3 +1,19 @@
+## 2026-12-09 — CTI behavioral-test formatting follow-up (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-15:** Applied rustfmt's requested multiline layout to the new CTI graph fixtures and panic closures. No runtime behavior changed.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — formatting-only correction to the new graph-runner tests.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Container CI for the behavioral-test commit: **passed**.
+- Main CI: **failed only at engine `cargo fmt --all -- --check`**, with formatting diffs in the newly added tests; check/clippy/test for engine were skipped.
+- CI for this formatting correction pending.
+
+---
+
 ## 2026-12-09 — CTI interruption behavior tests (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved
