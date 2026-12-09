@@ -1,3 +1,20 @@
+## 2026-12-09 — Validate CTI inner sections before task-table publication (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-22 (High — CTI load integrity):** ContainerTaskLoader now validates the compiled graph, capability metadata, CODE payload, and diagnostic dictionary/source-map/error-site sections before a LoadedTaskImage is returned for RuntimeImage task-table publication. Loader fixtures now contain structurally valid v1 sections, with regression tests for malformed graph and capability payloads.
+
+### Files Changed
+- `container/controller/src/container_task_loader.rs` — load-time inner-section validation and valid v1 fixture/test cases.
+- `doc/internal/container-integrity.md` — documented validation-before-publication boundary.
+- `doc/internal/health-audit.md` — recorded A-22.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Previous branch head `66b1cb8`: Container CI pending; main CI pending.
+- CI for load-time validation pending.
+
+---
+
 ## 2026-12-09 — CTI capability parser rustfmt correction (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved

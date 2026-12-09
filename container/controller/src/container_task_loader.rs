@@ -10,9 +10,15 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
-use container_ipc::{cti_sha256, ContainerTaskImage, CAPABILITY_ABI_VERSION};
+use container_ipc::{
+    cti_sha256, CtiNodeKind, CtiSection, CtiSectionKind, ContainerTaskImage,
+    CAPABILITY_ABI_VERSION,
+};
 
-use crate::{ContainerTaskAssembler, ContainerTaskIndexEntry, CTI_COMPILER_ABI_VERSION};
+use crate::{
+    CompiledCapabilityTable, CompiledTaskGraph, ContainerTaskAssembler, ContainerTaskIndexEntry,
+    TaskEventRenderer, CTI_COMPILER_ABI_VERSION,
+};
 
 const TASK_SLOT_COUNT: usize = u16::MAX as usize + 1;
 const EMPTY_TASK_SLOT: u32 = u32::MAX;
@@ -244,11 +250,29 @@ impl ContainerTaskLoader {
             )));
         }
 
-        Ok(Arc::new(LoadedTaskImage {
+        let loaded = Arc::new(LoadedTaskImage {
             bytes: Arc::from(bytes),
             image: Arc::new(image),
             cti_sha256: observed_sha256,
-        }))
+        });
+
+        // Verify compiler-owned section payloads before this image can enter the
+        // RuntimeImageTaskTable. Container SHA/header validity alone is not a
+        // substitute for validating the graph, capability table, code payload,
+        // and diagnostic metadata that runtime code will later consume.
+        CompiledTaskGraph::from_task(&loaded).map_err(|error| {
+            ContainerTaskLoadError::MalformedCti(format!("TaskOID {task_oid}: {error}"))
+        })?;
+        CompiledCapabilityTable::from_task(&loaded).map_err(|error| {
+            ContainerTaskLoadError::MalformedCti(format!("TaskOID {task_oid}: {error}"))
+        })?;
+        CompiledTaskGraph::embedded_wasm(&loaded).map_err(|error| {
+            ContainerTaskLoadError::MalformedCti(format!("TaskOID {task_oid}: {error}"))
+        })?;
+        TaskEventRenderer::from_loaded_task(&loaded).map_err(|error| {
+            ContainerTaskLoadError::MalformedCti(format!("TaskOID {task_oid}: {error}"))
+        })?;
+        Ok(loaded)
     }
 }
 
@@ -589,14 +613,113 @@ mod tests {
         ))
     }
 
-    fn required_sections(marker: u8) -> Vec<CtiSection> {
-        CtiSectionKind::REQUIRED
-            .into_iter()
-            .map(|kind| CtiSection {
-                kind: kind.code(),
-                flags: CTI_SECTION_REQUIRED,
-                data: vec![marker, kind.code() as u8],
-            })
+    fn push_u16(out: &mut Vec<u8>, value: u16) {
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn push_u32(out: &mut Vec<u8>, value: u32) {
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn required_sections(
+        runtime_image_sha256: [u8; 32],
+        task_oid: u16,
+        semantic_sha256: [u8; 32],
+    ) -> Vec<CtiSection> {
+        let mut oid_table = Vec::new();
+        push_u16(&mut oid_table, 1);
+        push_u16(&mut oid_table, task_oid);
+        push_u16(&mut oid_table, 0);
+        push_u16(&mut oid_table, 0);
+
+        let mut graph = Vec::new();
+        push_u16(&mut graph, 1);
+        push_u16(&mut graph, 0);
+        push_u32(&mut graph, 0);
+        push_u32(&mut graph, 1);
+        push_u32(&mut graph, 0);
+        push_u16(&mut graph, CtiNodeKind::Return as u16);
+        push_u16(&mut graph, 0);
+        for _ in 0..4 {
+            push_u32(&mut graph, u32::MAX);
+        }
+
+        let mut slot_layout = Vec::new();
+        push_u16(&mut slot_layout, 1);
+        push_u16(&mut slot_layout, 0);
+        push_u32(&mut slot_layout, container_ipc::CTI_DEFAULT_ARENA_BYTES as u32);
+        push_u16(&mut slot_layout, container_ipc::CTI_MAX_SLOTS as u16);
+        push_u16(&mut slot_layout, 0);
+
+        let mut capabilities = Vec::new();
+        push_u16(&mut capabilities, 1);
+        push_u16(&mut capabilities, 0);
+
+        let mut code = Vec::new();
+        push_u16(&mut code, 1);
+        push_u16(&mut code, 1);
+        code.push(0);
+        code.extend_from_slice(&[0; 3]);
+        code.extend_from_slice(&[0; 32]);
+        push_u32(&mut code, 0);
+        code.push(0);
+        push_u32(&mut code, 0);
+
+        let mut resource_policy = Vec::new();
+        push_u16(&mut resource_policy, 1);
+        push_u16(&mut resource_policy, 0);
+        push_u32(&mut resource_policy, container_ipc::CTI_DEFAULT_ARENA_BYTES as u32);
+        push_u32(&mut resource_policy, 0);
+        resource_policy.extend_from_slice(&0u64.to_be_bytes());
+
+        let mut log_events = Vec::new();
+        push_u16(&mut log_events, container_ipc::CTI_LOG_ABI_VERSION);
+        push_u16(&mut log_events, 0);
+
+        let mut source_files = Vec::new();
+        push_u16(&mut source_files, 1);
+        push_u16(&mut source_files, 0);
+        push_u32(&mut source_files, 0);
+
+        let mut source_map = Vec::new();
+        push_u16(&mut source_map, 1);
+        push_u16(&mut source_map, 0);
+        push_u32(&mut source_map, 0);
+
+        let mut error_sites = Vec::new();
+        push_u16(&mut error_sites, 1);
+        push_u16(&mut error_sites, 0);
+        push_u32(&mut error_sites, 0);
+
+        let mut dependencies = Vec::new();
+        push_u16(&mut dependencies, 1);
+        push_u16(&mut dependencies, 0);
+        push_u32(&mut dependencies, 0);
+        push_u32(&mut dependencies, 0);
+
+        let mut checksums = Vec::new();
+        push_u16(&mut checksums, 1);
+        push_u16(&mut checksums, CTI_COMPILER_ABI_VERSION);
+        checksums.extend_from_slice(&runtime_image_sha256);
+        checksums.extend_from_slice(&semantic_sha256);
+        checksums.extend_from_slice(&[0; 32]);
+
+        let data = [
+            (CtiSectionKind::OidTable, oid_table),
+            (CtiSectionKind::Graph, graph),
+            (CtiSectionKind::SlotLayout, slot_layout),
+            (CtiSectionKind::Capabilities, capabilities),
+            (CtiSectionKind::Code, code),
+            (CtiSectionKind::ResourcePolicy, resource_policy),
+            (CtiSectionKind::LogEvents, log_events),
+            (CtiSectionKind::SourceFiles, source_files),
+            (CtiSectionKind::SourceMap, source_map),
+            (CtiSectionKind::ErrorSites, error_sites),
+            (CtiSectionKind::Dependencies, dependencies),
+            (CtiSectionKind::Checksums, checksums),
+        ];
+        data.into_iter()
+            .map(|(kind, data)| CtiSection::required(kind, data))
             .collect()
     }
 
@@ -606,15 +729,16 @@ mod tests {
         semantic: u8,
         capability_abi: u16,
     ) -> ContainerTaskAssemblyInput {
+        let semantic_sha256 = [semantic; 32];
         ContainerTaskAssemblyInput {
             task_oid,
             capability_abi,
             runtime_image_sha256,
-            task_semantic_sha256: [semantic; 32],
+            task_semantic_sha256: semantic_sha256,
             entry_node: 0,
             target_id: 77,
             flags: 0,
-            sections: required_sections(semantic),
+            sections: required_sections(runtime_image_sha256, task_oid, semantic_sha256),
         }
     }
 
@@ -643,6 +767,48 @@ mod tests {
         assert_eq!(table.len(), 1);
         assert_eq!(table.lookup(31_844).unwrap().task_oid(), 31_844);
         assert!(table.lookup(31_845).is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn malformed_inner_graph_is_rejected_before_task_table_publication() {
+        let root = temp_root("malformed-graph");
+        let runtime_image = [12; 32];
+        let assembler = ContainerTaskAssembler::new(&root);
+        let mut task = input(runtime_image, 31_844, 7, CAPABILITY_ABI_VERSION);
+        let graph = task
+            .sections
+            .iter_mut()
+            .find(|section| section.kind == CtiSectionKind::Graph.code())
+            .unwrap();
+        graph.data[0..2].copy_from_slice(&2u16.to_be_bytes());
+        commit(&assembler, task);
+
+        let error = ContainerTaskLoader::new(&root)
+            .load_runtime_image(runtime_image)
+            .unwrap_err();
+        assert!(matches!(error, ContainerTaskLoadError::MalformedCti(_)));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn malformed_capability_table_is_rejected_before_task_table_publication() {
+        let root = temp_root("malformed-capabilities");
+        let runtime_image = [13; 32];
+        let assembler = ContainerTaskAssembler::new(&root);
+        let mut task = input(runtime_image, 31_844, 8, CAPABILITY_ABI_VERSION);
+        let capabilities = task
+            .sections
+            .iter_mut()
+            .find(|section| section.kind == CtiSectionKind::Capabilities.code())
+            .unwrap();
+        capabilities.data.extend_from_slice(&[0, 1]);
+        commit(&assembler, task);
+
+        let error = ContainerTaskLoader::new(&root)
+            .load_runtime_image(runtime_image)
+            .unwrap_err();
+        assert!(matches!(error, ContainerTaskLoadError::MalformedCti(_)));
         let _ = fs::remove_dir_all(root);
     }
 

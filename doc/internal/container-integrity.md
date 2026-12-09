@@ -128,3 +128,7 @@ The direct isolated-worker shortcut is admitted only for an exact compiler graph
 ## CTI capability table validation
 
 The Controller decodes every CAPABILITIES entry before constructing per-request TaskExecution state. Slot IDs must be contiguous and ordered; the declared capability kind must agree with its CTI node kind; owner and operation identities must be bounded, nonempty UTF-8 without control characters; source owners must be nonempty, unique, and canonically ordered. Public HTTP declarations must use the frozen `public-http` owner. This parser validates metadata only: capability declarations do not grant access, and the existing Runtime Image/SourceId/Environment-generation authorization checks remain mandatory. Until trusted Service/QuickDB/host-capability adapters are wired, any nonempty table remains ineligible for the direct isolated-WASM shortcut.
+
+## CTI inner-section validation before publication
+
+A CTI container hash and header are necessary but not sufficient for loading. Before a decoded image can enter the RuntimeImage + TaskOID table, the loader validates the compiler-authored graph (including both activation and dependency DAGs), capability table, embedded-code header/hash/length, and LOG_EVENTS/SOURCE_FILES/SOURCE_MAP/ERROR_SITES metadata. A malformed required payload therefore fails the entire Runtime Image table load; it cannot be lazily discovered after a worker has already received the Task. Per-execution state such as arena allocation and deadline setup remains request-local.
