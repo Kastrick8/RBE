@@ -12,8 +12,8 @@ use container_ipc::{
     CTI_MAX_SLOTS,
 };
 
-use crate::LoadedTaskImage;
 use crate::CompiledCapabilityTable;
+use crate::LoadedTaskImage;
 
 const CTI_PAYLOAD_VERSION: u16 = 1;
 const NO_EDGE: u32 = u32::MAX;

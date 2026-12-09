@@ -95,7 +95,11 @@ impl CompiledCapabilityTable {
             let owner = reader.string(MAX_CAPABILITY_TEXT_BYTES, "capability owner")?;
             let operation = reader.string(MAX_CAPABILITY_TEXT_BYTES, "capability operation")?;
             validate_identity(&owner, MAX_CAPABILITY_TEXT_BYTES, "capability owner")?;
-            validate_identity(&operation, MAX_CAPABILITY_TEXT_BYTES, "capability operation")?;
+            validate_identity(
+                &operation,
+                MAX_CAPABILITY_TEXT_BYTES,
+                "capability operation",
+            )?;
             if kind == CompiledCapabilityKind::PublicHttp && owner != "public-http" {
                 return Err(format!(
                     "CTI PublicHttp capability slot {slot} has invalid owner {owner:?}"
@@ -104,9 +108,7 @@ impl CompiledCapabilityTable {
 
             let source_count = reader.u16()? as usize;
             if source_count == 0 {
-                return Err(format!(
-                    "CTI capability slot {slot} has no source owners"
-                ));
+                return Err(format!("CTI capability slot {slot} has no source owners"));
             }
             let mut sources = Vec::with_capacity(source_count);
             let mut seen_sources = BTreeSet::new();
@@ -182,13 +184,17 @@ impl<'a> Reader<'a> {
 
     fn u16(&mut self) -> Result<u16, String> {
         Ok(u16::from_be_bytes(
-            self.take(2)?.try_into().map_err(|_| "CTI capability u16 decode")?,
+            self.take(2)?
+                .try_into()
+                .map_err(|_| "CTI capability u16 decode")?,
         ))
     }
 
     fn u32(&mut self) -> Result<u32, String> {
         Ok(u32::from_be_bytes(
-            self.take(4)?.try_into().map_err(|_| "CTI capability u32 decode")?,
+            self.take(4)?
+                .try_into()
+                .map_err(|_| "CTI capability u32 decode")?,
         ))
     }
 
@@ -214,7 +220,7 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use container_ipc::{CtiHeaderV1, CtiSection, ContainerTaskImage};
+    use container_ipc::{ContainerTaskImage, CtiHeaderV1, CtiSection};
 
     fn push_string(out: &mut Vec<u8>, value: &str) {
         out.extend_from_slice(&(value.len() as u32).to_be_bytes());

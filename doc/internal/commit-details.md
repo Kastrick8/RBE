@@ -1,3 +1,21 @@
+## 2026-12-09 — CTI capability parser rustfmt correction (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-21:** Applied the root workspace rustfmt output to the new capability decoder, its imports, and Controller exports. No behavior changed.
+
+### Files Changed
+- `container/controller/src/container_task_capabilities.rs` — formatting-only correction.
+- `container/controller/src/container_task_execution.rs` — import ordering.
+- `container/controller/src/lib.rs` — export ordering.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Container CI for A-21: format, check, Clippy, and tests **passed**.
+- Main engine CI: format check found only the listed rustfmt differences; Clippy/tests were skipped.
+- CI for this correction pending.
+
+---
+
 ## 2026-12-09 — Decode and validate CTI capability metadata (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved

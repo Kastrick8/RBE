@@ -31,13 +31,13 @@ mod swamp;
 mod worker;
 
 pub use cache::{artifact_sha256_matches, ArtifactCache, ExecutionProfile};
-pub use container_task_capabilities::{
-    CompiledCapabilityKind, CompiledCapabilitySlot, CompiledCapabilityTable,
-};
 pub use container_task_cache::{
     AssembledContainerTask, ContainerTaskAssembler, ContainerTaskAssemblyInput,
     ContainerTaskCacheCommit, ContainerTaskIndex, ContainerTaskIndexEntry, ContainerTaskIndexKey,
     CONTAINER_TASK_INDEX_MAGIC, CONTAINER_TASK_INDEX_VERSION, CTI_COMPILER_ABI_VERSION,
+};
+pub use container_task_capabilities::{
+    CompiledCapabilityKind, CompiledCapabilitySlot, CompiledCapabilityTable,
 };
 pub use container_task_diagnostics::{TaskDiagnosticError, TaskEventRenderer, TaskSourceLocation};
 pub use container_task_execution::{CompiledTaskGraph, TaskExecution, TaskGraphNode};
