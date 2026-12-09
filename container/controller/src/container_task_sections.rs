@@ -313,6 +313,21 @@ mod tests {
         bytes.extend_from_slice(&[7; 32]);
         bytes.extend_from_slice(&0u32.to_be_bytes());
         assert!(validate_dependencies(&bytes).is_ok());
+
+        let mut duplicate = Vec::new();
+        duplicate.extend_from_slice(&VERSION.to_be_bytes());
+        duplicate.extend_from_slice(&0u16.to_be_bytes());
+        duplicate.extend_from_slice(&2u32.to_be_bytes());
+        for _ in 0..2 {
+            for value in ["module:auth", "verify"] {
+                duplicate.extend_from_slice(&(value.len() as u32).to_be_bytes());
+                duplicate.extend_from_slice(value.as_bytes());
+            }
+            duplicate.extend_from_slice(&[7; 32]);
+        }
+        duplicate.extend_from_slice(&0u32.to_be_bytes());
+        assert!(validate_dependencies(&duplicate).is_err());
+
         bytes.push(0);
         assert!(validate_dependencies(&bytes).is_err());
     }

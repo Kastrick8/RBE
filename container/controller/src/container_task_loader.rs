@@ -822,6 +822,70 @@ mod tests {
     }
 
     #[test]
+    fn malformed_oid_table_is_rejected_before_task_table_publication() {
+        let root = temp_root("malformed-oid-table");
+        let runtime_image = [15; 32];
+        let assembler = ContainerTaskAssembler::new(&root);
+        let mut task = input(runtime_image, 31_844, 10, CAPABILITY_ABI_VERSION);
+        let oid_table = task
+            .sections
+            .iter_mut()
+            .find(|section| section.kind == CtiSectionKind::OidTable.code())
+            .unwrap();
+        oid_table.data[4..6].copy_from_slice(&1u16.to_be_bytes());
+        oid_table.data.extend_from_slice(&0u16.to_be_bytes());
+        commit(&assembler, task);
+
+        let error = ContainerTaskLoader::new(&root)
+            .load_runtime_image(runtime_image)
+            .unwrap_err();
+        assert!(matches!(error, ContainerTaskLoadError::MalformedCti(_)));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn checksum_identity_is_verified_before_task_table_publication() {
+        let root = temp_root("checksum-identity");
+        let runtime_image = [16; 32];
+        let assembler = ContainerTaskAssembler::new(&root);
+        let mut task = input(runtime_image, 31_844, 11, CAPABILITY_ABI_VERSION);
+        let checksums = task
+            .sections
+            .iter_mut()
+            .find(|section| section.kind == CtiSectionKind::Checksums.code())
+            .unwrap();
+        checksums.data[4..36].fill(0);
+        commit(&assembler, task);
+
+        let error = ContainerTaskLoader::new(&root)
+            .load_runtime_image(runtime_image)
+            .unwrap_err();
+        assert!(matches!(error, ContainerTaskLoadError::MalformedCti(_)));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn malformed_slot_layout_is_rejected_before_task_table_publication() {
+        let root = temp_root("malformed-slot-layout");
+        let runtime_image = [17; 32];
+        let assembler = ContainerTaskAssembler::new(&root);
+        let mut task = input(runtime_image, 31_844, 12, CAPABILITY_ABI_VERSION);
+        let layout = task
+            .sections
+            .iter_mut()
+            .find(|section| section.kind == CtiSectionKind::SlotLayout.code())
+            .unwrap();
+        layout.data[4..8].copy_from_slice(&0u32.to_be_bytes());
+        commit(&assembler, task);
+
+        let error = ContainerTaskLoader::new(&root)
+            .load_runtime_image(runtime_image)
+            .unwrap_err();
+        assert!(matches!(error, ContainerTaskLoadError::MalformedCti(_)));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn corrupt_cti_blob_is_rejected_before_decode() {
         let root = temp_root("corrupt");
         let runtime_image = [8; 32];
