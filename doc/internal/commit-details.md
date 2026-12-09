@@ -1,3 +1,18 @@
+## 2026-12-09 — OID validation rustfmt correction (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-20:** Applied the repository rustfmt output to the new OID validation and regression tests. No behavior changed.
+
+### Files Changed
+- `engine/crates/route-engine/src/service_oid.rs` — formatting-only correction.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Initial A-20 CI: engine format check failed only on rustfmt differences; Clippy/tests were skipped. Other jobs were green or still running.
+- CI for this formatting correction pending.
+
+---
+
 ## 2026-12-09 — Validate OID relocation ranges and dependency closure (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved

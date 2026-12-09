@@ -807,9 +807,7 @@ impl OidRecord {
             }
             if matches!(
                 canonical_slot_class(*dependency),
-                OidSlotClass::Done
-                    | OidSlotClass::RbeReserved
-                    | OidSlotClass::EndPackage
+                OidSlotClass::Done | OidSlotClass::RbeReserved | OidSlotClass::EndPackage
             ) {
                 return Err(OidError::InvalidRecord(format!(
                     "OID {} depends on non-executable OID slot {dependency}",
@@ -1950,7 +1948,11 @@ mod tests {
         assert_eq!(decoded.diagnostics[0].render_control(), "-2-RELC2000");
     }
 
-    fn rel_record(required_oids: Vec<u16>, relocations: Vec<OidRelocation>, code: Vec<u8>) -> OidRecord {
+    fn rel_record(
+        required_oids: Vec<u16>,
+        relocations: Vec<OidRelocation>,
+        code: Vec<u8>,
+    ) -> OidRecord {
         OidRecord {
             format_version: OID_RECORD_FORMAT_VERSION,
             native_abi_version: OID_NATIVE_ABI_VERSION,
@@ -1970,8 +1972,16 @@ mod tests {
 
     #[test]
     fn rejects_non_executable_and_duplicate_required_oids() {
-        for required in [vec![OID_REL_START], vec![OID_DONE], vec![5_027], vec![OID_END_PACKAGE], vec![30_459, 30_459]] {
-            assert!(rel_record(required, Vec::new(), vec![0xC3]).validate().is_err());
+        for required in [
+            vec![OID_REL_START],
+            vec![OID_DONE],
+            vec![5_027],
+            vec![OID_END_PACKAGE],
+            vec![30_459, 30_459],
+        ] {
+            assert!(rel_record(required, Vec::new(), vec![0xC3])
+                .validate()
+                .is_err());
         }
     }
 
@@ -1983,9 +1993,19 @@ mod tests {
             target_oid: OID_REL_START + 1,
             addend: 0,
         };
-        assert!(rel_record(Vec::new(), vec![relocation.clone()], vec![0; 4]).validate().is_err());
-        assert!(rel_record(vec![OID_REL_START + 1], vec![relocation.clone()], vec![0; 3]).validate().is_err());
-        assert!(rel_record(vec![OID_REL_START + 1], vec![relocation], vec![0; 4]).validate().is_ok());
+        assert!(rel_record(Vec::new(), vec![relocation.clone()], vec![0; 4])
+            .validate()
+            .is_err());
+        assert!(rel_record(
+            vec![OID_REL_START + 1],
+            vec![relocation.clone()],
+            vec![0; 3]
+        )
+        .validate()
+        .is_err());
+        assert!(rel_record(vec![OID_REL_START + 1], vec![relocation], vec![0; 4])
+            .validate()
+            .is_ok());
     }
 
     #[test]
@@ -1996,11 +2016,17 @@ mod tests {
             target_oid: 0,
             addend: 0,
         };
-        assert!(rel_record(Vec::new(), vec![relocation.clone()], vec![0; 7]).validate().is_err());
+        assert!(rel_record(Vec::new(), vec![relocation.clone()], vec![0; 7])
+            .validate()
+            .is_err());
         let mut invalid_target = relocation.clone();
         invalid_target.target_oid = 1;
-        assert!(rel_record(Vec::new(), vec![invalid_target], vec![0; 8]).validate().is_err());
-        assert!(rel_record(Vec::new(), vec![relocation], vec![0; 8]).validate().is_ok());
+        assert!(rel_record(Vec::new(), vec![invalid_target], vec![0; 8])
+            .validate()
+            .is_err());
+        assert!(rel_record(Vec::new(), vec![relocation], vec![0; 8])
+            .validate()
+            .is_ok());
     }
 
     #[test]
@@ -2019,7 +2045,9 @@ mod tests {
                 addend: 0,
             },
         ];
-        assert!(rel_record(vec![OID_REL_START + 1], relocations, vec![0; 10]).validate().is_err());
+        assert!(rel_record(vec![OID_REL_START + 1], relocations, vec![0; 10])
+            .validate()
+            .is_err());
     }
 
     #[test]
