@@ -1,3 +1,18 @@
+## 2026-12-09 — CTI fixture wire-order correction (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-17:** Corrected the test fixture to serialize dependency IDs after the four fixed graph-edge fields, matching CTI GRAPH v1's wire layout. This is a test-fixture correction; production parsing/validation behavior is unchanged.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — corrected test-only GRAPH section field order.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- The preceding lifecycle implementation's main CI: **passed** (format, Clippy, tests).
+- CI for the CTI graph hardening/fixed-fixture commit pending.
+
+---
+
 ## 2026-12-09 — CTI dependency validation and failure propagation (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved

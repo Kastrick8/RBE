@@ -560,18 +560,18 @@ mod interruption_tests {
         graph.extend_from_slice(&0u32.to_be_bytes());
         graph.extend_from_slice(&2u32.to_be_bytes());
 
-        // Entry WASM node: success/failure are absent in this fixture; only
-        // the exceptional edge under test is activated.
+        // Entry WASM node: the fixture activates only the configured failure,
+        // timeout, or cancellation edge.
         graph.extend_from_slice(&0u32.to_be_bytes());
         graph.extend_from_slice(&(CtiNodeKind::WasmBlock as u16).to_be_bytes());
-        graph.extend_from_slice(&(u16::from(dependency_cycle)).to_be_bytes());
-        if dependency_cycle {
-            graph.extend_from_slice(&1u32.to_be_bytes());
-        }
+        graph.extend_from_slice(&(if dependency_cycle { 1u16 } else { 0u16 }).to_be_bytes());
         graph.extend_from_slice(&NO_EDGE.to_be_bytes());
         graph.extend_from_slice(&failure_edge.unwrap_or(NO_EDGE).to_be_bytes());
         graph.extend_from_slice(&timeout_edge.unwrap_or(NO_EDGE).to_be_bytes());
         graph.extend_from_slice(&cancelled_edge.unwrap_or(NO_EDGE).to_be_bytes());
+        if dependency_cycle {
+            graph.extend_from_slice(&1u32.to_be_bytes());
+        }
 
         // RETURN depends on the interrupted node being accounted as terminal.
         graph.extend_from_slice(&1u32.to_be_bytes());
