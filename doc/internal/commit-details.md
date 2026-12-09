@@ -1,3 +1,19 @@
+## 2026-12-09 — Native Service target-gate formatting follow-up (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-19:** Applied rustfmt's required wrapping to the cross-target fallback assertions. No behavior changed.
+
+### Files Changed
+- `engine/crates/route-engine/src/rel_native_service_select.rs` — formatting-only correction.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Previous branch head `a4b2513`: Container CI and main CI **passed**.
+- Target-gate main CI: **failed only at rustfmt** in the new fallback assertions; Clippy/tests were skipped.
+- CI for this formatting correction pending.
+
+---
+
 ## 2026-12-09 — Native Service worker target compatibility gate (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved

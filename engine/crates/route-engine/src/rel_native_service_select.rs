@@ -504,7 +504,8 @@ mod tests {
         } else {
             assert!(selected.native_services.is_empty());
             assert!(selected.fragments.is_empty());
-            assert!(selected.evaluator_fallbacks["demo"].contains("cannot execute Runtime Image target"));
+            assert!(selected.evaluator_fallbacks["demo"]
+                .contains("cannot execute Runtime Image target"));
         }
     }
 
@@ -537,7 +538,8 @@ mod tests {
         if native_worker_supports_target(&OidTarget::current()) {
             assert!(selected.evaluator_fallbacks["demo"].contains("payload"));
         } else {
-            assert!(selected.evaluator_fallbacks["demo"].contains("cannot execute Runtime Image target"));
+            assert!(selected.evaluator_fallbacks["demo"]
+                .contains("cannot execute Runtime Image target"));
         }
     }
 
@@ -589,7 +591,8 @@ mod tests {
                 .contains("module_unused_ready"));
         } else {
             assert!(selected.native_services.is_empty());
-            assert!(selected.evaluator_fallbacks["demo"].contains("cannot execute Runtime Image target"));
+            assert!(selected.evaluator_fallbacks["demo"]
+                .contains("cannot execute Runtime Image target"));
         }
     }
 
@@ -621,7 +624,8 @@ mod tests {
         if native_worker_supports_target(&OidTarget::current()) {
             assert!(selected.evaluator_fallbacks["demo"].contains("parameters"));
         } else {
-            assert!(selected.evaluator_fallbacks["demo"].contains("cannot execute Runtime Image target"));
+            assert!(selected.evaluator_fallbacks["demo"]
+                .contains("cannot execute Runtime Image target"));
         }
     }
 
@@ -639,7 +643,9 @@ mod tests {
         let selected = select_programs(&linked, &programs, &target).unwrap();
         assert!(selected.native_services.is_empty());
         assert!(selected.fragments.is_empty());
-        assert!(selected.evaluator_fallbacks["demo"].contains("cannot execute Runtime Image target"));
+        assert!(
+            selected.evaluator_fallbacks["demo"].contains("cannot execute Runtime Image target")
+        );
     }
 
     #[test]
@@ -667,7 +673,8 @@ mod tests {
                 .contains("module_unused_ready"));
         } else {
             assert!(selected.discovery.symbols.is_empty());
-            assert!(selected.evaluator_fallbacks["demo"].contains("cannot execute Runtime Image target"));
+            assert!(selected.evaluator_fallbacks["demo"]
+                .contains("cannot execute Runtime Image target"));
         }
     }
 }
