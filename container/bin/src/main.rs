@@ -1719,10 +1719,18 @@ mod execute_task_phase4_tests {
             std::env::consts::ARCH,
             abi,
             std::mem::size_of::<usize>() * 8,
-            if cfg!(target_endian = "little") { "le" } else { "be" }
+            if cfg!(target_endian = "little") {
+                "le"
+            } else {
+                "be"
+            }
         );
         let digest = container_ipc::cti_sha256(label.as_bytes());
-        u32::from_be_bytes(digest[..4].try_into().expect("SHA-256 prefix is four bytes"))
+        u32::from_be_bytes(
+            digest[..4]
+                .try_into()
+                .expect("SHA-256 prefix is four bytes"),
+        )
     }
 
     fn push_u16(out: &mut Vec<u8>, value: u16) {

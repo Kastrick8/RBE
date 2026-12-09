@@ -14,7 +14,11 @@ const MAX_SOURCE: usize = 512;
 
 pub fn validate_compiler_sections(task: &LoadedTaskImage) -> Result<(), String> {
     let image = task.image();
-    validate_header(image.header.flags, image.header.task_oid, image.header.target_id)?;
+    validate_header(
+        image.header.flags,
+        image.header.task_oid,
+        image.header.target_id,
+    )?;
 
     validate_oid_table(
         section(&image.sections, CtiSectionKind::OidTable)?,
@@ -70,7 +74,11 @@ pub(crate) fn current_target_id() -> u32 {
         if cfg!(target_endian = "little") { "le" } else { "be" }
     );
     let digest = container_ipc::cti_sha256(label.as_bytes());
-    u32::from_be_bytes(digest[..4].try_into().expect("SHA-256 prefix is four bytes"))
+    u32::from_be_bytes(
+            digest[..4]
+                .try_into()
+                .expect("SHA-256 prefix is four bytes"),
+        )
 }
 
 fn section(sections: &[container_ipc::CtiSection], kind: CtiSectionKind) -> Result<&[u8], String> {
