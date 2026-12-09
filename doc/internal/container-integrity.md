@@ -124,3 +124,7 @@ The Controller validates two distinct directed graphs before execution: activati
 ## Direct WASM admission boundary
 
 The direct isolated-worker shortcut is admitted only for an exact compiler graph: one dependency-free `WASM_BLOCK`, one `RETURN` depending on that block, and optionally one dependency-free `FAIL` node shared by the failure, timeout, and cancellation edges. Every graph node must belong to that exact set; exceptional edges cannot target `RETURN`, capability nodes, or different unhandled nodes. Any other graph shape is rejected before artifact registration or worker submission and must use the full Controller adapter path once available.
+
+## CTI capability table validation
+
+The Controller decodes every CAPABILITIES entry before constructing per-request TaskExecution state. Slot IDs must be contiguous and ordered; the declared capability kind must agree with its CTI node kind; owner and operation identities must be bounded, nonempty UTF-8 without control characters; source owners must be nonempty, unique, and canonically ordered. Public HTTP declarations must use the frozen `public-http` owner. This parser validates metadata only: capability declarations do not grant access, and the existing Runtime Image/SourceId/Environment-generation authorization checks remain mandatory. Until trusted Service/QuickDB/host-capability adapters are wired, any nonempty table remains ineligible for the direct isolated-WASM shortcut.

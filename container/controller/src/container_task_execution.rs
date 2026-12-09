@@ -13,6 +13,7 @@ use container_ipc::{
 };
 
 use crate::LoadedTaskImage;
+use crate::CompiledCapabilityTable;
 
 const CTI_PAYLOAD_VERSION: u16 = 1;
 const NO_EDGE: u32 = u32::MAX;
@@ -234,17 +235,7 @@ impl CompiledTaskGraph {
     /// trusted capability-node adapters are present, only capability-free
     /// single WASM Tasks may take the direct isolated-worker path.
     pub fn has_no_capability_nodes(task: &LoadedTaskImage) -> Result<bool, String> {
-        let image = task.image();
-        let section = image
-            .sections
-            .iter()
-            .find(|section| section.kind == CtiSectionKind::Capabilities.code())
-            .ok_or("CTI does not contain CAPABILITIES")?;
-        let mut reader = Reader::new(&section.data);
-        if reader.u16()? != CTI_PAYLOAD_VERSION {
-            return Err("CTI CAPABILITIES ABI mismatch".into());
-        }
-        Ok(reader.u16()? == 0)
+        Ok(CompiledCapabilityTable::from_task(task)?.is_empty())
     }
 
     /// Return the embedded WASM payload only if RELC emitted a real artifact;
@@ -290,6 +281,7 @@ pub struct TaskExecution {
     pub graph: CompiledTaskGraph,
     pub slots: SlotTable,
     pub arena: TaskArena,
+    capabilities: CompiledCapabilityTable,
     ready: VecDeque<u32>,
     armed: BTreeSet<u32>,
     completed: BTreeSet<u32>,
@@ -306,6 +298,7 @@ impl TaskExecution {
         timeout: Duration,
     ) -> Result<Self, String> {
         let graph = CompiledTaskGraph::from_task(&task)?;
+        let capabilities = CompiledCapabilityTable::from_task(&task)?;
         let image = task.image();
         let layout = image
             .sections
@@ -344,6 +337,7 @@ impl TaskExecution {
             graph,
             slots,
             arena,
+            capabilities,
             ready,
             armed,
             completed: BTreeSet::new(),
@@ -352,6 +346,12 @@ impl TaskExecution {
             deadline: Instant::now() + timeout,
             interruption_routed: false,
         })
+    }
+
+    /// Compiler-declared capability identities. These are metadata only and
+    /// must still be checked against the active Controller authority state.
+    pub fn capability_slots(&self) -> &[crate::CompiledCapabilitySlot] {
+        self.capabilities.slots()
     }
 
     /// Execute the compiler DAG. A caller-provided trusted node adapter
@@ -633,6 +633,10 @@ mod interruption_tests {
                 },
                 sections: vec![
                     CtiSection::required(CtiSectionKind::Graph, graph),
+                    CtiSection::required(
+                        CtiSectionKind::Capabilities,
+                        [CTI_PAYLOAD_VERSION.to_be_bytes(), 0u16.to_be_bytes()].concat(),
+                    ),
                     CtiSection::required(CtiSectionKind::SlotLayout, layout),
                 ],
             },

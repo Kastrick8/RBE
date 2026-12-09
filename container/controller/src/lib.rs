@@ -13,6 +13,7 @@
 
 mod cache;
 mod container_task_cache;
+mod container_task_capabilities;
 mod container_task_diagnostics;
 mod container_task_execution;
 mod container_task_loader;
@@ -30,6 +31,9 @@ mod swamp;
 mod worker;
 
 pub use cache::{artifact_sha256_matches, ArtifactCache, ExecutionProfile};
+pub use container_task_capabilities::{
+    CompiledCapabilityKind, CompiledCapabilitySlot, CompiledCapabilityTable,
+};
 pub use container_task_cache::{
     AssembledContainerTask, ContainerTaskAssembler, ContainerTaskAssemblyInput,
     ContainerTaskCacheCommit, ContainerTaskIndex, ContainerTaskIndexEntry, ContainerTaskIndexKey,

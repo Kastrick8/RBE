@@ -712,7 +712,7 @@ fn submit_compiled_task(
             "CTI contains a graph requiring execution adapters not yet available".into(),
         ));
     }
-    if !CompiledTaskGraph::has_no_capability_nodes(&task).map_err(fail)? {
+    if !compiled.capability_slots().is_empty() {
         return Err((
             "TASK_CAPABILITY_UNSUPPORTED",
             "CTI requires privileged capability nodes; Controller will not bypass authority".into(),

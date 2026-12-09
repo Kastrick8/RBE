@@ -1,3 +1,23 @@
+## 2026-12-09 — Decode and validate CTI capability metadata (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-21 (High — CTI capability table):** Added a typed CAPABILITIES decoder that validates contiguous slot IDs, node-kind/requirement agreement, bounded identities, canonical source ownership, the PublicHttp namespace, and exact section consumption. TaskExecution now validates and retains the table; the direct WASM shortcut checks the parsed table rather than trusting only its count. Declarations remain metadata, not authority.
+
+### Files Changed
+- `container/controller/src/container_task_capabilities.rs` — typed capability table decoder and malformed-section tests.
+- `container/controller/src/container_task_execution.rs` — parse/store capability table before execution and use it for direct-WASM admission.
+- `container/controller/src/lib.rs` — module and public exports.
+- `container/bin/src/main.rs` — use the validated TaskExecution table for capability-free admission.
+- `doc/internal/container-integrity.md` — capability-table validation/security contract.
+- `doc/internal/health-audit.md` — recorded A-21.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- OID validation CI formatting follow-up pending at the time this change was prepared.
+- CI for CTI capability parsing pending.
+
+---
+
 ## 2026-12-09 — OID validation final rustfmt correction (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved
