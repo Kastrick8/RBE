@@ -687,8 +687,7 @@ mod interruption_tests {
 
     fn single_wasm_execution() -> TaskExecution {
         let task = task_with_edges(None, None, None, CtiNodeKind::Return, false);
-        let mut execution =
-            TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
         {
             let root = execution.graph.nodes.get_mut(&0).unwrap();
             root.success = Some(1);

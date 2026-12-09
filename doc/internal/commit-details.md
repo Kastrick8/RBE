@@ -1,3 +1,19 @@
+## 2026-12-09 — CTI admission-test formatting follow-up (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-18:** Applied rustfmt's preferred single-line assignment in the exact single-WASM graph fixture. No behavior changed.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — formatting-only correction.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Container CI for the strict-admission implementation: **passed** (format, check, Clippy, tests).
+- Main CI: **failed only at engine `cargo fmt --all -- --check`** on the fixture assignment; engine Clippy/tests were skipped.
+- CI for this formatting correction pending.
+
+---
+
 ## 2026-12-09 — CTI graph validation formatting follow-up (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved
