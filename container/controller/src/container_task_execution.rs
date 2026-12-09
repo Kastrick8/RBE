@@ -209,6 +209,12 @@ impl CompiledTaskGraph {
         Ok(Self { entry, nodes })
     }
 
+    /// Validate the fixed slot/arena contract before a Task enters the
+    /// RuntimeImage table. Execution uses the same decoder to obtain its limits.
+    pub fn validate_slot_layout(task: &LoadedTaskImage) -> Result<(), String> {
+        slot_layout(task).map(|_| ())
+    }
+
     /// Compiler-assigned root provenance from the immutable optional debug
     /// section. This is identity, not capability authority.
     pub fn root_source_id(task: &LoadedTaskImage) -> Result<String, String> {

@@ -110,7 +110,9 @@ fn validate_checksums(bytes: &[u8], task: &LoadedTaskImage) -> Result<(), String
     let artifact = reader.take(32)?;
     reader.finish()?;
     if runtime != task.runtime_image_sha256() || semantic != task.task_semantic_sha256() {
-        return Err("CHECKSUMS RuntimeImage or Task semantic identity does not match CTI header".into());
+        return Err(
+            "CHECKSUMS RuntimeImage or Task semantic identity does not match CTI header".into(),
+        );
     }
     let code = crate::CompiledTaskGraph::embedded_wasm(task)?;
     match code {
@@ -125,7 +127,13 @@ fn validate_debug_names(bytes: &[u8]) -> Result<(), String> {
     if reader.u16()? != VERSION || reader.u16()? != 0 {
         return Err("unsupported DEBUG_NAMES ABI or reserved field".into());
     }
-    for label in ["canonical Task ID", "display name", "root SourceId", "root symbol source", "root symbol name"] {
+    for label in [
+        "canonical Task ID",
+        "display name",
+        "root SourceId",
+        "root symbol source",
+        "root symbol name",
+    ] {
         let value = reader.string(MAX_TEXT, label)?;
         validate_identity(&value, label)?;
     }
@@ -147,43 +155,72 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    fn new(bytes: &'a [u8], label: &'static str) -> Self { Self { bytes, offset: 0, label } }
+    fn new(bytes: &'a [u8], label: &'static str) -> Self {
+        Self {
+            bytes,
+            offset: 0,
+            label,
+        }
+    }
 
     fn take(&mut self, length: usize) -> Result<&'a [u8], String> {
-        let end = self.offset.checked_add(length).ok_or_else(|| format!("{} length overflow", self.label))?;
-        let value = self.bytes.get(self.offset..end).ok_or_else(|| format!("{} section is truncated", self.label))?;
+        let end = self
+            .offset
+            .checked_add(length)
+            .ok_or_else(|| format!("{} length overflow", self.label))?;
+        let value = self
+            .bytes
+            .get(self.offset..end)
+            .ok_or_else(|| format!("{} section is truncated", self.label))?;
         self.offset = end;
         Ok(value)
     }
 
     fn u16(&mut self) -> Result<u16, String> {
-        Ok(u16::from_be_bytes(self.take(2)?.try_into().map_err(|_| format!("{} u16 decode failed", self.label))?))
+        Ok(u16::from_be_bytes(self.take(2)?.try_into().map_err(
+            |_| format!("{} u16 decode failed", self.label),
+        )?))
     }
 
     fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_be_bytes(self.take(4)?.try_into().map_err(|_| format!("{} u32 decode failed", self.label))?))
+        Ok(u32::from_be_bytes(self.take(4)?.try_into().map_err(
+            |_| format!("{} u32 decode failed", self.label),
+        )?))
     }
 
     fn u64(&mut self) -> Result<u64, String> {
-        Ok(u64::from_be_bytes(self.take(8)?.try_into().map_err(|_| format!("{} u64 decode failed", self.label))?))
+        Ok(u64::from_be_bytes(self.take(8)?.try_into().map_err(
+            |_| format!("{} u64 decode failed", self.label),
+        )?))
     }
 
     fn count(&mut self) -> Result<usize, String> {
         let count = self.u32()? as usize;
-        if count > MAX_ITEMS { return Err(format!("{} item count exceeds limit", self.label)); }
+        if count > MAX_ITEMS {
+            return Err(format!("{} item count exceeds limit", self.label));
+        }
         Ok(count)
     }
 
     fn string(&mut self, maximum: usize, label: &str) -> Result<String, String> {
         let length = self.u32()? as usize;
-        if length > maximum { return Err(format!("{} {} exceeds {maximum} bytes", self.label, label)); }
-        std::str::from_utf8(self.take(length)?).map(str::to_owned)
+        if length > maximum {
+            return Err(format!(
+                "{} {} exceeds {maximum} bytes",
+                self.label, label
+            ));
+        }
+        std::str::from_utf8(self.take(length)?)
+            .map(str::to_owned)
             .map_err(|_| format!("{} {} is not UTF-8", self.label, label))
     }
 
     fn finish(&self) -> Result<(), String> {
-        if self.offset == self.bytes.len() { Ok(()) }
-        else { Err(format!("{} section contains trailing bytes", self.label)) }
+        if self.offset == self.bytes.len() {
+            Ok(())
+        } else {
+            Err(format!("{} section contains trailing bytes", self.label))
+        }
     }
 }
 
@@ -197,7 +234,9 @@ mod tests {
         out.extend_from_slice(&task.to_be_bytes());
         out.extend_from_slice(&(oids.len() as u16).to_be_bytes());
         out.extend_from_slice(&0u16.to_be_bytes());
-        for oid in oids { out.extend_from_slice(&oid.to_be_bytes()); }
+        for oid in oids {
+            out.extend_from_slice(&oid.to_be_bytes());
+        }
         out
     }
 
