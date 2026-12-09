@@ -11,12 +11,11 @@ use std::sync::{Arc, RwLock};
 
 use container_ipc::{cti_sha256, ContainerTaskImage, CAPABILITY_ABI_VERSION};
 
+use crate::container_task_sections::validate_compiler_sections;
 use crate::{
     CompiledCapabilityTable, CompiledTaskGraph, ContainerTaskAssembler, ContainerTaskIndexEntry,
     TaskEventRenderer, CTI_COMPILER_ABI_VERSION,
 };
-use crate::container_task_sections::validate_compiler_sections;
-
 const TASK_SLOT_COUNT: usize = u16::MAX as usize + 1;
 const EMPTY_TASK_SLOT: u32 = u32::MAX;
 

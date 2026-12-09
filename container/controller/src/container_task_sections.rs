@@ -31,10 +31,7 @@ pub fn validate_compiler_sections(task: &LoadedTaskImage) -> Result<(), String> 
     Ok(())
 }
 
-fn section(
-    sections: &[container_ipc::CtiSection],
-    kind: CtiSectionKind,
-) -> Result<&[u8], String> {
+fn section(sections: &[container_ipc::CtiSection], kind: CtiSectionKind) -> Result<&[u8], String> {
     sections
         .iter()
         .find(|item| item.kind == kind.code())
