@@ -828,9 +828,8 @@ mod tests {
             .iter_mut()
             .find(|section| section.kind == CtiSectionKind::ResourcePolicy.code())
             .unwrap();
-        policy.data[4..8].copy_from_slice(
-            &((container_ipc::CTI_DEFAULT_ARENA_BYTES + 1) as u32).to_be_bytes(),
-        );
+        policy.data[4..8]
+            .copy_from_slice(&((container_ipc::CTI_DEFAULT_ARENA_BYTES + 1) as u32).to_be_bytes());
         commit(&assembler, task);
 
         let error = ContainerTaskLoader::new(&root)

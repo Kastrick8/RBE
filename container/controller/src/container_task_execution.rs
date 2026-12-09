@@ -208,9 +208,7 @@ impl CompiledTaskGraph {
 
     /// Validate the fixed slot/arena contract before a Task enters the
     /// RuntimeImage table. Execution uses the same decoder to obtain its limits.
-    pub(crate) fn slot_layout_limits(
-        task: &LoadedTaskImage,
-    ) -> Result<(usize, usize), String> {
+    pub(crate) fn slot_layout_limits(task: &LoadedTaskImage) -> Result<(usize, usize), String> {
         slot_layout(task)
     }
 
@@ -312,8 +310,7 @@ impl TaskExecution {
             return Err("CTI RESOURCE_POLICY arena limit exceeds SLOT_LAYOUT capacity".into());
         }
         let mut slots = SlotTable::new(slot_count).map_err(|e| e.to_string())?;
-        let mut arena =
-            TaskArena::with_limit(resource_arena_limit).map_err(|e| e.to_string())?;
+        let mut arena = TaskArena::with_limit(resource_arena_limit).map_err(|e| e.to_string())?;
         let input_ref = arena.push(input).map_err(|e| e.to_string())?;
         slots
             .set(

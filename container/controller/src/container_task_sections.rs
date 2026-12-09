@@ -128,9 +128,7 @@ fn validate_oid_table(bytes: &[u8], task_oid: u16) -> Result<(), String> {
     reader.finish()
 }
 
-pub(crate) fn resource_policy_arena_limit(
-    task: &LoadedTaskImage,
-) -> Result<Option<usize>, String> {
+pub(crate) fn resource_policy_arena_limit(task: &LoadedTaskImage) -> Result<Option<usize>, String> {
     let image = task.image();
     let Some(section) = image
         .sections
