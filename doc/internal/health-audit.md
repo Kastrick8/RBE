@@ -18,7 +18,7 @@ Living technical health ledger for `Kastrick8/RBE` covering CI, build tooling, R
 | **H-08** | Low | Maintainability | 15 Rust files exceed 1,500 lines (`video-manager/src/lib.rs`: 3,498; `route-engine/src/discovery.rs`: 2,547; `container/bin/src/environment_process.rs`: 2,267). | **Tracked** (incremental modularization) |
 | **H-09** | Medium | Safety / `unsafe` audit | 70 `unsafe` occurrences across 11 crates; 66/70 lack a nearby `// SAFETY:` justification comment. | **Tracked** (Phase 2 safety review) |
 
-## Part 2 — Architectural Health Findings (`A-01` – `A-14`)
+## Part 2 — Architectural Health Findings (`A-01` – `A-16`)
 
 | ID | Severity | Area | Architectural Finding | Status |
 |---|---|---|---|---|

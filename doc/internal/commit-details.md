@@ -1,3 +1,20 @@
+## 2026-12-09 — Native Service lifecycle formatting follow-up (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-16:** Applied rustfmt's requested multiline layout to the new native lifecycle selection assertions. No runtime behavior changed.
+
+### Files Changed
+- `engine/crates/route-engine/src/rel_native_service_select.rs` — formatting-only correction.
+- `doc/internal/health-audit.md` — architectural finding range now includes A-15 and A-16.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Container CI for the lifecycle implementation commit: pending at last inspection.
+- Main CI: **failed only at engine `cargo fmt --all -- --check`**, reporting the lifecycle test layout; Clippy/tests were skipped.
+- CI for this formatting correction pending.
+
+---
+
 ## 2026-12-09 — Native Service lifecycle leaf support + CTI test formatting (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved

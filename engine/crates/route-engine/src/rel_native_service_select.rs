@@ -518,9 +518,10 @@ mod tests {
             .get_mut("demo")
             .unwrap()
             .insert(lifecycle.clone());
-        linked
-            .service_lifecycle
-            .insert("demo".into(), BTreeMap::from([("start".into(), lifecycle.clone())]));
+        linked.service_lifecycle.insert(
+            "demo".into(),
+            BTreeMap::from([("start".into(), lifecycle.clone())]),
+        );
         linked.reachable_symbols.insert(lifecycle.clone());
 
         let mut service = program(vec![bool_fn("ready", true)], &["ready"]);
@@ -534,9 +535,21 @@ mod tests {
 
         assert_eq!(selected.native_services, BTreeSet::from(["demo".into()]));
         assert_eq!(selected.fragments.len(), 2);
-        assert_eq!(selected.discovery.service_lifecycle["demo"]["start"], lifecycle);
-        assert_eq!(selected.discovery.service_exports["demo"].keys().cloned().collect::<BTreeSet<_>>(), BTreeSet::from(["ready".into()]));
-        assert!(!selected.discovery.reachable_symbols.contains("module_unused_ready"));
+        assert_eq!(
+            selected.discovery.service_lifecycle["demo"]["start"],
+            lifecycle
+        );
+        assert_eq!(
+            selected.discovery.service_exports["demo"]
+                .keys()
+                .cloned()
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from(["ready".into()])
+        );
+        assert!(!selected
+            .discovery
+            .reachable_symbols
+            .contains("module_unused_ready"));
     }
 
     #[test]
