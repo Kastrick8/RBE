@@ -296,10 +296,7 @@ fn redact_private_key_blocks(text: &mut String) {
 
 fn redact_url_userinfo(text: &mut String) {
     let mut search_from = 0usize;
-    loop {
-        let Some(relative_scheme) = text[search_from..].find("://") else {
-            break;
-        };
+    while let Some(relative_scheme) = text[search_from..].find("://") {
         let authority_start = search_from + relative_scheme + 3;
         let authority_end = text[authority_start..]
             .find(|ch: char| ch == '/' || ch == '?' || ch == '#' || ch.is_whitespace())
