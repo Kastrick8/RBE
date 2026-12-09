@@ -52,6 +52,15 @@ impl LoadedTaskImage {
     pub fn target_id(&self) -> u32 {
         self.image.header.target_id
     }
+
+    #[cfg(test)]
+    pub(crate) fn from_test_image(image: ContainerTaskImage) -> Self {
+        Self {
+            bytes: Arc::from([]),
+            image: Arc::new(image),
+            cti_sha256: [0; 32],
+        }
+    }
 }
 
 #[derive(Debug)]

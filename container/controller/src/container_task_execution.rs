@@ -503,6 +503,61 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod interruption_tests {
     use super::*;
+    use container_ipc::{CtiHeaderV1, CtiSection};
+
+    fn task_with_interruption_edges(
+        timeout_edge: Option<u32>,
+        cancelled_edge: Option<u32>,
+    ) -> Arc<LoadedTaskImage> {
+        let mut graph = Vec::new();
+        graph.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
+        graph.extend_from_slice(&0u16.to_be_bytes());
+        graph.extend_from_slice(&0u32.to_be_bytes());
+        graph.extend_from_slice(&2u32.to_be_bytes());
+
+        // Entry WASM node: success/failure are absent in this fixture; only
+        // the exceptional edge under test is activated.
+        graph.extend_from_slice(&0u32.to_be_bytes());
+        graph.extend_from_slice(&(CtiNodeKind::WasmBlock as u16).to_be_bytes());
+        graph.extend_from_slice(&0u16.to_be_bytes());
+        graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.extend_from_slice(&timeout_edge.unwrap_or(NO_EDGE).to_be_bytes());
+        graph.extend_from_slice(&cancelled_edge.unwrap_or(NO_EDGE).to_be_bytes());
+
+        // RETURN depends on the interrupted node being accounted as terminal.
+        graph.extend_from_slice(&1u32.to_be_bytes());
+        graph.extend_from_slice(&(CtiNodeKind::Return as u16).to_be_bytes());
+        graph.extend_from_slice(&1u16.to_be_bytes());
+        graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.extend_from_slice(&0u32.to_be_bytes());
+
+        let mut layout = Vec::new();
+        layout.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
+        layout.extend_from_slice(&0u16.to_be_bytes());
+        layout.extend_from_slice(&1024u32.to_be_bytes());
+        layout.extend_from_slice(&2u16.to_be_bytes());
+        layout.extend_from_slice(&0u16.to_be_bytes());
+
+        Arc::new(LoadedTaskImage::from_test_image(container_ipc::ContainerTaskImage {
+            header: CtiHeaderV1 {
+                flags: 0,
+                task_oid: 1,
+                capability_abi: 1,
+                entry_node: 0,
+                target_id: 0,
+                runtime_image_sha256: [0; 32],
+                task_semantic_sha256: [0; 32],
+            },
+            sections: vec![
+                CtiSection::required(CtiSectionKind::Graph, graph),
+                CtiSection::required(CtiSectionKind::SlotLayout, layout),
+            ],
+        }))
+    }
 
     fn node() -> TaskGraphNode {
         TaskGraphNode {
@@ -548,5 +603,38 @@ mod interruption_tests {
             TaskInterruption::Timeout.message(),
             "Task execution deadline exceeded"
         );
+    }
+
+    #[test]
+    fn run_executes_the_compiled_cancellation_edge() {
+        let task = task_with_interruption_edges(None, Some(1));
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(true);
+        let output = execution
+            .run(&cancelled, |_, _, _| panic!("interrupted WASM node must not dispatch"))
+            .unwrap();
+        assert_eq!(output, b"input");
+    }
+
+    #[test]
+    fn run_executes_the_compiled_timeout_edge() {
+        let task = task_with_interruption_edges(Some(1), None);
+        let mut execution = TaskExecution::new(task, b"input", Duration::ZERO).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let output = execution
+            .run(&cancelled, |_, _, _| panic!("timed-out WASM node must not dispatch"))
+            .unwrap();
+        assert_eq!(output, b"input");
+    }
+
+    #[test]
+    fn run_returns_the_original_error_when_no_interruption_edge_exists() {
+        let task = task_with_interruption_edges(None, None);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(true);
+        let error = execution
+            .run(&cancelled, |_, _, _| panic!("interrupted WASM node must not dispatch"))
+            .unwrap_err();
+        assert_eq!(error, "Task execution cancelled");
     }
 }

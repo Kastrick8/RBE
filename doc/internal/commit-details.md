@@ -1,3 +1,20 @@
+## 2026-12-09 — CTI interruption behavior tests (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-15:** Added end-to-end unit coverage through `TaskExecution::run` for compiler-declared cancellation and timeout edges, including the no-edge terminal-error path. A test-only immutable image constructor keeps the fixture isolated from production loading/publication.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — actual graph-runner interruption tests.
+- `container/controller/src/container_task_loader.rs` — test-only CTI image fixture constructor.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Container CI on the preceding implementation commit: **passed** (format, check, Clippy, tests).
+- Main CI formatting and Clippy on the preceding commit: **passed**; workspace tests were still running at last inspection.
+- CI for this expanded test commit pending.
+
+---
+
 ## 2026-12-09 — CTI formatting verification follow-up (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved
