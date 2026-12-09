@@ -14,7 +14,7 @@ const MAX_SOURCE: usize = 512;
 
 pub fn validate_compiler_sections(task: &LoadedTaskImage) -> Result<(), String> {
     let image = task.image();
-    validate_header(&image.header.flags, image.header.task_oid, image.header.target_id)?;
+    validate_header(image.header.flags, image.header.task_oid, image.header.target_id)?;
 
     validate_oid_table(
         section(&image.sections, CtiSectionKind::OidTable)?,
@@ -33,8 +33,8 @@ pub fn validate_compiler_sections(task: &LoadedTaskImage) -> Result<(), String> 
     Ok(())
 }
 
-fn validate_header(flags: &u32, task_oid: u16, target_id: u32) -> Result<(), String> {
-    if *flags != 0 {
+fn validate_header(flags: u32, task_oid: u16, target_id: u32) -> Result<(), String> {
+    if flags != 0 {
         return Err("CTI v1 header contains unsupported flags".into());
     }
     if task_oid == 0 {
