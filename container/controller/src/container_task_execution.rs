@@ -208,10 +208,6 @@ impl CompiledTaskGraph {
 
     /// Validate the fixed slot/arena contract before a Task enters the
     /// RuntimeImage table. Execution uses the same decoder to obtain its limits.
-    pub fn validate_slot_layout(task: &LoadedTaskImage) -> Result<(), String> {
-        slot_layout(task).map(|_| ())
-    }
-
     pub(crate) fn slot_layout_limits(
         task: &LoadedTaskImage,
     ) -> Result<(usize, usize), String> {
@@ -308,9 +304,16 @@ impl TaskExecution {
     ) -> Result<Self, String> {
         let graph = CompiledTaskGraph::from_task(&task)?;
         let capabilities = CompiledCapabilityTable::from_task(&task)?;
-        let (arena_limit, slot_count) = slot_layout(&task)?;
+        let (slot_arena_limit, slot_count) = slot_layout(&task)?;
+        let resource_arena_limit =
+            crate::container_task_sections::resource_policy_arena_limit(&task)?
+                .unwrap_or(slot_arena_limit);
+        if resource_arena_limit > slot_arena_limit {
+            return Err("CTI RESOURCE_POLICY arena limit exceeds SLOT_LAYOUT capacity".into());
+        }
         let mut slots = SlotTable::new(slot_count).map_err(|e| e.to_string())?;
-        let mut arena = TaskArena::with_limit(arena_limit).map_err(|e| e.to_string())?;
+        let mut arena =
+            TaskArena::with_limit(resource_arena_limit).map_err(|e| e.to_string())?;
         let input_ref = arena.push(input).map_err(|e| e.to_string())?;
         slots
             .set(
@@ -634,6 +637,13 @@ mod interruption_tests {
         layout.extend_from_slice(&2u16.to_be_bytes());
         layout.extend_from_slice(&0u16.to_be_bytes());
 
+        let mut resource_policy = Vec::new();
+        resource_policy.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
+        resource_policy.extend_from_slice(&0u16.to_be_bytes());
+        resource_policy.extend_from_slice(&1024u32.to_be_bytes());
+        resource_policy.extend_from_slice(&0u32.to_be_bytes());
+        resource_policy.extend_from_slice(&0u64.to_be_bytes());
+
         Arc::new(LoadedTaskImage::from_test_image(
             container_ipc::ContainerTaskImage {
                 header: CtiHeaderV1 {
@@ -652,6 +662,7 @@ mod interruption_tests {
                         [CTI_PAYLOAD_VERSION.to_be_bytes(), 0u16.to_be_bytes()].concat(),
                     ),
                     CtiSection::required(CtiSectionKind::SlotLayout, layout),
+                    CtiSection::required(CtiSectionKind::ResourcePolicy, resource_policy),
                 ],
             },
         ))
@@ -726,6 +737,22 @@ mod interruption_tests {
             },
         );
         execution
+    }
+
+    #[test]
+    fn stricter_resource_policy_tightens_execution_arena() {
+        let base = task_with_edges(None, None, None, CtiNodeKind::Return, false);
+        let mut image = (*base.image()).clone();
+        let policy = image
+            .sections
+            .iter_mut()
+            .find(|section| section.kind == CtiSectionKind::ResourcePolicy.code())
+            .unwrap();
+        policy.data[4..8].copy_from_slice(&512u32.to_be_bytes());
+        let task = Arc::new(LoadedTaskImage::from_test_image(image));
+
+        let execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        assert_eq!(execution.arena.limit(), 512);
     }
 
     #[test]

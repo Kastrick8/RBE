@@ -818,7 +818,7 @@ mod tests {
     }
 
     #[test]
-    fn resource_policy_arena_must_match_slot_layout_before_publication() {
+    fn resource_policy_arena_must_not_exceed_slot_layout_before_publication() {
         let root = temp_root("resource-slot-arena-mismatch");
         let runtime_image = [20; 32];
         let assembler = ContainerTaskAssembler::new(&root);
@@ -829,7 +829,7 @@ mod tests {
             .find(|section| section.kind == CtiSectionKind::ResourcePolicy.code())
             .unwrap();
         policy.data[4..8].copy_from_slice(
-            &((container_ipc::CTI_DEFAULT_ARENA_BYTES / 2) as u32).to_be_bytes(),
+            &((container_ipc::CTI_DEFAULT_ARENA_BYTES + 1) as u32).to_be_bytes(),
         );
         commit(&assembler, task);
 

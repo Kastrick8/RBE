@@ -25,7 +25,12 @@ pub fn validate_compiler_sections(task: &LoadedTaskImage) -> Result<(), String> 
         task.task_oid(),
     )?;
     let resource_arena_limit =
+        let resource_arena_limit =
         validate_resource_policy(section(&image.sections, CtiSectionKind::ResourcePolicy)?)?;
+    let (slot_arena_limit, _) = crate::CompiledTaskGraph::slot_layout_limits(task)?;
+    if resource_arena_limit > slot_arena_limit {
+        return Err("CTI RESOURCE_POLICY arena limit exceeds SLOT_LAYOUT capacity".into());
+    }
     let (slot_arena_limit, _) = crate::CompiledTaskGraph::slot_layout_limits(task)?;
     if resource_arena_limit != slot_arena_limit {
         return Err("CTI RESOURCE_POLICY arena limit does not match SLOT_LAYOUT".into());
@@ -126,6 +131,20 @@ fn validate_oid_table(bytes: &[u8], task_oid: u16) -> Result<(), String> {
         previous = oid;
     }
     reader.finish()
+}
+
+pub(crate) fn resource_policy_arena_limit(
+    task: &LoadedTaskImage,
+) -> Result<Option<usize>, String> {
+    let image = task.image();
+    let Some(section) = image
+        .sections
+        .iter()
+        .find(|section| section.kind == CtiSectionKind::ResourcePolicy.code())
+    else {
+        return Ok(None);
+    };
+    validate_resource_policy(&section.data).map(Some)
 }
 
 fn validate_resource_policy(bytes: &[u8]) -> Result<usize, String> {

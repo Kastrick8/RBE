@@ -1,7 +1,7 @@
 ## 2026-12-10 — Cross-check CTI resource and slot arena limits
 
 ### Tracking IDs Resolved
-- **A-28 (High — CTI resource policy consistency):** The loader now requires RESOURCE_POLICY.arena_limit to equal SLOT_LAYOUT.arena_limit. Both values are decoded from their existing strict validators; a mismatch fails before RuntimeImage Task-table publication.
+- **A-28 (High — CTI resource policy consistency):** The loader now requires RESOURCE_POLICY.arena_limit not to exceed SLOT_LAYOUT capacity. TaskExecution allocates its arena using the stricter resource-policy limit; a policy that exceeds the slot layout fails before RuntimeImage Task-table publication.
 
 ### Files Changed
 - `container/controller/src/container_task_sections.rs` — cross-section arena-limit check.
