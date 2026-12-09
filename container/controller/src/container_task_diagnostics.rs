@@ -241,7 +241,9 @@ fn decode_source_map(
             || symbol.trim() != symbol
             || symbol.chars().any(char::is_control)
         {
-            return Err(invalid("SOURCE_MAP source/symbol identity is empty, oversized, or unsafe"));
+            return Err(invalid(
+                "SOURCE_MAP source/symbol identity is empty, oversized, or unsafe",
+            ));
         }
         let path = files.get(&file_id).cloned().ok_or_else(|| {
             invalid(format!(
@@ -531,7 +533,9 @@ mod tests {
             .unwrap();
         files.data[4..8].copy_from_slice(&u32::MAX.to_be_bytes());
         let error = TaskEventRenderer::from_image(&image).unwrap_err();
-        assert!(error.to_string().contains("entry count exceeds runtime limit"));
+        assert!(error
+            .to_string()
+            .contains("entry count exceeds runtime limit"));
     }
 
     #[test]
