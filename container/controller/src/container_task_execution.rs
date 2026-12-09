@@ -329,7 +329,6 @@ impl TaskExecution {
     ) -> Result<Self, String> {
         let graph = CompiledTaskGraph::from_task(&task)?;
         let capabilities = CompiledCapabilityTable::from_task(&task)?;
-        let image = task.image();
         let (arena_limit, slot_count) = slot_layout(&task)?;
         let mut slots = SlotTable::new(slot_count).map_err(|e| e.to_string())?;
         let mut arena = TaskArena::with_limit(arena_limit).map_err(|e| e.to_string())?;
