@@ -120,3 +120,7 @@ The Controller advances the compiler-authored CTI graph and does not invent reco
 ## CTI graph validation and failure propagation
 
 The Controller validates two distinct directed graphs before execution: activation edges (`success`, `failure`, `timeout`, `cancelled`) and scheduling dependencies. Cycles in either graph are rejected while loading the CTI, including cycles in otherwise unreachable nodes. At runtime, a dispatch or interruption cause is carried through its compiler-declared failure edge and returned if that path reaches `FAIL`; a missing failure edge remains a direct terminal error. This preserves the actual execution cause without allowing the CTI to invent host authority.
+
+## Direct WASM admission boundary
+
+The direct isolated-worker shortcut is admitted only for an exact compiler graph: one dependency-free `WASM_BLOCK`, one `RETURN` depending on that block, and optionally one dependency-free `FAIL` node shared by the failure, timeout, and cancellation edges. Every graph node must belong to that exact set; exceptional edges cannot target `RETURN`, capability nodes, or different unhandled nodes. Any other graph shape is rejected before artifact registration or worker submission and must use the full Controller adapter path once available.

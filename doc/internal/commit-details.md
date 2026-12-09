@@ -1,3 +1,20 @@
+## 2026-12-09 — Strict CTI single-WASM admission (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-18 (High — CTI admission):** Tightened the direct isolated-worker shortcut to require the exact one-WASM/RETURN/optional-shared-FAIL graph. All exceptional edges must target the same FAIL node, RETURN must depend on the WASM node, and no extra/unhandled graph nodes are allowed. Added tests for valid admission, misdirected timeout edges, and orphan capability nodes.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — exact graph-shape validation and admission tests.
+- `doc/internal/container-integrity.md` — documented the direct WASM boundary.
+- `doc/internal/health-audit.md` — recorded A-18.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- CI for the preceding CTI hardening commit: Container check/Clippy passed; test job was still running at last inspection. Main CI pending.
+- CI for this admission-boundary commit pending.
+
+---
+
 ## 2026-12-09 — CTI dependency-cycle test compile correction (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved

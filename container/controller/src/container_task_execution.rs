@@ -455,30 +455,58 @@ impl TaskExecution {
         }
     }
 
-    /// Conservative standalone WASM path: exactly one WASM_BLOCK and a
-    /// compiler-declared RETURN/FAIL, with no host capability graph nodes.
-    /// Refuse other shapes rather than silently skipping compiler semantics.
+    /// Conservative standalone WASM path: exactly one WASM_BLOCK, one
+    /// dependent RETURN, and optionally one shared FAIL target for all
+    /// exceptional edges. No other graph node may be silently skipped.
     pub fn is_single_wasm_graph(&self) -> bool {
         let root = &self.graph.nodes[&self.graph.entry];
-        if root.kind != CtiNodeKind::WasmBlock {
+        if root.kind != CtiNodeKind::WasmBlock || !root.dependencies.is_empty() {
             return false;
         }
         let Some(success) = root.success else {
             return false;
         };
-        if self.graph.nodes.get(&success).map(|n| n.kind) != Some(CtiNodeKind::Return) {
+        let Some(return_node) = self.graph.nodes.get(&success) else {
+            return false;
+        };
+        if return_node.kind != CtiNodeKind::Return
+            || return_node.dependencies != BTreeSet::from([root.id])
+            || return_node.success.is_some()
+            || return_node.failure.is_some()
+            || return_node.timeout.is_some()
+            || return_node.cancelled.is_some()
+        {
             return false;
         }
-        let allowed = match root.failure {
-            Some(failure)
-                if self.graph.nodes.get(&failure).map(|n| n.kind) == Some(CtiNodeKind::Fail) =>
-            {
-                3
+
+        let mut fail_target = None;
+        for target in [root.failure, root.timeout, root.cancelled]
+            .into_iter()
+            .flatten()
+        {
+            if fail_target.is_some_and(|existing| existing != target) {
+                return false;
             }
-            None => 2,
-            _ => return false,
-        };
-        self.graph.nodes.len() == allowed
+            let Some(fail_node) = self.graph.nodes.get(&target) else {
+                return false;
+            };
+            if fail_node.kind != CtiNodeKind::Fail
+                || !fail_node.dependencies.is_empty()
+                || fail_node.success.is_some()
+                || fail_node.failure.is_some()
+                || fail_node.timeout.is_some()
+                || fail_node.cancelled.is_some()
+            {
+                return false;
+            }
+            fail_target = Some(target);
+        }
+
+        let mut expected_nodes = BTreeSet::from([root.id, success]);
+        if let Some(failure) = fail_target {
+            expected_nodes.insert(failure);
+        }
+        self.graph.nodes.keys().copied().collect::<BTreeSet<_>>() == expected_nodes
     }
 }
 
@@ -653,6 +681,63 @@ mod interruption_tests {
             TaskInterruption::Timeout.message(),
             "Task execution deadline exceeded"
         );
+    }
+
+    fn single_wasm_execution() -> TaskExecution {
+        let task = task_with_edges(None, None, None, CtiNodeKind::Return, false);
+        let mut execution =
+            TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        {
+            let root = execution.graph.nodes.get_mut(&0).unwrap();
+            root.success = Some(1);
+            root.failure = Some(2);
+            root.timeout = Some(2);
+            root.cancelled = Some(2);
+        }
+        execution.graph.nodes.insert(
+            2,
+            TaskGraphNode {
+                id: 2,
+                kind: CtiNodeKind::Fail,
+                dependencies: BTreeSet::new(),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        );
+        execution
+    }
+
+    #[test]
+    fn admits_only_the_exact_single_wasm_graph() {
+        let execution = single_wasm_execution();
+        assert!(execution.is_single_wasm_graph());
+    }
+
+    #[test]
+    fn rejects_timeout_edges_that_do_not_target_fail() {
+        let mut execution = single_wasm_execution();
+        execution.graph.nodes.get_mut(&0).unwrap().timeout = Some(1);
+        assert!(!execution.is_single_wasm_graph());
+    }
+
+    #[test]
+    fn rejects_orphan_or_unhandled_graph_nodes() {
+        let mut execution = single_wasm_execution();
+        execution.graph.nodes.insert(
+            3,
+            TaskGraphNode {
+                id: 3,
+                kind: CtiNodeKind::CapabilityCall,
+                dependencies: BTreeSet::new(),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        );
+        assert!(!execution.is_single_wasm_graph());
     }
 
     #[test]
