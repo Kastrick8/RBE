@@ -1,3 +1,20 @@
+## 2026-12-09 — CTI v1 fixture rustfmt correction (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-22:** Applied the root workspace rustfmt wrapping to the compiler-ABI checksum and the loader's slot/resource-policy fixture fields. No behavior changed.
+
+### Files Changed
+- `container/bin/src/main.rs` — checksum fixture formatting.
+- `container/controller/src/container_task_loader.rs` — slot/resource-policy fixture formatting.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Container CI format/check/Clippy passed; test run found and identified the stale placeholder fixture, which has been replaced with valid CTI v1 data.
+- Main CI found only these rustfmt differences; Clippy/tests were skipped.
+- CI for the corrected fixture pending.
+
+---
+
 ## 2026-12-09 — Update container-bin CTI execution fixture (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved

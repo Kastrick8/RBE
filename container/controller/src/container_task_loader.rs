@@ -644,7 +644,10 @@ mod tests {
         let mut slot_layout = Vec::new();
         push_u16(&mut slot_layout, 1);
         push_u16(&mut slot_layout, 0);
-        push_u32(&mut slot_layout, container_ipc::CTI_DEFAULT_ARENA_BYTES as u32);
+        push_u32(
+            &mut slot_layout,
+            container_ipc::CTI_DEFAULT_ARENA_BYTES as u32,
+        );
         push_u16(&mut slot_layout, container_ipc::CTI_MAX_SLOTS as u16);
         push_u16(&mut slot_layout, 0);
 
@@ -665,7 +668,10 @@ mod tests {
         let mut resource_policy = Vec::new();
         push_u16(&mut resource_policy, 1);
         push_u16(&mut resource_policy, 0);
-        push_u32(&mut resource_policy, container_ipc::CTI_DEFAULT_ARENA_BYTES as u32);
+        push_u32(
+            &mut resource_policy,
+            container_ipc::CTI_DEFAULT_ARENA_BYTES as u32,
+        );
         push_u32(&mut resource_policy, 0);
         resource_policy.extend_from_slice(&0u64.to_be_bytes());
 

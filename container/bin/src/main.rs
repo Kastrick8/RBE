@@ -1793,7 +1793,10 @@ mod execute_task_phase4_tests {
 
         let mut checksums = Vec::new();
         push_u16(&mut checksums, 1);
-        push_u16(&mut checksums, container_controller::CTI_COMPILER_ABI_VERSION);
+        push_u16(
+            &mut checksums,
+            container_controller::CTI_COMPILER_ABI_VERSION,
+        );
         checksums.extend_from_slice(&runtime_image);
         checksums.extend_from_slice(&semantic);
         checksums.extend_from_slice(&[0; 32]);
