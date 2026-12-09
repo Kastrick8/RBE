@@ -299,26 +299,7 @@ impl TaskExecution {
     ) -> Result<Self, String> {
         let graph = CompiledTaskGraph::from_task(&task)?;
         let capabilities = CompiledCapabilityTable::from_task(&task)?;
-        let image = task.image();
-        let layout = image
-            .sections
-            .iter()
-            .find(|section| section.kind == CtiSectionKind::SlotLayout.code())
-            .ok_or("CTI has no SLOT_LAYOUT section")?;
-        let mut layout = Reader::new(&layout.data);
-        if layout.u16()? != CTI_PAYLOAD_VERSION || layout.u16()? != 0 {
-            return Err("unsupported CTI SLOT_LAYOUT ABI".into());
-        }
-        let arena_limit = layout.u32()? as usize;
-        let slot_count = layout.u16()? as usize;
-        if layout.u16()? != 0
-            || arena_limit == 0
-            || arena_limit > CTI_MAX_ARENA_BYTES
-            || !(2..=CTI_MAX_SLOTS).contains(&slot_count)
-        {
-            return Err("CTI SLOT_LAYOUT has invalid limits".into());
-        }
-        layout.finish()?;
+        let (arena_limit, slot_count) = slot_layout(&task)?;
         let mut slots = SlotTable::new(slot_count).map_err(|e| e.to_string())?;
         let mut arena = TaskArena::with_limit(arena_limit).map_err(|e| e.to_string())?;
         let input_ref = arena.push(input).map_err(|e| e.to_string())?;
