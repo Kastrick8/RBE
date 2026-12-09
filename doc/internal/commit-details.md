@@ -11,7 +11,8 @@
 - `doc/internal/commit-details.md` — this entry.
 
 ### Verification Run
-- Pending GitHub Actions for this commit.
+- Container CI: **passed** (format, workspace check, Clippy, and tests) on `73b9f51b9451c78a3b1a5b39523d5f8e5d856e80`.
+- Main RBE CI: **passed** (engine format, Clippy, tests, and all other workspace jobs) on `64a0313bd3967c7cafadb98de89ae9999c39dae9`.
 
 ---
 
