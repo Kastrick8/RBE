@@ -88,6 +88,12 @@ This memory is process-local RAM. A cold activation after a dormant service has 
 
 Service-to-service imports are supported through the authenticated loopback Service Mother Fabric. Child services receive the Mother address as non-secret process metadata and receive the Mother authentication token only through the inherited stdin bootstrap pipe. Direct synchronous service dependency cycles are rejected because they would deadlock single-request service workers; normal in-process REL recursion remains a separate concept.
 
+## Native Service execution
+
+The backend may select an entire Service for the native OID path after Runtime Image compilation. Selection is all-or-nothing for that Service: every public export and every lifecycle hook must lower safely, otherwise that Service stays on the evaluator path. The current native ABI supports zero-argument Boolean leaf exports and zero-argument Boolean lifecycle hooks. Parameterized lifecycle methods (including the common `start(context)` and `event(event)` forms), capability calls, linked-call dependencies, and non-Boolean bodies remain evaluator-backed; the compiler does not silently drop them or mix partially native and evaluator entry tables inside one Service.
+
+Native workers verify the exact Runtime Image, OID generation, target, content-addressed `.bin`, and dispatch offsets before mapping the payload executable. Native lifecycle hooks return their Boolean result through the existing lifecycle contract; a missing hook remains a no-op. This native subset does not change Service process isolation, IPC authentication, resource limits, or supervision.
+
 ## Lifecycle class
 
 A `.service` may define:

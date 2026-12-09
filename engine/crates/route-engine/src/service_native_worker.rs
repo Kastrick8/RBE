@@ -7,9 +7,8 @@
 //! executable by `NativeServiceExecutor`.
 //!
 //! The executor is intentionally limited to the native ABI RELC emits today:
-//! zero-argument Boolean leaf Service exports. Unsupported lifecycle/argument
-//! semantics fail closed and remain on the evaluator path until native lowering
-//! explicitly gains parity.
+//! zero-argument Boolean leaf Service exports and lifecycle hooks. Parameterized
+//! lifecycle methods and non-Boolean/non-leaf bodies remain on the evaluator path.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -383,12 +382,6 @@ impl NativeServiceExecutor {
                 "native Service executor requires at least one public export".into(),
             ));
         }
-        if !bootstrap.lifecycle_entries().is_empty() {
-            return Err(executor_invalid(
-                "native Service lifecycle ABI is not enabled yet; keep this Service on evaluator fallback"
-                    .into(),
-            ));
-        }
         let image = NativeExecutableImage::new(bootstrap.payload())?;
         Ok(Self { bootstrap, image })
     }
@@ -434,16 +427,13 @@ impl ServiceExecutor for NativeServiceExecutor {
         _argument: Value,
     ) -> ServiceLifecycleFuture<'a> {
         Box::pin(async move {
-            if self.bootstrap.lifecycle(phase.as_str()).is_some() {
-                return Err(ServiceExecutionError::new(
-                    "SVC4100",
-                    format!(
-                        "native lifecycle {:?} is present but the lifecycle native ABI is not enabled",
-                        phase.as_str()
-                    ),
-                ));
-            }
-            Ok(None)
+            let Some(entry) = self.bootstrap.lifecycle(phase.as_str()) else {
+                return Ok(None);
+            };
+            self.image
+                .call_bool(entry.entry_offset)
+                .map(|value| Some(Value::Bool(value)))
+                .map_err(|error| ServiceExecutionError::new("SVC4100", error.to_string()))
         })
     }
 }
@@ -951,6 +941,44 @@ mod tests {
 
         let false_image = NativeExecutableImage::new(&[0x31, 0xC0, 0xC3]).unwrap();
         assert!(!false_image.call_bool(0).unwrap());
+    }
+
+    #[cfg(all(target_arch = "x86_64", any(unix, windows)))]
+    #[test]
+    fn native_lifecycle_hook_returns_its_boolean_result() {
+        let source_id = SourceId::physical(RelSourceKind::Service, "lifecycle").unwrap();
+        let bootstrap = VerifiedNativeServiceWorkerBootstrap {
+            runtime_image_id: "image-lifecycle".into(),
+            source_id,
+            oid_index_generation: 1,
+            plan_hash: "a".repeat(64),
+            assembly_hash: "b".repeat(64),
+            target_fingerprint: OidTarget::current().label(),
+            bin_path: PathBuf::from("test.bin"),
+            payload: vec![0xB8, 1, 0, 0, 0, 0xC3, 0x31, 0xC0, 0xC3],
+            exports: BTreeMap::from([(
+                "run".into(),
+                VerifiedNativeServiceWorkerEntry {
+                    oid: REL_OID_START,
+                    entry_offset: 6,
+                },
+            )]),
+            lifecycle: BTreeMap::from([(
+                "start".into(),
+                VerifiedNativeServiceWorkerEntry {
+                    oid: REL_OID_START + 1,
+                    entry_offset: 0,
+                },
+            )]),
+        };
+        let executor = NativeServiceExecutor::new(bootstrap).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let result = runtime
+            .block_on(executor.lifecycle(ServiceLifecycle::Start, Value::Null))
+            .unwrap();
+        assert!(matches!(result, Some(Value::Bool(true))));
     }
 
     #[cfg(all(target_arch = "x86_64", any(unix, windows)))]

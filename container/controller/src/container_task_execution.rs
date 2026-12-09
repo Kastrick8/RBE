@@ -639,7 +639,9 @@ mod interruption_tests {
         let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
         let cancelled = AtomicBool::new(true);
         let error = execution
-            .run(&cancelled, |_, _, _| panic!("interrupted WASM node must not dispatch"))
+            .run(&cancelled, |_, _, _| {
+                panic!("interrupted WASM node must not dispatch")
+            })
             .unwrap_err();
         assert_eq!(error, "Task execution cancelled");
     }

@@ -1,3 +1,24 @@
+## 2026-12-09 — Native Service lifecycle leaf support + CTI test formatting (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-16 (High — native Service lifecycle):** Extended all-or-nothing native Service selection to include lifecycle roots when the hook is a zero-argument Boolean leaf. Lifecycle symbols remain separate from public exports, retain their Function OIDs through the existing native launch/bootstrap tables, and execute through the worker's verified native entry offsets. Parameterized or otherwise unsupported hooks continue to force whole-Service evaluator fallback.
+- **A-15:** Corrected the final rustfmt layout in the new no-edge CTI behavioral test.
+
+### Files Changed
+- `engine/crates/route-engine/src/rel_native_service_select.rs` — lower and retain supported lifecycle roots; preserve evaluator fallback for unsupported hooks.
+- `engine/crates/route-engine/src/service_native_worker.rs` — dispatch verified native lifecycle entries and test Boolean result handling.
+- `doc/service-runtime.md`, `doc/internal/oid-compiler-cache.md` — document the exact native ABI boundary.
+- `doc/internal/health-audit.md` — record A-16.
+- `container/controller/src/container_task_execution.rs` — rustfmt correction.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Previous Container CI: **passed**.
+- Previous main CI: **failed only at rustfmt** in the new CTI no-edge test closure; engine Clippy/test were skipped.
+- CI for this combined implementation/formatting commit pending.
+
+---
+
 ## 2026-12-09 — CTI behavioral-test formatting follow-up (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved

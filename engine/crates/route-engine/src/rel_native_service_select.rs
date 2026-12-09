@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
-use crate::ast::ServiceProgram;
+use crate::ast::{FunctionDef, ServiceProgram};
 use crate::oid_link::LinkedRelKind;
 #[cfg(test)]
 use crate::oid_link::LinkedRelSymbolSpec;
@@ -102,6 +102,7 @@ fn select_programs(
     let mut evaluator_fallbacks = BTreeMap::new();
     let mut service_roots = BTreeMap::new();
     let mut service_exports = BTreeMap::new();
+    let mut service_lifecycle = BTreeMap::new();
 
     for (service, runtime) in services {
         let Some(roots) = discovery.service_roots.get(service) else {
@@ -133,19 +134,32 @@ fn select_programs(
             evaluator_fallbacks.insert(service.clone(), "no public Service exports".into());
             continue;
         }
-        if !runtime.program.lifecycle.is_empty() {
+        let lifecycle = discovery
+            .service_lifecycle
+            .get(service)
+            .cloned()
+            .unwrap_or_default();
+        let parsed_lifecycle = runtime
+            .program
+            .lifecycle
+            .iter()
+            .map(|method| method.verb.clone())
+            .collect::<BTreeSet<_>>();
+        let discovered_lifecycle = lifecycle.keys().cloned().collect::<BTreeSet<_>>();
+        if parsed_lifecycle != discovered_lifecycle {
             evaluator_fallbacks.insert(
                 service.clone(),
-                "lifecycle hooks are not in the initial native Service subset".into(),
+                "Service lifecycle surface differs from linked-REL discovery".into(),
             );
             continue;
         }
 
-        let export_roots = exports.values().cloned().collect::<BTreeSet<_>>();
-        if roots != &export_roots {
+        let mut expected_roots = exports.values().cloned().collect::<BTreeSet<_>>();
+        expected_roots.extend(lifecycle.values().cloned());
+        if roots != &expected_roots {
             evaluator_fallbacks.insert(
                 service.clone(),
-                "Service has non-export executable roots".into(),
+                "Service has executable roots outside its exports and lifecycle hooks".into(),
             );
             continue;
         }
@@ -201,6 +215,56 @@ fn select_programs(
             }
         }
 
+        if fallback.is_none() {
+            for (verb, canonical_id) in &lifecycle {
+                let symbol = symbols.get(canonical_id.as_str()).ok_or_else(|| {
+                    NativeServiceSelectionError::MissingSymbol {
+                        service: service.clone(),
+                        export: format!("lifecycle:{verb}"),
+                        canonical_id: canonical_id.clone(),
+                    }
+                })?;
+                if symbol.kind != LinkedRelKind::Function {
+                    fallback = Some(format!(
+                        "lifecycle hook {verb:?} has non-Function linked kind {:?}",
+                        symbol.kind
+                    ));
+                    break;
+                }
+                let Some(method) = runtime
+                    .program
+                    .lifecycle
+                    .iter()
+                    .find(|method| method.verb == *verb)
+                else {
+                    fallback = Some(format!("lifecycle hook {verb:?} has no parsed body"));
+                    break;
+                };
+                let function = FunctionDef {
+                    name: format!("Service.{}", method.verb),
+                    params: method.param_name.clone().into_iter().collect(),
+                    body: method.body.clone(),
+                };
+                match lower_linked_rel_function(symbol, &function, target) {
+                    Ok(NativeRelLowering::Native(fragment)) => {
+                        local_fragments.insert(canonical_id.clone(), fragment);
+                        local_ids.insert(canonical_id.clone());
+                    }
+                    Ok(NativeRelLowering::EvaluatorFallback { reason }) => {
+                        fallback = Some(format!("lifecycle hook {verb:?}: {reason}"));
+                        break;
+                    }
+                    Err(error) => {
+                        fallback = Some(format!(
+                            "lifecycle hook {verb:?}: target {} cannot lower natively: {error}",
+                            target.label()
+                        ));
+                        break;
+                    }
+                }
+            }
+        }
+
         if let Some(reason) = fallback {
             evaluator_fallbacks.insert(service.clone(), reason);
             continue;
@@ -212,6 +276,9 @@ fn select_programs(
         source_ids.insert(service.clone(), runtime.source_id.clone());
         service_roots.insert(service.clone(), roots.clone());
         service_exports.insert(service.clone(), exports);
+        if !lifecycle.is_empty() {
+            service_lifecycle.insert(service.clone(), lifecycle);
+        }
     }
 
     let selected_symbols = discovery
@@ -226,7 +293,7 @@ fn select_programs(
             symbols: selected_symbols,
             service_roots,
             service_exports,
-            service_lifecycle: BTreeMap::new(),
+            service_lifecycle,
             reachable_symbols: selected_ids,
         },
         fragments,
@@ -439,7 +506,7 @@ mod tests {
     }
 
     #[test]
-    fn lifecycle_and_unrelated_symbols_never_leak_into_native_generation() {
+    fn zero_argument_boolean_lifecycle_is_a_private_native_entry() {
         let extra = symbol("module_unused_ready", LinkedRelKind::ModuleExport);
         let mut linked = discovery(&[("ready", "service_demo_ready")], vec![extra]);
         let lifecycle = "service_demo_lifecycle_start".to_string();
@@ -451,7 +518,10 @@ mod tests {
             .get_mut("demo")
             .unwrap()
             .insert(lifecycle.clone());
-        linked.reachable_symbols.insert(lifecycle);
+        linked
+            .service_lifecycle
+            .insert("demo".into(), BTreeMap::from([("start".into(), lifecycle.clone())]));
+        linked.reachable_symbols.insert(lifecycle.clone());
 
         let mut service = program(vec![bool_fn("ready", true)], &["ready"]);
         service.lifecycle.push(MethodDef {
@@ -462,9 +532,39 @@ mod tests {
 
         let selected = select_programs(&linked, &services(service), &OidTarget::current()).unwrap();
 
+        assert_eq!(selected.native_services, BTreeSet::from(["demo".into()]));
+        assert_eq!(selected.fragments.len(), 2);
+        assert_eq!(selected.discovery.service_lifecycle["demo"]["start"], lifecycle);
+        assert_eq!(selected.discovery.service_exports["demo"].keys().cloned().collect::<BTreeSet<_>>(), BTreeSet::from(["ready".into()]));
+        assert!(!selected.discovery.reachable_symbols.contains("module_unused_ready"));
+    }
+
+    #[test]
+    fn parameterized_lifecycle_remains_on_the_evaluator_path() {
+        let lifecycle = "service_demo_lifecycle_start".to_string();
+        let mut linked = discovery(
+            &[("ready", "service_demo_ready")],
+            vec![symbol(&lifecycle, LinkedRelKind::Function)],
+        );
+        linked
+            .service_roots
+            .get_mut("demo")
+            .unwrap()
+            .insert(lifecycle.clone());
+        linked
+            .service_lifecycle
+            .insert("demo".into(), BTreeMap::from([("start".into(), lifecycle)]));
+
+        let mut service = program(vec![bool_fn("ready", true)], &["ready"]);
+        service.lifecycle.push(MethodDef {
+            verb: "start".into(),
+            param_name: Some("context".into()),
+            body: vec![Statement::Return(Expr::Bool(true))],
+        });
+
+        let selected = select_programs(&linked, &services(service), &OidTarget::current()).unwrap();
         assert!(selected.native_services.is_empty());
-        assert!(selected.discovery.symbols.is_empty());
-        assert!(selected.evaluator_fallbacks["demo"].contains("lifecycle"));
+        assert!(selected.evaluator_fallbacks["demo"].contains("parameters"));
     }
 
     #[test]
