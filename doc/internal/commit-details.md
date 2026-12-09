@@ -1,3 +1,20 @@
+## 2026-12-09 — Validate OID relocation ranges and dependency closure (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-20 (High — OID record safety):** Validate dependency OIDs for self-reference, duplicates, reserved/sentinel slots, and validate the supported REL32/ABS64 patch widths, REL32 target closure, data-base marker, non-overlapping patch ranges, and executable entry offsets. Unsupported relocation classes remain rejected by the existing assembler adapter rather than being guessed.
+
+### Files Changed
+- `engine/crates/route-engine/src/service_oid.rs` — strict OID record validation and regression tests.
+- `doc/internal/oid-compiler-cache.md` — record/relocation validation contract.
+- `doc/internal/health-audit.md` — recorded A-20.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Previous branch head `7946eb7`: full main CI **passed**.
+- CI for OID record validation pending.
+
+---
+
 ## 2026-12-09 — Native Service target-gate formatting follow-up (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved
