@@ -18,6 +18,38 @@ const CTI_PAYLOAD_VERSION: u16 = 1;
 const NO_EDGE: u32 = u32::MAX;
 const MAX_GRAPH_NODES: usize = 16_384;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TaskInterruption {
+    Cancelled,
+    Timeout,
+}
+
+impl TaskInterruption {
+    fn edge(self, node: &TaskGraphNode) -> Option<u32> {
+        match self {
+            Self::Cancelled => node.cancelled,
+            Self::Timeout => node.timeout,
+        }
+    }
+
+    fn message(self) -> &'static str {
+        match self {
+            Self::Cancelled => "Task execution cancelled",
+            Self::Timeout => "Task execution deadline exceeded",
+        }
+    }
+}
+
+fn detect_interruption(cancelled: bool, deadline_elapsed: bool) -> Option<TaskInterruption> {
+    if cancelled {
+        Some(TaskInterruption::Cancelled)
+    } else if deadline_elapsed {
+        Some(TaskInterruption::Timeout)
+    } else {
+        None
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct TaskGraphNode {
     pub id: u32,
@@ -228,6 +260,7 @@ pub struct TaskExecution {
     completed: BTreeSet<u32>,
     output: Vec<u8>,
     deadline: Instant,
+    interruption_routed: bool,
 }
 
 impl TaskExecution {
@@ -280,6 +313,7 @@ impl TaskExecution {
             completed: BTreeSet::new(),
             output: input.to_vec(),
             deadline: Instant::now() + timeout,
+            interruption_routed: false,
         })
     }
 
@@ -318,17 +352,24 @@ impl TaskExecution {
                 }
                 continue;
             }
-            if cancelled.load(Ordering::Acquire) {
-                if let Some(target) = node.cancelled {
-                    self.arm(target);
+            // Route cancellation/deadline through the compiler-declared edge.
+            // Once routed, the handler path must be allowed to run even though
+            // the cancellation flag remains set or the original deadline passed.
+            if !self.interruption_routed {
+                if let Some(interruption) = detect_interruption(
+                    cancelled.load(Ordering::Acquire),
+                    Instant::now() >= self.deadline,
+                ) {
+                    self.interruption_routed = true;
+                    if let Some(target) = interruption.edge(&node) {
+                        // The interrupted node is terminal for dependency purposes;
+                        // its designated exceptional edge now owns continuation.
+                        self.completed.insert(id);
+                        self.arm(target);
+                        continue;
+                    }
+                    return Err(interruption.message().into());
                 }
-                return Err("Task execution cancelled".into());
-            }
-            if Instant::now() >= self.deadline {
-                if let Some(target) = node.timeout {
-                    self.arm(target);
-                }
-                return Err("Task execution deadline exceeded".into());
             }
             match node.kind {
                 CtiNodeKind::Return => return Ok(self.output.clone()),
@@ -456,5 +497,47 @@ impl<'a> Reader<'a> {
         } else {
             Err("CTI section has trailing bytes".into())
         }
+    }
+}
+
+#[cfg(test)]
+mod interruption_tests {
+    use super::*;
+
+    fn node() -> TaskGraphNode {
+        TaskGraphNode {
+            id: 7,
+            kind: CtiNodeKind::WasmBlock,
+            dependencies: BTreeSet::new(),
+            success: None,
+            failure: None,
+            timeout: Some(9),
+            cancelled: Some(11),
+        }
+    }
+
+    #[test]
+    fn cancellation_takes_precedence_when_both_interruptions_are_observed() {
+        assert_eq!(detect_interruption(true, true), Some(TaskInterruption::Cancelled));
+    }
+
+    #[test]
+    fn deadline_selects_timeout_interruption() {
+        assert_eq!(detect_interruption(false, true), Some(TaskInterruption::Timeout));
+    }
+
+    #[test]
+    fn interruption_uses_the_matching_compiled_edge() {
+        let node = node();
+        assert_eq!(TaskInterruption::Timeout.edge(&node), Some(9));
+        assert_eq!(TaskInterruption::Cancelled.edge(&node), Some(11));
+    }
+
+    #[test]
+    fn interruption_without_a_compiled_edge_keeps_a_terminal_error() {
+        let mut node = node();
+        node.timeout = None;
+        assert_eq!(TaskInterruption::Timeout.edge(&node), None);
+        assert_eq!(TaskInterruption::Timeout.message(), "Task execution deadline exceeded");
     }
 }

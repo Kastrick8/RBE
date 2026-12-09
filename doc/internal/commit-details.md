@@ -1,3 +1,19 @@
+## 2026-12-09 — CTI interruption-edge execution (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-15 (High — CTI interruption control flow):** Fixed `TaskExecution::run` returning immediately after arming a compiled cancellation/timeout edge. The interrupted node is now terminal for dependency accounting, its declared exceptional edge is scheduled, and the handler path is allowed to execute once without being immediately interrupted again. If no matching edge exists, the original terminal cancellation/deadline error is preserved. Added focused tests for interruption precedence, edge selection, and missing-edge behavior.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — exceptional-edge routing, one-shot interruption state, and unit tests.
+- `doc/internal/health-audit.md` — recorded A-15 as fixed.
+- `doc/internal/container-integrity.md` — documented CTI execution boundary and interruption behavior.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Pending GitHub Actions Container CI and workspace CI for this commit. No local Cargo build is claimed.
+
+---
+
 # RBE — Commit Details Ledger
 
 > **Mandatory rule (`AGENTS.md` §2.4 & `CLAUDE.md`):** Every commit MUST prepend a new section at the top of this file recording the exact tracking IDs (`H-XX` health, `A-XX` architecture, `M-XX` maintenance/feature), files changed, behavioral changes, and verification commands run.

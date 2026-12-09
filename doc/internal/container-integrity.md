@@ -112,3 +112,7 @@ ER may increase the minimum recovery delay, but it cannot exceed the local
 30-second cap or permanently stop this critical process; BASIC/dead/timed-out
 ER falls back to the local supervisor.
 
+
+## CTI graph interruption behavior
+
+The Controller advances the compiler-authored CTI graph and does not invent recovery behavior. When cancellation or the execution deadline is observed at a node, the runner selects that node's corresponding `cancelled` or `timeout` edge (cancellation wins if both are observed), marks the interrupted node terminal for dependency accounting, and schedules the declared handler edge. The exceptional path is routed only once so cleanup/error-handling nodes can execute even while the cancellation flag remains set or the original deadline has elapsed. If the node has no matching exceptional edge, execution returns the corresponding cancellation/deadline error. Capability-bearing nodes remain subject to the existing trusted-adapter boundary; this change does not grant capabilities or expand the standalone WASM admission policy.
