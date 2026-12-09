@@ -744,7 +744,7 @@ mod tests {
             runtime_image_sha256,
             task_semantic_sha256: semantic_sha256,
             entry_node: 0,
-            target_id: 77,
+            target_id: crate::container_task_sections::current_target_id(),
             flags: 0,
             sections: required_sections(runtime_image_sha256, task_oid, semantic_sha256),
         }
@@ -811,6 +811,38 @@ mod tests {
             .find(|section| section.kind == CtiSectionKind::Capabilities.code())
             .unwrap();
         capabilities.data.extend_from_slice(&[0, 1]);
+        commit(&assembler, task);
+
+        let error = ContainerTaskLoader::new(&root)
+            .load_runtime_image(runtime_image)
+            .unwrap_err();
+        assert!(matches!(error, ContainerTaskLoadError::MalformedCti(_)));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn unsupported_header_flags_are_rejected_before_task_table_publication() {
+        let root = temp_root("unsupported-header-flags");
+        let runtime_image = [18; 32];
+        let assembler = ContainerTaskAssembler::new(&root);
+        let mut task = input(runtime_image, 31_844, 13, CAPABILITY_ABI_VERSION);
+        task.flags = 1;
+        commit(&assembler, task);
+
+        let error = ContainerTaskLoader::new(&root)
+            .load_runtime_image(runtime_image)
+            .unwrap_err();
+        assert!(matches!(error, ContainerTaskLoadError::MalformedCti(_)));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn foreign_target_identity_is_rejected_before_task_table_publication() {
+        let root = temp_root("foreign-target");
+        let runtime_image = [19; 32];
+        let assembler = ContainerTaskAssembler::new(&root);
+        let mut task = input(runtime_image, 31_844, 14, CAPABILITY_ABI_VERSION);
+        task.target_id = crate::container_task_sections::current_target_id() ^ 1;
         commit(&assembler, task);
 
         let error = ContainerTaskLoader::new(&root)

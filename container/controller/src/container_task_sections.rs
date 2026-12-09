@@ -14,6 +14,8 @@ const MAX_SOURCE: usize = 512;
 
 pub fn validate_compiler_sections(task: &LoadedTaskImage) -> Result<(), String> {
     let image = task.image();
+    validate_header(&image.header.flags, image.header.task_oid, image.header.target_id)?;
+
     validate_oid_table(
         section(&image.sections, CtiSectionKind::OidTable)?,
         task.task_oid(),
@@ -29,6 +31,46 @@ pub fn validate_compiler_sections(task: &LoadedTaskImage) -> Result<(), String> 
         validate_debug_names(&debug.data)?;
     }
     Ok(())
+}
+
+fn validate_header(flags: &u32, task_oid: u16, target_id: u32) -> Result<(), String> {
+    if *flags != 0 {
+        return Err("CTI v1 header contains unsupported flags".into());
+    }
+    if task_oid == 0 {
+        return Err("CTI TaskOID uses the reserved zero OID".into());
+    }
+    let expected_target = current_target_id();
+    if target_id != expected_target {
+        return Err(format!(
+            "CTI target identity {target_id:#010x} does not match this runtime {expected_target:#010x}"
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn current_target_id() -> u32 {
+    let abi = if cfg!(target_env = "msvc") {
+        "msvc"
+    } else if cfg!(target_env = "gnu") {
+        "gnu"
+    } else if cfg!(target_env = "musl") {
+        "musl"
+    } else if cfg!(target_env = "sgx") {
+        "sgx"
+    } else {
+        "native"
+    };
+    let label = format!(
+        "{}-{}-{}-{}{}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        abi,
+        std::mem::size_of::<usize>() * 8,
+        if cfg!(target_endian = "little") { "le" } else { "be" }
+    );
+    let digest = container_ipc::cti_sha256(label.as_bytes());
+    u32::from_be_bytes(digest[..4].try_into().expect("SHA-256 prefix is four bytes"))
 }
 
 fn section(sections: &[container_ipc::CtiSection], kind: CtiSectionKind) -> Result<&[u8], String> {

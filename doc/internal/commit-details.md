@@ -1,3 +1,19 @@
+## 2026-12-10 — Enforce CTI header target and flag identity
+
+### Tracking IDs Resolved
+- **A-25 (High — CTI target identity):** Loader validation now rejects non-zero v1 header flags, reserved TaskOID zero, and a target fingerprint that does not match the current OS/architecture/ABI/pointer-width/endianness identity. This prevents a target-specific CTI from being published to a runtime built for a different target.
+
+### Files Changed
+- `container/controller/src/container_task_sections.rs` — header validation and target fingerprint calculation.
+- `container/controller/src/container_task_loader.rs` — fixture target identity and publication regression tests.
+- `doc/internal/health-audit.md` — records A-25.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Pending GitHub Actions for this commit.
+
+---
+
 ## 2026-12-10 — Validate remaining CTI identity and policy sections before publication
 
 ### Tracking IDs Resolved
