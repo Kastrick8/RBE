@@ -1701,6 +1701,30 @@ mod execute_task_phase4_tests {
         std::env::temp_dir().join(format!("rbe-execute-task-{}-{nonce}", std::process::id()))
     }
 
+    fn current_target_id() -> u32 {
+        let abi = if cfg!(target_env = "msvc") {
+            "msvc"
+        } else if cfg!(target_env = "gnu") {
+            "gnu"
+        } else if cfg!(target_env = "musl") {
+            "musl"
+        } else if cfg!(target_env = "sgx") {
+            "sgx"
+        } else {
+            "native"
+        };
+        let label = format!(
+            "{}-{}-{}-{}{}",
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            abi,
+            std::mem::size_of::<usize>() * 8,
+            if cfg!(target_endian = "little") { "le" } else { "be" }
+        );
+        let digest = container_ipc::cti_sha256(label.as_bytes());
+        u32::from_be_bytes(digest[..4].try_into().expect("SHA-256 prefix is four bytes"))
+    }
+
     fn push_u16(out: &mut Vec<u8>, value: u16) {
         out.extend_from_slice(&value.to_be_bytes());
     }
@@ -1837,7 +1861,7 @@ mod execute_task_phase4_tests {
                     runtime_image_sha256: runtime_image,
                     task_semantic_sha256: [0xcd; 32],
                     entry_node: 0,
-                    target_id: 1,
+                    target_id: current_target_id(),
                     flags: 0,
                     sections: required_sections(runtime_image, task_oid, [0xcd; 32]),
                 },
