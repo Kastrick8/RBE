@@ -128,16 +128,9 @@ fn validate_oid_table(bytes: &[u8], task_oid: u16) -> Result<(), String> {
     reader.finish()
 }
 
-pub(crate) fn resource_policy_arena_limit(task: &LoadedTaskImage) -> Result<Option<usize>, String> {
+pub(crate) fn resource_policy_arena_limit(task: &LoadedTaskImage) -> Result<usize, String> {
     let image = task.image();
-    let Some(section) = image
-        .sections
-        .iter()
-        .find(|section| section.kind == CtiSectionKind::ResourcePolicy.code())
-    else {
-        return Ok(None);
-    };
-    validate_resource_policy(&section.data).map(Some)
+    validate_resource_policy(section(&image.sections, CtiSectionKind::ResourcePolicy)?)
 }
 
 fn validate_resource_policy(bytes: &[u8]) -> Result<usize, String> {

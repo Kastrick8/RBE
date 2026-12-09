@@ -304,8 +304,7 @@ impl TaskExecution {
         let capabilities = CompiledCapabilityTable::from_task(&task)?;
         let (slot_arena_limit, slot_count) = slot_layout(&task)?;
         let resource_arena_limit =
-            crate::container_task_sections::resource_policy_arena_limit(&task)?
-                .unwrap_or(slot_arena_limit);
+            crate::container_task_sections::resource_policy_arena_limit(&task)?;
         if resource_arena_limit > slot_arena_limit {
             return Err("CTI RESOURCE_POLICY arena limit exceeds SLOT_LAYOUT capacity".into());
         }
