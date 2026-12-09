@@ -71,14 +71,18 @@ pub(crate) fn current_target_id() -> u32 {
         std::env::consts::ARCH,
         abi,
         std::mem::size_of::<usize>() * 8,
-        if cfg!(target_endian = "little") { "le" } else { "be" }
+        if cfg!(target_endian = "little") {
+            "le"
+        } else {
+            "be"
+        }
     );
     let digest = container_ipc::cti_sha256(label.as_bytes());
     u32::from_be_bytes(
-            digest[..4]
-                .try_into()
-                .expect("SHA-256 prefix is four bytes"),
-        )
+        digest[..4]
+            .try_into()
+            .expect("SHA-256 prefix is four bytes"),
+    )
 }
 
 fn section(sections: &[container_ipc::CtiSection], kind: CtiSectionKind) -> Result<&[u8], String> {
