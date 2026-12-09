@@ -1,3 +1,18 @@
+## 2026-12-10 — Bound CTI source-map and diagnostic metadata
+
+### Tracking IDs Resolved
+- **A-27 (Medium — diagnostic metadata hardening):** Added fixed upper bounds for SOURCE_FILES, SOURCE_MAP, and ERROR_SITES entries. SOURCE_MAP source and symbol identities now reject oversized, whitespace-padded, or control-character values before metadata enters the loaded Task.
+
+### Files Changed
+- `container/controller/src/container_task_diagnostics.rs` — bounded entry counts and strict source/symbol validation with regression tests.
+- `doc/internal/health-audit.md` — records A-27.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Pending GitHub Actions for this commit.
+
+---
+
 ## 2026-12-10 — Require exact target ABI for native Service admission
 
 ### Tracking IDs Resolved

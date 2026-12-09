@@ -17,6 +17,9 @@ use crate::container_task_loader::LoadedTaskImage;
 
 const SECTION_PAYLOAD_VERSION: u16 = 1;
 const MAX_LOGICAL_PATH_BYTES: usize = 4096;
+const MAX_DIAGNOSTIC_ITEMS: usize = 65_536;
+const MAX_SOURCE_ID_BYTES: usize = 512;
+const MAX_SYMBOL_BYTES: usize = 8 * 1024;
 const MAX_SECTION_STRING_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,6 +194,9 @@ fn decode_source_files(bytes: &[u8]) -> Result<BTreeMap<u32, String>, TaskDiagno
     let mut reader = SectionReader::new(bytes);
     expect_payload_header(&mut reader, "SOURCE_FILES")?;
     let count = reader.u32()? as usize;
+    if count > MAX_DIAGNOSTIC_ITEMS {
+        return Err(invalid("SOURCE_FILES entry count exceeds runtime limit"));
+    }
     let mut files = BTreeMap::new();
     for _ in 0..count {
         let file_id = reader.u32()?;
@@ -210,6 +216,9 @@ fn decode_source_map(
     let mut reader = SectionReader::new(bytes);
     expect_payload_header(&mut reader, "SOURCE_MAP")?;
     let count = reader.u32()? as usize;
+    if count > MAX_DIAGNOSTIC_ITEMS {
+        return Err(invalid("SOURCE_MAP entry count exceeds runtime limit"));
+    }
     let mut sites = BTreeMap::new();
     for _ in 0..count {
         let site_id = reader.u32()?;
@@ -223,8 +232,16 @@ fn decode_source_map(
                 "SOURCE_MAP site, line and column IDs must be non-zero",
             ));
         }
-        if source_id.is_empty() || symbol.is_empty() {
-            return Err(invalid("SOURCE_MAP source and symbol must be non-empty"));
+        if source_id.is_empty()
+            || source_id.len() > MAX_SOURCE_ID_BYTES
+            || source_id.trim() != source_id
+            || source_id.chars().any(char::is_control)
+            || symbol.is_empty()
+            || symbol.len() > MAX_SYMBOL_BYTES
+            || symbol.trim() != symbol
+            || symbol.chars().any(char::is_control)
+        {
+            return Err(invalid("SOURCE_MAP source/symbol identity is empty, oversized, or unsafe"));
         }
         let path = files.get(&file_id).cloned().ok_or_else(|| {
             invalid(format!(
@@ -255,6 +272,9 @@ fn decode_error_sites(
     let mut reader = SectionReader::new(bytes);
     expect_payload_header(&mut reader, "ERROR_SITES")?;
     let count = reader.u32()? as usize;
+    if count > MAX_DIAGNOSTIC_ITEMS {
+        return Err(invalid("ERROR_SITES entry count exceeds runtime limit"));
+    }
     let mut out = BTreeSet::new();
     for _ in 0..count {
         let site_id = reader.u32()?;
@@ -499,6 +519,42 @@ mod tests {
         assert!(renderer.emit_binary(CtiLogLevel::Error, trace).is_none());
         let packet = renderer.emit_binary(CtiLogLevel::Trace, trace).unwrap();
         assert_eq!(TaskEvent::decode(packet), trace);
+    }
+
+    #[test]
+    fn diagnostic_metadata_counts_are_bounded_before_allocation() {
+        let mut image = image("auth/password.module");
+        let files = image
+            .sections
+            .iter_mut()
+            .find(|section| section.kind == CtiSectionKind::SourceFiles.code())
+            .unwrap();
+        files.data[4..8].copy_from_slice(&u32::MAX.to_be_bytes());
+        let error = TaskEventRenderer::from_image(&image).unwrap_err();
+        assert!(error.to_string().contains("entry count exceeds runtime limit"));
+    }
+
+    #[test]
+    fn source_map_identity_rejects_control_characters() {
+        let mut image = image("auth/password.module");
+        let source_map = image
+            .sections
+            .iter_mut()
+            .find(|section| section.kind == CtiSectionKind::SourceMap.code())
+            .unwrap();
+        let mut bytes = Vec::new();
+        push_u16(&mut bytes, SECTION_PAYLOAD_VERSION);
+        push_u16(&mut bytes, 0);
+        push_u32(&mut bytes, 1);
+        push_u32(&mut bytes, 28);
+        push_u32(&mut bytes, 7);
+        push_u32(&mut bytes, 84);
+        push_u32(&mut bytes, 17);
+        push_string(&mut bytes, "module:auth\n/password");
+        push_string(&mut bytes, "verifyPassword");
+        source_map.data = bytes;
+        let error = TaskEventRenderer::from_image(&image).unwrap_err();
+        assert!(error.to_string().contains("unsafe"));
     }
 
     #[test]
