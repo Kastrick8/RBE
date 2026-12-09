@@ -7,9 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use container_ipc::{
-    CtiNodeKind, CtiSectionKind, Slot, SlotTable, SlotType, TaskArena,
-};
+use container_ipc::{CtiNodeKind, CtiSectionKind, Slot, SlotTable, SlotType, TaskArena};
 
 use crate::CompiledCapabilityTable;
 use crate::LoadedTaskImage;

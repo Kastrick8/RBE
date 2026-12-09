@@ -31,10 +31,10 @@ pub fn validate_compiler_sections(task: &LoadedTaskImage) -> Result<(), String> 
     Ok(())
 }
 
-fn section<'a>(
-    sections: &'a [container_ipc::CtiSection],
+fn section(
+    sections: &[container_ipc::CtiSection],
     kind: CtiSectionKind,
-) -> Result<&'a [u8], String> {
+) -> Result<&[u8], String> {
     sections
         .iter()
         .find(|item| item.kind == kind.code())
@@ -245,10 +245,7 @@ impl<'a> Reader<'a> {
     fn string(&mut self, maximum: usize, label: &str) -> Result<String, String> {
         let length = self.u32()? as usize;
         if length > maximum {
-            return Err(format!(
-                "{} {} exceeds {maximum} bytes",
-                self.label, label
-            ));
+            return Err(format!("{} {} exceeds {maximum} bytes", self.label, label));
         }
         std::str::from_utf8(self.take(length)?)
             .map(str::to_owned)
