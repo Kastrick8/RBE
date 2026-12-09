@@ -184,7 +184,9 @@ impl CompiledTaskGraph {
                 return Ok(());
             }
             if !visiting.insert(id) {
-                return Err(format!("CTI dependency graph contains a cycle at node {id}"));
+                return Err(format!(
+                    "CTI dependency graph contains a cycle at node {id}"
+                ));
             }
             for dependency in &nodes[&id].dependencies {
                 visit_dependencies(*dependency, nodes, visiting, visited)?;
@@ -601,7 +603,7 @@ mod interruption_tests {
             graph.extend_from_slice(&1u32.to_be_bytes());
         }
 
-        // RETURN depends on the interrupted node being accounted as terminal.
+        // The terminal node depends on the interrupted node being accounted as terminal.
         graph.extend_from_slice(&1u32.to_be_bytes());
         graph.extend_from_slice(&(terminal_kind as u16).to_be_bytes());
         graph.extend_from_slice(&1u16.to_be_bytes());
@@ -785,7 +787,9 @@ mod interruption_tests {
         let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
         let cancelled = AtomicBool::new(true);
         let error = execution
-            .run(&cancelled, |_, _, _| panic!("interrupted node must not dispatch"))
+            .run(&cancelled, |_, _, _| {
+                panic!("interrupted node must not dispatch")
+            })
             .unwrap_err();
         assert_eq!(error, "Task execution cancelled");
     }

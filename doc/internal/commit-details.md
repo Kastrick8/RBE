@@ -1,3 +1,19 @@
+## 2026-12-09 — CTI graph validation formatting follow-up (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-17 / A-18:** Applied rustfmt's required wrapping to the dependency-cycle error and interruption test closure; clarified the test fixture comment now that its terminal node may be RETURN or FAIL. No behavior changed.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — formatting/comment-only correction.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Container CI for the dependency-cycle/error-propagation implementation: **passed** (format, check, Clippy, tests).
+- Main CI for that commit: cancelled after the engine formatting check reported these Container-source formatting differences; engine checks were skipped.
+- CI for the strict-admission + formatting correction pending.
+
+---
+
 ## 2026-12-09 — Strict CTI single-WASM admission (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved
