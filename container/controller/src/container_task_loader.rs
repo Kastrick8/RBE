@@ -268,9 +268,6 @@ impl ContainerTaskLoader {
         TaskEventRenderer::from_loaded_task(&loaded).map_err(|error| {
             ContainerTaskLoadError::MalformedCti(format!("TaskOID {task_oid}: {error}"))
         })?;
-        CompiledTaskGraph::validate_slot_layout(&loaded).map_err(|error| {
-            ContainerTaskLoadError::MalformedCti(format!("TaskOID {task_oid}: {error}"))
-        })?;
         validate_compiler_sections(&loaded).map_err(|error| {
             ContainerTaskLoadError::MalformedCti(format!("TaskOID {task_oid}: {error}"))
         })?;
@@ -811,6 +808,29 @@ mod tests {
             .find(|section| section.kind == CtiSectionKind::Capabilities.code())
             .unwrap();
         capabilities.data.extend_from_slice(&[0, 1]);
+        commit(&assembler, task);
+
+        let error = ContainerTaskLoader::new(&root)
+            .load_runtime_image(runtime_image)
+            .unwrap_err();
+        assert!(matches!(error, ContainerTaskLoadError::MalformedCti(_)));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn resource_policy_arena_must_match_slot_layout_before_publication() {
+        let root = temp_root("resource-slot-arena-mismatch");
+        let runtime_image = [20; 32];
+        let assembler = ContainerTaskAssembler::new(&root);
+        let mut task = input(runtime_image, 31_844, 15, CAPABILITY_ABI_VERSION);
+        let policy = task
+            .sections
+            .iter_mut()
+            .find(|section| section.kind == CtiSectionKind::ResourcePolicy.code())
+            .unwrap();
+        policy.data[4..8].copy_from_slice(
+            &((container_ipc::CTI_DEFAULT_ARENA_BYTES / 2) as u32).to_be_bytes(),
+        );
         commit(&assembler, task);
 
         let error = ContainerTaskLoader::new(&root)

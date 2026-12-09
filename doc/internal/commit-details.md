@@ -1,3 +1,20 @@
+## 2026-12-10 — Cross-check CTI resource and slot arena limits
+
+### Tracking IDs Resolved
+- **A-28 (High — CTI resource policy consistency):** The loader now requires RESOURCE_POLICY.arena_limit to equal SLOT_LAYOUT.arena_limit. Both values are decoded from their existing strict validators; a mismatch fails before RuntimeImage Task-table publication.
+
+### Files Changed
+- `container/controller/src/container_task_sections.rs` — cross-section arena-limit check.
+- `container/controller/src/container_task_execution.rs` — exposes the shared slot-layout decoder within the Controller crate.
+- `container/controller/src/container_task_loader.rs` — avoids duplicate slot-layout decoding and adds a mismatch regression test.
+- `doc/internal/health-audit.md` and `doc/internal/container-integrity.md` — record the invariant.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Pending GitHub Actions for this commit.
+
+---
+
 ## 2026-12-10 — Bound CTI source-map and diagnostic metadata
 
 ### Tracking IDs Resolved

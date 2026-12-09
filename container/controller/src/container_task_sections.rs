@@ -24,7 +24,12 @@ pub fn validate_compiler_sections(task: &LoadedTaskImage) -> Result<(), String> 
         section(&image.sections, CtiSectionKind::OidTable)?,
         task.task_oid(),
     )?;
-    validate_resource_policy(section(&image.sections, CtiSectionKind::ResourcePolicy)?)?;
+    let resource_arena_limit =
+        validate_resource_policy(section(&image.sections, CtiSectionKind::ResourcePolicy)?)?;
+    let (slot_arena_limit, _) = crate::CompiledTaskGraph::slot_layout_limits(task)?;
+    if resource_arena_limit != slot_arena_limit {
+        return Err("CTI RESOURCE_POLICY arena limit does not match SLOT_LAYOUT".into());
+    }
     validate_dependencies(section(&image.sections, CtiSectionKind::Dependencies)?)?;
     validate_checksums(section(&image.sections, CtiSectionKind::Checksums)?, task)?;
     if let Some(debug) = image
@@ -123,7 +128,7 @@ fn validate_oid_table(bytes: &[u8], task_oid: u16) -> Result<(), String> {
     reader.finish()
 }
 
-fn validate_resource_policy(bytes: &[u8]) -> Result<(), String> {
+fn validate_resource_policy(bytes: &[u8]) -> Result<usize, String> {
     let mut reader = Reader::new(bytes, "RESOURCE_POLICY");
     if reader.u16()? != VERSION || reader.u16()? != 0 {
         return Err("unsupported RESOURCE_POLICY ABI or reserved field".into());
@@ -136,7 +141,8 @@ fn validate_resource_policy(bytes: &[u8]) -> Result<(), String> {
             "RESOURCE_POLICY contains unsupported limits or non-zero reserved fields".into(),
         );
     }
-    reader.finish()
+    reader.finish()?;
+    Ok(arena)
 }
 
 fn validate_dependencies(bytes: &[u8]) -> Result<(), String> {

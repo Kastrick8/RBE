@@ -212,6 +212,12 @@ impl CompiledTaskGraph {
         slot_layout(task).map(|_| ())
     }
 
+    pub(crate) fn slot_layout_limits(
+        task: &LoadedTaskImage,
+    ) -> Result<(usize, usize), String> {
+        slot_layout(task)
+    }
+
     /// Compiler-assigned root provenance from the immutable optional debug
     /// section. This is identity, not capability authority.
     pub fn root_source_id(task: &LoadedTaskImage) -> Result<String, String> {
