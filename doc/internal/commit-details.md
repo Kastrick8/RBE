@@ -1,3 +1,17 @@
+## 2026-12-09 — Scope CTI loader fixture imports to tests (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-22:** Moved fixture-only CTI section/node imports into the test module so production builds do not carry unused imports. No behavior changed.
+
+### Files Changed
+- `container/controller/src/container_task_loader.rs` — import scope correction.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- A-22 loader validation CI pending.
+
+---
+
 ## 2026-12-09 — CTI loader fixture cleanup (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved

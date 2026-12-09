@@ -10,10 +10,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
-use container_ipc::{
-    cti_sha256, CtiNodeKind, CtiSection, CtiSectionKind, ContainerTaskImage,
-    CAPABILITY_ABI_VERSION,
-};
+use container_ipc::{cti_sha256, ContainerTaskImage, CAPABILITY_ABI_VERSION};
 
 use crate::{
     CompiledCapabilityTable, CompiledTaskGraph, ContainerTaskAssembler, ContainerTaskIndexEntry,
@@ -597,7 +594,7 @@ mod tests {
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use container_ipc::{CtiSection, CtiSectionKind};
+    use container_ipc::{CtiNodeKind, CtiSection, CtiSectionKind};
 
     use super::*;
     use crate::{ContainerTaskAssemblyInput, ContainerTaskIndexEntry};
