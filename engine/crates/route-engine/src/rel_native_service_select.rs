@@ -16,6 +16,7 @@ use crate::oid_materialize::NativeOidFragment;
 use crate::rel_native_lowering::{lower_linked_rel_function, NativeRelLowering};
 use crate::rel_symbol_discovery::LinkedRelDiscovery;
 use crate::runtime_image::RuntimeImage;
+use crate::service_native_worker::NativeServiceExecutor;
 use crate::service_oid::OidTarget;
 use crate::source_registry::{RelSourceKind, SourceId};
 
@@ -89,6 +90,8 @@ fn select_programs(
     services: &BTreeMap<String, RuntimeService>,
     target: &OidTarget,
 ) -> Result<NativeServiceSelection, NativeServiceSelectionError> {
+    let worker_matches_target = native_worker_supports_target(target);
+    let host_target = OidTarget::current();
     let symbols = discovery
         .symbols
         .iter()
@@ -105,6 +108,17 @@ fn select_programs(
     let mut service_lifecycle = BTreeMap::new();
 
     for (service, runtime) in services {
+        if !worker_matches_target {
+            evaluator_fallbacks.insert(
+                service.clone(),
+                format!(
+                    "native Service worker cannot execute Runtime Image target {}; host is {}",
+                    target.label(),
+                    host_target.label()
+                ),
+            );
+            continue;
+        }
         let Some(roots) = discovery.service_roots.get(service) else {
             evaluator_fallbacks.insert(service.clone(), "no executable linked-REL roots".into());
             continue;
@@ -303,6 +317,18 @@ fn select_programs(
     })
 }
 
+/// The lowerer can emit more than one architecture, but the current worker
+/// executable mapper only supports this process's native x86_64-compatible
+/// target. Never select a frame that the worker cannot actually execute.
+fn native_worker_supports_target(target: &OidTarget) -> bool {
+    let host = OidTarget::current();
+    NativeServiceExecutor::platform_supported()
+        && target.os == host.os
+        && target.arch == host.arch
+        && target.pointer_width == host.pointer_width
+        && target.little_endian == host.little_endian
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NativeServiceSelectionError {
     MissingManifest(SourceId),
@@ -470,10 +496,16 @@ mod tests {
 
         let selected = select_programs(&linked, &programs, &OidTarget::current()).unwrap();
 
-        assert_eq!(selected.native_services, BTreeSet::from(["demo".into()]));
-        assert_eq!(selected.fragments.len(), 2);
-        assert_eq!(selected.discovery.symbols.len(), 2);
-        assert!(selected.evaluator_fallbacks.is_empty());
+        if native_worker_supports_target(&OidTarget::current()) {
+            assert_eq!(selected.native_services, BTreeSet::from(["demo".into()]));
+            assert_eq!(selected.fragments.len(), 2);
+            assert_eq!(selected.discovery.symbols.len(), 2);
+            assert!(selected.evaluator_fallbacks.is_empty());
+        } else {
+            assert!(selected.native_services.is_empty());
+            assert!(selected.fragments.is_empty());
+            assert!(selected.evaluator_fallbacks["demo"].contains("cannot execute Runtime Image target"));
+        }
     }
 
     #[test]
@@ -502,7 +534,11 @@ mod tests {
         assert!(selected.native_services.is_empty());
         assert!(selected.fragments.is_empty());
         assert!(selected.discovery.symbols.is_empty());
-        assert!(selected.evaluator_fallbacks["demo"].contains("payload"));
+        if native_worker_supports_target(&OidTarget::current()) {
+            assert!(selected.evaluator_fallbacks["demo"].contains("payload"));
+        } else {
+            assert!(selected.evaluator_fallbacks["demo"].contains("cannot execute Runtime Image target"));
+        }
     }
 
     #[test]
@@ -533,23 +569,28 @@ mod tests {
 
         let selected = select_programs(&linked, &services(service), &OidTarget::current()).unwrap();
 
-        assert_eq!(selected.native_services, BTreeSet::from(["demo".into()]));
-        assert_eq!(selected.fragments.len(), 2);
-        assert_eq!(
-            selected.discovery.service_lifecycle["demo"]["start"],
-            lifecycle
-        );
-        assert_eq!(
-            selected.discovery.service_exports["demo"]
-                .keys()
-                .cloned()
-                .collect::<BTreeSet<_>>(),
-            BTreeSet::from(["ready".into()])
-        );
-        assert!(!selected
-            .discovery
-            .reachable_symbols
-            .contains("module_unused_ready"));
+        if native_worker_supports_target(&OidTarget::current()) {
+            assert_eq!(selected.native_services, BTreeSet::from(["demo".into()]));
+            assert_eq!(selected.fragments.len(), 2);
+            assert_eq!(
+                selected.discovery.service_lifecycle["demo"]["start"],
+                lifecycle
+            );
+            assert_eq!(
+                selected.discovery.service_exports["demo"]
+                    .keys()
+                    .cloned()
+                    .collect::<BTreeSet<_>>(),
+                BTreeSet::from(["ready".into()])
+            );
+            assert!(!selected
+                .discovery
+                .reachable_symbols
+                .contains("module_unused_ready"));
+        } else {
+            assert!(selected.native_services.is_empty());
+            assert!(selected.evaluator_fallbacks["demo"].contains("cannot execute Runtime Image target"));
+        }
     }
 
     #[test]
@@ -577,7 +618,28 @@ mod tests {
 
         let selected = select_programs(&linked, &services(service), &OidTarget::current()).unwrap();
         assert!(selected.native_services.is_empty());
-        assert!(selected.evaluator_fallbacks["demo"].contains("parameters"));
+        if native_worker_supports_target(&OidTarget::current()) {
+            assert!(selected.evaluator_fallbacks["demo"].contains("parameters"));
+        } else {
+            assert!(selected.evaluator_fallbacks["demo"].contains("cannot execute Runtime Image target"));
+        }
+    }
+
+    #[test]
+    fn cross_target_service_never_enters_native_worker_selection() {
+        let linked = discovery(&[("ready", "service_demo_ready")], Vec::new());
+        let programs = services(program(vec![bool_fn("ready", true)], &["ready"]));
+        let mut target = OidTarget::current();
+        target.arch = if target.arch == "x86_64" {
+            "aarch64".into()
+        } else {
+            "x86_64".into()
+        };
+
+        let selected = select_programs(&linked, &programs, &target).unwrap();
+        assert!(selected.native_services.is_empty());
+        assert!(selected.fragments.is_empty());
+        assert!(selected.evaluator_fallbacks["demo"].contains("cannot execute Runtime Image target"));
     }
 
     #[test]
@@ -593,14 +655,19 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(selected.discovery.symbols.len(), 1);
-        assert_eq!(
-            selected.discovery.symbols[0].canonical_id,
-            "service_demo_ready"
-        );
-        assert!(!selected
-            .discovery
-            .reachable_symbols
-            .contains("module_unused_ready"));
+        if native_worker_supports_target(&OidTarget::current()) {
+            assert_eq!(selected.discovery.symbols.len(), 1);
+            assert_eq!(
+                selected.discovery.symbols[0].canonical_id,
+                "service_demo_ready"
+            );
+            assert!(!selected
+                .discovery
+                .reachable_symbols
+                .contains("module_unused_ready"));
+        } else {
+            assert!(selected.discovery.symbols.is_empty());
+            assert!(selected.evaluator_fallbacks["demo"].contains("cannot execute Runtime Image target"));
+        }
     }
 }

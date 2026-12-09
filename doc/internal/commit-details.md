@@ -1,3 +1,20 @@
+## 2026-12-09 — Native Service worker target compatibility gate (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-19 (High — native worker target mismatch):** Native selection now requires the current worker to support the target and the Runtime Image OS, architecture, pointer width, and endianness to match the executing host. Cross-target/unsupported hosts retain the whole Service on evaluator execution rather than receiving an unusable native bootstrap. Added portable selection tests and an explicit cross-target regression test.
+
+### Files Changed
+- `engine/crates/route-engine/src/rel_native_service_select.rs` — fail-safe host/Runtime Image target gate and tests.
+- `doc/service-runtime.md`, `doc/internal/oid-compiler-cache.md` — documented target compatibility requirement.
+- `doc/internal/health-audit.md` — recorded A-19.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Previous branch head `a4b2513`: Container CI **passed** (format/check/Clippy/tests); main CI **passed** (format/Clippy/tests).
+- CI for the target-compatibility gate pending.
+
+---
+
 ## 2026-12-09 — CTI admission-test formatting follow-up (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved

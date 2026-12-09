@@ -18,7 +18,7 @@ Living technical health ledger for `Kastrick8/RBE` covering CI, build tooling, R
 | **H-08** | Low | Maintainability | 15 Rust files exceed 1,500 lines (`video-manager/src/lib.rs`: 3,498; `route-engine/src/discovery.rs`: 2,547; `container/bin/src/environment_process.rs`: 2,267). | **Tracked** (incremental modularization) |
 | **H-09** | Medium | Safety / `unsafe` audit | 70 `unsafe` occurrences across 11 crates; 66/70 lack a nearby `// SAFETY:` justification comment. | **Tracked** (Phase 2 safety review) |
 
-## Part 2 — Architectural Health Findings (`A-01` – `A-18`)
+## Part 2 — Architectural Health Findings (`A-01` – `A-19`)
 
 | ID | Severity | Area | Architectural Finding | Status |
 |---|---|---|---|---|
@@ -40,3 +40,4 @@ Living technical health ledger for `Kastrick8/RBE` covering CI, build tooling, R
 | **A-16** | High | `engine/crates/route-engine/src/rel_native_service_select.rs`, `service_native_worker.rs` | Native Service link/launch metadata carried lifecycle OIDs, but selection rejected every Service with lifecycle hooks and the worker refused to execute lifecycle entries. | **Fixed for the current ABI** (zero-argument Boolean lifecycle hooks are lowered and dispatched natively; parameterized/complex hooks remain evaluator fallback) |
 | **A-17** | High | `container/controller/src/container_task_execution.rs` | CTI dependency cycles were not rejected during image loading, and dispatch/interruption causes were discarded when the graph followed a declared FAIL edge. | **Fixed** (validate the dependency DAG before execution and preserve the causal error through FAIL) |
 | **A-18** | High | `container/controller/src/container_task_execution.rs`, `container/bin/src/main.rs` | The direct single-WASM admission check ignored timeout/cancellation targets and did not prove every CTI node belonged to the admitted graph shape, allowing unsupported graph semantics to be skipped. | **Fixed** (require exact WASM/RETURN/optional shared FAIL topology and reject all extra or misdirected nodes) |
+| **A-19** | High | `engine/crates/route-engine/src/rel_native_service_select.rs`, `service_native_worker.rs` | Native lowering could select AArch64/cross-target artifacts even though the executable worker mapper only supports a matching host x86_64 process, causing startup failure instead of evaluator fallback. | **Fixed** (select native only when worker support and Runtime Image target match; otherwise keep the complete Service evaluator-backed) |

@@ -57,7 +57,7 @@ Capabilities stay separate from identity: having an OID never grants a package p
 
 A sparse OID record can contain target-local machine-code bytes plus relocation/link metadata. RELC generates those fragments for the current build target. Service assembly then reads only the OIDs required by that Service, patches the RELC-provided relocations, and writes a disposable native cache artifact under the Service compiler cache.
 
-Unsupported REL semantics remain explicit fallback; RBE must not generate fake machine code merely to make an OID look native. The current native Service subset includes zero-argument Boolean public exports and zero-argument Boolean lifecycle hooks. Parameterized lifecycle hooks, capability crossings, linked-call dependencies, and non-Boolean bodies keep the complete Service on the evaluator path.
+Unsupported REL semantics remain explicit fallback; RBE must not generate fake machine code merely to make an OID look native. The current native Service subset includes zero-argument Boolean public exports and zero-argument Boolean lifecycle hooks, and selection is permitted only when the worker host matches the Runtime Image OS, architecture, pointer width, and endianness. Parameterized lifecycle hooks, capability crossings, linked-call dependencies, and non-Boolean bodies keep the complete Service on the evaluator path.
 
 ## Diagnostics
 
