@@ -2003,9 +2003,11 @@ mod tests {
         )
         .validate()
         .is_err());
-        assert!(rel_record(vec![OID_REL_START + 1], vec![relocation], vec![0; 4])
-            .validate()
-            .is_ok());
+        assert!(
+            rel_record(vec![OID_REL_START + 1], vec![relocation], vec![0; 4])
+                .validate()
+                .is_ok()
+        );
     }
 
     #[test]
@@ -2045,9 +2047,11 @@ mod tests {
                 addend: 0,
             },
         ];
-        assert!(rel_record(vec![OID_REL_START + 1], relocations, vec![0; 10])
-            .validate()
-            .is_err());
+        assert!(
+            rel_record(vec![OID_REL_START + 1], relocations, vec![0; 10])
+                .validate()
+                .is_err()
+        );
     }
 
     #[test]

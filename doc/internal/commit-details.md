@@ -1,3 +1,18 @@
+## 2026-12-09 — OID validation final rustfmt correction (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-20:** Applied the remaining rustfmt-required multiline assertion wrapping. No behavior changed.
+
+### Files Changed
+- `engine/crates/route-engine/src/service_oid.rs` — formatting-only correction.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Prior formatting correction still failed only two rustfmt assertion-wrap differences; Clippy/tests were skipped.
+- CI for this correction pending.
+
+---
+
 ## 2026-12-09 — OID validation rustfmt correction (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved
