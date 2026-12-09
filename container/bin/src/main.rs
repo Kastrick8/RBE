@@ -1690,7 +1690,7 @@ fn value_after(args: &[String], flag: &str) -> Option<String> {
 mod execute_task_phase4_tests {
     use super::*;
     use container_controller::{ContainerTaskAssembler, ContainerTaskAssemblyInput};
-    use container_ipc::{CtiSection, CtiSectionKind, CTI_SECTION_REQUIRED};
+    use container_ipc::{CtiNodeKind, CtiSection, CtiSectionKind};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_root() -> PathBuf {
@@ -1701,14 +1701,120 @@ mod execute_task_phase4_tests {
         std::env::temp_dir().join(format!("rbe-execute-task-{}-{nonce}", std::process::id()))
     }
 
-    fn required_sections() -> Vec<CtiSection> {
-        CtiSectionKind::REQUIRED
+    fn push_u16(out: &mut Vec<u8>, value: u16) {
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn push_u32(out: &mut Vec<u8>, value: u32) {
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn required_sections(
+        runtime_image: [u8; 32],
+        task_oid: u16,
+        semantic: [u8; 32],
+    ) -> Vec<CtiSection> {
+        let mut oid_table = Vec::new();
+        push_u16(&mut oid_table, 1);
+        push_u16(&mut oid_table, task_oid);
+        push_u16(&mut oid_table, 0);
+        push_u16(&mut oid_table, 0);
+
+        let mut graph = Vec::new();
+        push_u16(&mut graph, 1);
+        push_u16(&mut graph, 0);
+        push_u32(&mut graph, 0);
+        push_u32(&mut graph, 1);
+        push_u32(&mut graph, 0);
+        push_u16(&mut graph, CtiNodeKind::Return as u16);
+        push_u16(&mut graph, 0);
+        for _ in 0..4 {
+            push_u32(&mut graph, u32::MAX);
+        }
+
+        let mut slot_layout = Vec::new();
+        push_u16(&mut slot_layout, 1);
+        push_u16(&mut slot_layout, 0);
+        push_u32(
+            &mut slot_layout,
+            container_ipc::CTI_DEFAULT_ARENA_BYTES as u32,
+        );
+        push_u16(&mut slot_layout, container_ipc::CTI_MAX_SLOTS as u16);
+        push_u16(&mut slot_layout, 0);
+
+        let mut capabilities = Vec::new();
+        push_u16(&mut capabilities, 1);
+        push_u16(&mut capabilities, 0);
+
+        let mut code = Vec::new();
+        push_u16(&mut code, 1);
+        push_u16(&mut code, 1);
+        code.push(0);
+        code.extend_from_slice(&[0; 3]);
+        code.extend_from_slice(&[0; 32]);
+        push_u32(&mut code, 0);
+        code.push(0);
+        push_u32(&mut code, 0);
+
+        let mut resource_policy = Vec::new();
+        push_u16(&mut resource_policy, 1);
+        push_u16(&mut resource_policy, 0);
+        push_u32(
+            &mut resource_policy,
+            container_ipc::CTI_DEFAULT_ARENA_BYTES as u32,
+        );
+        push_u32(&mut resource_policy, 0);
+        resource_policy.extend_from_slice(&0u64.to_be_bytes());
+
+        let mut log_events = Vec::new();
+        push_u16(&mut log_events, container_ipc::CTI_LOG_ABI_VERSION);
+        push_u16(&mut log_events, 0);
+
+        let mut source_files = Vec::new();
+        push_u16(&mut source_files, 1);
+        push_u16(&mut source_files, 0);
+        push_u32(&mut source_files, 0);
+
+        let mut source_map = Vec::new();
+        push_u16(&mut source_map, 1);
+        push_u16(&mut source_map, 0);
+        push_u32(&mut source_map, 0);
+
+        let mut error_sites = Vec::new();
+        push_u16(&mut error_sites, 1);
+        push_u16(&mut error_sites, 0);
+        push_u32(&mut error_sites, 0);
+
+        let mut dependencies = Vec::new();
+        push_u16(&mut dependencies, 1);
+        push_u16(&mut dependencies, 0);
+        push_u32(&mut dependencies, 0);
+        push_u32(&mut dependencies, 0);
+
+        let mut checksums = Vec::new();
+        push_u16(&mut checksums, 1);
+        push_u16(&mut checksums, container_controller::CTI_COMPILER_ABI_VERSION);
+        checksums.extend_from_slice(&runtime_image);
+        checksums.extend_from_slice(&semantic);
+        checksums.extend_from_slice(&[0; 32]);
+
+        let sections = [
+            (CtiSectionKind::OidTable, oid_table),
+            (CtiSectionKind::Graph, graph),
+            (CtiSectionKind::SlotLayout, slot_layout),
+            (CtiSectionKind::Capabilities, capabilities),
+            (CtiSectionKind::Code, code),
+            (CtiSectionKind::ResourcePolicy, resource_policy),
+            (CtiSectionKind::LogEvents, log_events),
+            (CtiSectionKind::SourceFiles, source_files),
+            (CtiSectionKind::SourceMap, source_map),
+            (CtiSectionKind::ErrorSites, error_sites),
+            (CtiSectionKind::Dependencies, dependencies),
+            (CtiSectionKind::Checksums, checksums),
+        ];
+        sections
             .into_iter()
-            .map(|kind| CtiSection {
-                kind: kind.code(),
-                flags: CTI_SECTION_REQUIRED,
-                data: vec![kind.code() as u8],
-            })
+            .map(|(kind, data)| CtiSection::required(kind, data))
             .collect()
     }
 
@@ -1730,7 +1836,7 @@ mod execute_task_phase4_tests {
                     entry_node: 0,
                     target_id: 1,
                     flags: 0,
-                    sections: required_sections(),
+                    sections: required_sections(runtime_image, task_oid, [0xcd; 32]),
                 },
             )
             .unwrap();

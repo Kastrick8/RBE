@@ -1,3 +1,18 @@
+## 2026-12-09 — Update container-bin CTI execution fixture (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-22:** Replaced the execute-task test's placeholder one-byte section payloads with a structurally valid CTI v1 fixture. The stricter loader remains enabled; the integration test now exercises real graph/capability/code/diagnostic payload decoding.
+
+### Files Changed
+- `container/bin/src/main.rs` — valid required-section fixture for the RuntimeImage + TaskOID resolution test.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Container CI for the strict loader correctly failed the old placeholder fixture with `MalformedCti: truncated CTI section`.
+- CI for the corrected fixture pending.
+
+---
+
 ## 2026-12-09 — Scope CTI loader fixture imports to tests (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved
