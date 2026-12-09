@@ -597,7 +597,7 @@ mod tests {
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use container_ipc::{CtiSection, CtiSectionKind, CTI_SECTION_REQUIRED};
+    use container_ipc::{CtiSection, CtiSectionKind};
 
     use super::*;
     use crate::{ContainerTaskAssemblyInput, ContainerTaskIndexEntry};

@@ -1,3 +1,18 @@
+## 2026-12-09 — CTI loader fixture cleanup (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-22:** Removed the obsolete raw section-flag import after switching loader fixtures to the canonical `CtiSection::required` constructor. No behavior changed.
+
+### Files Changed
+- `container/controller/src/container_task_loader.rs` — test import cleanup.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Previous branch head `66b1cb8`: Container CI and main CI **passed**.
+- CI for A-22 inner-section validation pending.
+
+---
+
 ## 2026-12-09 — Validate CTI inner sections before task-table publication (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved
