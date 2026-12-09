@@ -9,7 +9,9 @@
 - `doc/internal/commit-details.md` — this entry.
 
 ### Verification Run
-- Pending GitHub Actions for this commit.
+- Container CI: **passed** (format, workspace check, Clippy, and tests).
+- Main RBE CI: **passed** (engine format, Clippy, tests, and all other workspace jobs).
+- Verified on final implementation head `326f4768fdba75379774d97a57d80b03def75a4f`.
 
 ---
 
@@ -41,7 +43,9 @@
 - `doc/internal/commit-details.md` — this entry.
 
 ### Verification Run
-- Container CI and main CI passed for the prior A-22 head; A-23 validation was pending.
+- Container CI: **passed** (format, workspace check, Clippy, and tests).
+- Main RBE CI: **passed** (engine format, Clippy, tests, and all other workspace jobs).
+- Verified on final implementation head `326f4768fdba75379774d97a57d80b03def75a4f`.
 
 ---
 
