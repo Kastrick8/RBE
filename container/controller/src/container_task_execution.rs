@@ -170,6 +170,39 @@ impl CompiledTaskGraph {
         for id in nodes.keys().copied() {
             visit(id, &nodes, &mut visiting, &mut visited)?;
         }
+
+        // Dependencies form a separate scheduling DAG from success/failure
+        // activation edges. Reject dependency cycles at load time rather than
+        // waiting for the scheduler to discover an unsatisfied queue.
+        fn visit_dependencies(
+            id: u32,
+            nodes: &BTreeMap<u32, TaskGraphNode>,
+            visiting: &mut BTreeSet<u32>,
+            visited: &mut BTreeSet<u32>,
+        ) -> Result<(), String> {
+            if visited.contains(&id) {
+                return Ok(());
+            }
+            if !visiting.insert(id) {
+                return Err(format!("CTI dependency graph contains a cycle at node {id}"));
+            }
+            for dependency in &nodes[&id].dependencies {
+                visit_dependencies(*dependency, nodes, visiting, visited)?;
+            }
+            visiting.remove(&id);
+            visited.insert(id);
+            Ok(())
+        }
+        let mut dependency_visiting = BTreeSet::new();
+        let mut dependency_visited = BTreeSet::new();
+        for id in nodes.keys().copied() {
+            visit_dependencies(
+                id,
+                &nodes,
+                &mut dependency_visiting,
+                &mut dependency_visited,
+            )?;
+        }
         Ok(Self { entry, nodes })
     }
 
@@ -259,6 +292,7 @@ pub struct TaskExecution {
     armed: BTreeSet<u32>,
     completed: BTreeSet<u32>,
     output: Vec<u8>,
+    failure: Option<String>,
     deadline: Instant,
     interruption_routed: bool,
 }
@@ -312,6 +346,7 @@ impl TaskExecution {
             armed,
             completed: BTreeSet::new(),
             output: input.to_vec(),
+            failure: None,
             deadline: Instant::now() + timeout,
             interruption_routed: false,
         })
@@ -364,6 +399,7 @@ impl TaskExecution {
                     if let Some(target) = interruption.edge(&node) {
                         // The interrupted node is terminal for dependency purposes;
                         // its designated exceptional edge now owns continuation.
+                        self.failure = Some(interruption.message().to_string());
                         self.completed.insert(id);
                         self.arm(target);
                         continue;
@@ -373,7 +409,12 @@ impl TaskExecution {
             }
             match node.kind {
                 CtiNodeKind::Return => return Ok(self.output.clone()),
-                CtiNodeKind::Fail => return Err("compiled CTI FAIL node reached".into()),
+                CtiNodeKind::Fail => {
+                    return Err(self
+                        .failure
+                        .take()
+                        .unwrap_or_else(|| "compiled CTI FAIL node reached".into()))
+                }
                 kind => match dispatch(kind, &self.task, &self.output) {
                     Ok(output) => {
                         if output.len() > container_ipc::MAX_EXECUTION_OUTPUT_BYTES {
@@ -396,6 +437,7 @@ impl TaskExecution {
                     Err(error) => {
                         self.completed.insert(id);
                         if let Some(next) = node.failure {
+                            self.failure = Some(error);
                             self.arm(next);
                         } else {
                             return Err(error);
@@ -505,9 +547,12 @@ mod interruption_tests {
     use super::*;
     use container_ipc::{CtiHeaderV1, CtiSection};
 
-    fn task_with_interruption_edges(
+    fn task_with_edges(
         timeout_edge: Option<u32>,
         cancelled_edge: Option<u32>,
+        failure_edge: Option<u32>,
+        terminal_kind: CtiNodeKind,
+        dependency_cycle: bool,
     ) -> Arc<LoadedTaskImage> {
         let mut graph = Vec::new();
         graph.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
@@ -519,15 +564,18 @@ mod interruption_tests {
         // the exceptional edge under test is activated.
         graph.extend_from_slice(&0u32.to_be_bytes());
         graph.extend_from_slice(&(CtiNodeKind::WasmBlock as u16).to_be_bytes());
-        graph.extend_from_slice(&0u16.to_be_bytes());
+        graph.extend_from_slice(&(u16::from(dependency_cycle)).to_be_bytes());
+        if dependency_cycle {
+            graph.extend_from_slice(&1u32.to_be_bytes());
+        }
         graph.extend_from_slice(&NO_EDGE.to_be_bytes());
-        graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.extend_from_slice(&failure_edge.unwrap_or(NO_EDGE).to_be_bytes());
         graph.extend_from_slice(&timeout_edge.unwrap_or(NO_EDGE).to_be_bytes());
         graph.extend_from_slice(&cancelled_edge.unwrap_or(NO_EDGE).to_be_bytes());
 
         // RETURN depends on the interrupted node being accounted as terminal.
         graph.extend_from_slice(&1u32.to_be_bytes());
-        graph.extend_from_slice(&(CtiNodeKind::Return as u16).to_be_bytes());
+        graph.extend_from_slice(&(terminal_kind as u16).to_be_bytes());
         graph.extend_from_slice(&1u16.to_be_bytes());
         graph.extend_from_slice(&NO_EDGE.to_be_bytes());
         graph.extend_from_slice(&NO_EDGE.to_be_bytes());
@@ -609,7 +657,7 @@ mod interruption_tests {
 
     #[test]
     fn run_executes_the_compiled_cancellation_edge() {
-        let task = task_with_interruption_edges(None, Some(1));
+        let task = task_with_edges(None, Some(1), None, CtiNodeKind::Return, false);
         let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
         let cancelled = AtomicBool::new(true);
         let output = execution
@@ -622,7 +670,7 @@ mod interruption_tests {
 
     #[test]
     fn run_executes_the_compiled_timeout_edge() {
-        let task = task_with_interruption_edges(Some(1), None);
+        let task = task_with_edges(Some(1), None, None, CtiNodeKind::Return, false);
         let mut execution = TaskExecution::new(task, b"input", Duration::ZERO).unwrap();
         let cancelled = AtomicBool::new(false);
         let output = execution
@@ -635,7 +683,7 @@ mod interruption_tests {
 
     #[test]
     fn run_returns_the_original_error_when_no_interruption_edge_exists() {
-        let task = task_with_interruption_edges(None, None);
+        let task = task_with_edges(None, None, None, CtiNodeKind::Return, false);
         let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
         let cancelled = AtomicBool::new(true);
         let error = execution
@@ -644,5 +692,34 @@ mod interruption_tests {
             })
             .unwrap_err();
         assert_eq!(error, "Task execution cancelled");
+    }
+
+    #[test]
+    fn run_preserves_the_interruption_reason_through_a_fail_edge() {
+        let task = task_with_edges(None, Some(1), None, CtiNodeKind::Fail, false);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(true);
+        let error = execution
+            .run(&cancelled, |_, _, _| panic!("interrupted node must not dispatch"))
+            .unwrap_err();
+        assert_eq!(error, "Task execution cancelled");
+    }
+
+    #[test]
+    fn run_preserves_dispatch_error_through_a_fail_edge() {
+        let task = task_with_edges(None, None, Some(1), CtiNodeKind::Fail, false);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let error = execution
+            .run(&cancelled, |_, _, _| Err("WASM dispatch failed".into()))
+            .unwrap_err();
+        assert_eq!(error, "WASM dispatch failed");
+    }
+
+    #[test]
+    fn rejects_dependency_cycles_before_execution() {
+        let task = task_with_edges(None, None, None, CtiNodeKind::Return, true);
+        let error = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap_err();
+        assert!(error.contains("dependency graph contains a cycle"));
     }
 }

@@ -1,3 +1,20 @@
+## 2026-12-09 — CTI dependency validation and failure propagation (feat/service-cti-runtime-completion)
+
+### Tracking IDs Resolved
+- **A-17 (High — CTI graph correctness):** Added independent dependency-DAG cycle validation at CTI load time. Preserved the original dispatch/cancellation/deadline cause while following a compiler-declared FAIL edge instead of replacing it with a generic failure. Added runtime tests for cancellation and dispatch failure propagation plus dependency-cycle rejection.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — dependency-cycle validation, causal error propagation, and tests.
+- `doc/internal/container-integrity.md` — documented both graph-validation domains and FAIL behavior.
+- `doc/internal/health-audit.md` — recorded A-17.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- CI for the previous lifecycle commit: main formatting and Clippy passed; engine tests were running at last inspection. Container CI had passed on the CTI changes.
+- CI for this CTI hardening commit pending.
+
+---
+
 ## 2026-12-09 — Native Service lifecycle formatting follow-up (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved

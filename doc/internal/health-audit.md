@@ -18,7 +18,7 @@ Living technical health ledger for `Kastrick8/RBE` covering CI, build tooling, R
 | **H-08** | Low | Maintainability | 15 Rust files exceed 1,500 lines (`video-manager/src/lib.rs`: 3,498; `route-engine/src/discovery.rs`: 2,547; `container/bin/src/environment_process.rs`: 2,267). | **Tracked** (incremental modularization) |
 | **H-09** | Medium | Safety / `unsafe` audit | 70 `unsafe` occurrences across 11 crates; 66/70 lack a nearby `// SAFETY:` justification comment. | **Tracked** (Phase 2 safety review) |
 
-## Part 2 — Architectural Health Findings (`A-01` – `A-16`)
+## Part 2 — Architectural Health Findings (`A-01` – `A-17`)
 
 | ID | Severity | Area | Architectural Finding | Status |
 |---|---|---|---|---|
@@ -38,3 +38,4 @@ Living technical health ledger for `Kastrick8/RBE` covering CI, build tooling, R
 | **A-14** | Low–Med | [`engine/crates/security/src/`](../../engine/crates/security/Cargo.toml), [`container/environment/src/`](../../container/environment/Cargo.toml) | 15 non-test `.lock().unwrap()` calls on untrusted request/environment security boundaries risked DoS panics on poisoned mutexes. | **Fixed** (replaced all 15 with `.lock().unwrap_or_else(\|e\| e.into_inner())`) |
 | **A-15** | High | `container/controller/src/container_task_execution.rs` | CTI cancellation and deadline edges were armed but execution returned immediately, so compiler-authored recovery/cleanup nodes could never run. | **Fixed** (route once into the selected exceptional edge and allow that handler path to execute; terminal error remains when no edge exists) |
 | **A-16** | High | `engine/crates/route-engine/src/rel_native_service_select.rs`, `service_native_worker.rs` | Native Service link/launch metadata carried lifecycle OIDs, but selection rejected every Service with lifecycle hooks and the worker refused to execute lifecycle entries. | **Fixed for the current ABI** (zero-argument Boolean lifecycle hooks are lowered and dispatched natively; parameterized/complex hooks remain evaluator fallback) |
+| **A-17** | High | `container/controller/src/container_task_execution.rs` | CTI dependency cycles were not rejected during image loading, and dispatch/interruption causes were discarded when the graph followed a declared FAIL edge. | **Fixed** (validate the dependency DAG before execution and preserve the causal error through FAIL) |
