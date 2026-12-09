@@ -322,11 +322,7 @@ fn select_programs(
 /// target. Never select a frame that the worker cannot actually execute.
 fn native_worker_supports_target(target: &OidTarget) -> bool {
     let host = OidTarget::current();
-    NativeServiceExecutor::platform_supported()
-        && target.os == host.os
-        && target.arch == host.arch
-        && target.pointer_width == host.pointer_width
-        && target.little_endian == host.little_endian
+    NativeServiceExecutor::platform_supported() && target == &host
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -638,6 +634,25 @@ mod tests {
             "aarch64".into()
         } else {
             "x86_64".into()
+        };
+
+        let selected = select_programs(&linked, &programs, &target).unwrap();
+        assert!(selected.native_services.is_empty());
+        assert!(selected.fragments.is_empty());
+        assert!(
+            selected.evaluator_fallbacks["demo"].contains("cannot execute Runtime Image target")
+        );
+    }
+
+    #[test]
+    fn cross_abi_service_never_enters_native_worker_selection() {
+        let linked = discovery(&[("ready", "service_demo_ready")], Vec::new());
+        let programs = services(program(vec![bool_fn("ready", true)], &["ready"]));
+        let mut target = OidTarget::current();
+        target.abi = if target.abi == "gnu" {
+            "musl".into()
+        } else {
+            "gnu".into()
         };
 
         let selected = select_programs(&linked, &programs, &target).unwrap();

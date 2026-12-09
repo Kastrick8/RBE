@@ -1,3 +1,18 @@
+## 2026-12-10 — Require exact target ABI for native Service admission
+
+### Tracking IDs Resolved
+- **A-26 (High — native Service target compatibility):** Native Service selection now requires the complete OidTarget to equal the current worker target, including ABI. A same-OS/architecture/pointer-width target with a different ABI remains evaluator-backed.
+
+### Files Changed
+- `engine/crates/route-engine/src/rel_native_service_select.rs` — exact target comparison and cross-ABI regression test.
+- `doc/internal/health-audit.md` — records A-26.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Pending GitHub Actions for this commit.
+
+---
+
 ## 2026-12-10 — Enforce CTI header target and flag identity
 
 ### Tracking IDs Resolved
