@@ -8,8 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use container_ipc::{
-    CtiNodeKind, CtiSectionKind, Slot, SlotTable, SlotType, TaskArena, CTI_MAX_ARENA_BYTES,
-    CTI_MAX_SLOTS,
+    CtiNodeKind, CtiSectionKind, Slot, SlotTable, SlotType, TaskArena,
 };
 
 use crate::CompiledCapabilityTable;
@@ -497,6 +496,30 @@ impl TaskExecution {
         }
         self.graph.nodes.keys().copied().collect::<BTreeSet<_>>() == expected_nodes
     }
+}
+
+fn slot_layout(task: &LoadedTaskImage) -> Result<(usize, usize), String> {
+    let image = task.image();
+    let section = image
+        .sections
+        .iter()
+        .find(|section| section.kind == CtiSectionKind::SlotLayout.code())
+        .ok_or("CTI has no SLOT_LAYOUT section")?;
+    let mut reader = Reader::new(&section.data);
+    if reader.u16()? != CTI_PAYLOAD_VERSION || reader.u16()? != 0 {
+        return Err("unsupported CTI SLOT_LAYOUT ABI".into());
+    }
+    let arena_limit = reader.u32()? as usize;
+    let slot_count = reader.u16()? as usize;
+    if reader.u16()? != 0
+        || arena_limit == 0
+        || arena_limit > container_ipc::CTI_MAX_ARENA_BYTES
+        || !(2..=container_ipc::CTI_MAX_SLOTS).contains(&slot_count)
+    {
+        return Err("CTI SLOT_LAYOUT has invalid limits".into());
+    }
+    reader.finish()?;
+    Ok((arena_limit, slot_count))
 }
 
 fn edge(value: u32) -> Option<u32> {

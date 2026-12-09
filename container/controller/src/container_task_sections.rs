@@ -14,35 +14,58 @@ const MAX_SOURCE: usize = 512;
 
 pub fn validate_compiler_sections(task: &LoadedTaskImage) -> Result<(), String> {
     let image = task.image();
-    validate_oid_table(section(&image.sections, CtiSectionKind::OidTable)?, task.task_oid())?;
+    validate_oid_table(
+        section(&image.sections, CtiSectionKind::OidTable)?,
+        task.task_oid(),
+    )?;
     validate_resource_policy(section(&image.sections, CtiSectionKind::ResourcePolicy)?)?;
     validate_dependencies(section(&image.sections, CtiSectionKind::Dependencies)?)?;
     validate_checksums(section(&image.sections, CtiSectionKind::Checksums)?, task)?;
-    if let Some(debug) = image.sections.iter().find(|item| item.kind == CtiSectionKind::DebugNames.code()) {
+    if let Some(debug) = image
+        .sections
+        .iter()
+        .find(|item| item.kind == CtiSectionKind::DebugNames.code())
+    {
         validate_debug_names(&debug.data)?;
     }
     Ok(())
 }
 
-fn section<'a>(sections: &'a [container_ipc::CtiSection], kind: CtiSectionKind) -> Result<&'a [u8], String> {
-    sections.iter().find(|item| item.kind == kind.code())
+fn section<'a>(
+    sections: &'a [container_ipc::CtiSection],
+    kind: CtiSectionKind,
+) -> Result<&'a [u8], String> {
+    sections
+        .iter()
+        .find(|item| item.kind == kind.code())
         .map(|item| item.data.as_slice())
         .ok_or_else(|| format!("CTI has no required {} section", kind.code()))
 }
 
 fn validate_oid_table(bytes: &[u8], task_oid: u16) -> Result<(), String> {
     let mut reader = Reader::new(bytes, "OID_TABLE");
-    if reader.u16()? != VERSION { return Err("unsupported OID_TABLE ABI".into()); }
+    if reader.u16()? != VERSION {
+        return Err("unsupported OID_TABLE ABI".into());
+    }
     let declared_task = reader.u16()?;
-    if declared_task != task_oid { return Err("OID_TABLE TaskOID does not match CTI header".into()); }
+    if declared_task != task_oid {
+        return Err("OID_TABLE TaskOID does not match CTI header".into());
+    }
     let count = reader.u16()? as usize;
-    if reader.u16()? != 0 { return Err("OID_TABLE reserved field is non-zero".into()); }
-    if count > MAX_ITEMS { return Err("OID_TABLE dependency count exceeds limit".into()); }
+    if reader.u16()? != 0 {
+        return Err("OID_TABLE reserved field is non-zero".into());
+    }
+    if count > MAX_ITEMS {
+        return Err("OID_TABLE dependency count exceeds limit".into());
+    }
     let mut previous = 0u16;
     for _ in 0..count {
         let oid = reader.u16()?;
         if oid == 0 || oid == task_oid || oid <= previous {
-            return Err("OID_TABLE OIDs must be non-zero, unique, ordered, and exclude the owning Task".into());
+            return Err(
+                "OID_TABLE OIDs must be non-zero, unique, ordered, and exclude the owning Task"
+                    .into(),
+            );
         }
         previous = oid;
     }
@@ -58,7 +81,9 @@ fn validate_resource_policy(bytes: &[u8]) -> Result<(), String> {
     let flags = reader.u32()?;
     let reserved = reader.u64()?;
     if arena == 0 || arena > CTI_MAX_ARENA_BYTES || flags != 0 || reserved != 0 {
-        return Err("RESOURCE_POLICY contains unsupported limits or non-zero reserved fields".into());
+        return Err(
+            "RESOURCE_POLICY contains unsupported limits or non-zero reserved fields".into(),
+        );
     }
     reader.finish()
 }
@@ -77,7 +102,11 @@ fn validate_dependencies(bytes: &[u8]) -> Result<(), String> {
         validate_identity(&source, "symbol source")?;
         validate_identity(&name, "symbol name")?;
         let key = (source.clone(), name.clone());
-        if previous_symbol.as_ref().is_some_and(|previous| previous >= &key) || !symbols.insert(key.clone()) {
+        if previous_symbol
+            .as_ref()
+            .is_some_and(|previous| previous >= &key)
+            || !symbols.insert(key.clone())
+        {
             return Err("DEPENDENCIES symbols are duplicated or not canonically ordered".into());
         }
         previous_symbol = Some(key);
@@ -89,7 +118,11 @@ fn validate_dependencies(bytes: &[u8]) -> Result<(), String> {
     for _ in 0..source_count {
         let source = reader.string(MAX_SOURCE, "source identity")?;
         validate_identity(&source, "source identity")?;
-        if previous_source.as_ref().is_some_and(|previous| previous >= &source) || !sources.insert(source.clone()) {
+        if previous_source
+            .as_ref()
+            .is_some_and(|previous| previous >= &source)
+            || !sources.insert(source.clone())
+        {
             return Err("DEPENDENCIES sources are duplicated or not canonically ordered".into());
         }
         previous_source = Some(source);
@@ -100,16 +133,23 @@ fn validate_dependencies(bytes: &[u8]) -> Result<(), String> {
 
 fn validate_checksums(bytes: &[u8], task: &LoadedTaskImage) -> Result<(), String> {
     let mut reader = Reader::new(bytes, "CHECKSUMS");
-    if reader.u16()? != VERSION { return Err("unsupported CHECKSUMS ABI".into()); }
+    if reader.u16()? != VERSION {
+        return Err("unsupported CHECKSUMS ABI".into());
+    }
     let compiler_abi = reader.u16()?;
     if compiler_abi != crate::CTI_COMPILER_ABI_VERSION {
-        return Err(format!("CHECKSUMS compiler ABI {compiler_abi} does not match runtime ABI {}", crate::CTI_COMPILER_ABI_VERSION));
+        return Err(format!(
+            "CHECKSUMS compiler ABI {compiler_abi} does not match runtime ABI {}",
+            crate::CTI_COMPILER_ABI_VERSION
+        ));
     }
     let runtime = reader.take(32)?;
     let semantic = reader.take(32)?;
     let artifact = reader.take(32)?;
     reader.finish()?;
-    if runtime != task.runtime_image_sha256() || semantic != task.task_semantic_sha256() {
+    if runtime != task.runtime_image_sha256().as_slice()
+        || semantic != task.task_semantic_sha256().as_slice()
+    {
         return Err(
             "CHECKSUMS RuntimeImage or Task semantic identity does not match CTI header".into(),
         );
