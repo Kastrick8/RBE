@@ -59,7 +59,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root_user = std::env::var("RBE_PKG_ROOT_USER").unwrap_or_else(|_| "root".to_string());
     let root_pass = std::env::var("RBE_PKG_ROOT_PASS")
         .or_else(|_| std::env::var("RBE_ADMIN_PASSWORD"))
-        .unwrap_or_else(|_| "change-me".to_string());
+        .unwrap_or_else(|_| {
+            logger.log(
+                LogLevel::Warn,
+                "pkg.am",
+                "Neither RBE_PKG_ROOT_PASS nor RBE_ADMIN_PASSWORD is set; generated ephemeral one-time RootAdmin bootstrap password.",
+            );
+            rbe_package_server::generate_ephemeral_bootstrap_password()
+        });
 
     let (state, bootstrap_token) =
         PackageHostState::open_or_bootstrap(config, &root_user, &root_pass)?;

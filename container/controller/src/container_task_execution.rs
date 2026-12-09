@@ -252,8 +252,7 @@ impl TaskExecution {
         if layout.u16()? != 0
             || arena_limit == 0
             || arena_limit > CTI_MAX_ARENA_BYTES
-            || slot_count < 2
-            || slot_count > CTI_MAX_SLOTS
+            || !(2..=CTI_MAX_SLOTS).contains(&slot_count)
         {
             return Err("CTI SLOT_LAYOUT has invalid limits".into());
         }

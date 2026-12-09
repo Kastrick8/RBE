@@ -120,7 +120,7 @@ impl AbuseDetector {
         disk_bytes: u64,
     ) -> AbuseVerdict {
         let now = Instant::now();
-        let mut callers = self.per_caller.lock().unwrap();
+        let mut callers = self.per_caller.lock().unwrap_or_else(|e| e.into_inner());
 
         let entry = callers
             .entry(caller.to_string())
@@ -162,7 +162,7 @@ impl AbuseDetector {
         let max_age = self.thresholds.window * 2;
         self.per_caller
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .retain(|_, entry| now.duration_since(entry.window_start) < max_age);
     }
 }

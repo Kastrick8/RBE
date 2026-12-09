@@ -50,7 +50,7 @@ Canonical user-facing documentation for **RBE (Rust Backend Engine)** and **REL 
 ## Internal & Crate Documentation
 
 - [`internal/README.md`](internal/README.md) — Full index of internal architecture, security, build, and design docs.
-- [`internal/crates.md`](internal/crates.md) — Fact-checked inventory of all 56 Cargo packages with direct source links.
+- [`internal/crates.md`](internal/crates.md) — Fact-checked inventory of all 58 Cargo packages (64 manifests including 6 workspace roots) with direct source links.
 - [`internal/crate-naming-audit.md`](internal/crate-naming-audit.md) — Applied crate reconstruction ledger.
 - [`internal/lib-exe-plan.md`](internal/lib-exe-plan.md) — Internal `lib.exe` (`engine-lib`) component-host plan.
 - Component READMEs: [`package/project/README.md`](../package/project/README.md) · [`les/executor/README.md`](../les/executor/README.md) · [`todo.md`](../todo.md)
@@ -61,3 +61,8 @@ Canonical user-facing documentation for **RBE (Rust Backend Engine)** and **REL 
 2. **Implemented, partial, and planned behavior stay separate.** Runtime behavior wins over older design text.
 3. **`doc/` is the sole canonical documentation directory.** Public docs live directly under `doc/`; internal crate/architecture specs live under `doc/internal/`; historical notes live under `doc/archive/`. Never create a `docs/` directory.
 4. **Stable error codes are part of the public diagnostic contract.** Released codes are never recycled.
+
+## Repository health and architecture notes
+
+- [`crate-usage-audit.md`](crate-usage-audit.md) — historical Cargo manifest/build-graph audit (snapshot from 2026-12-01).
+- [`playground-architecture.md`](playground-architecture.md) — PlayGround resource-pool and warm-worker architecture proposal; proposed, not implemented.

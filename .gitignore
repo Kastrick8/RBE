@@ -8,8 +8,11 @@ __pycache__/
 /tmp
 **.lock
 **/Cargo.lock
-container/Cargo.lock
 data/admin/*.json
 .cache/
+
+# Explicitly tracked Cargo.lock files used by --locked CI jobs and standalone packages
 !engine/Cargo.lock
 !container/Cargo.lock
+!atomic-io/Cargo.lock
+!sdk/rbe-sdk/Cargo.lock

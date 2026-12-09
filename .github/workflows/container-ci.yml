@@ -33,8 +33,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: container
-      - name: fmt check
-        run: cargo fmt --all -- --check
+      - name: Format workspace and verify formatting
+        run: |
+          cargo fmt --all
+          cargo fmt --all -- --check
+      - name: Generate workspace lockfile
+        run: cargo generate-lockfile
       - name: check
         run: cargo check --workspace --all-targets --locked
       - name: clippy
