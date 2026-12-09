@@ -1,3 +1,22 @@
+## 2026-12-10 — Validate remaining CTI identity and policy sections before publication
+
+### Tracking IDs Resolved
+- **A-24 (High — CTI inner-section integrity):** Added strict structural validation for OID_TABLE, RESOURCE_POLICY, DEPENDENCIES, CHECKSUMS, and optional DEBUG_NAMES. CHECKSUMS must match the CTI RuntimeImage/semantic identity and the CODE artifact digest. Unsupported resource-policy flags/limits remain rejected rather than interpreted.
+- Wired the existing SLOT_LAYOUT validator into the loader, so it now runs before a Task can enter the RuntimeImage table.
+- Removed the obsolete phase-numbered loader comment.
+
+### Files Changed
+- `container/controller/src/container_task_sections.rs` — new strict CTI payload validators and regression tests.
+- `container/controller/src/lib.rs` — registers the validation module.
+- `container/controller/src/container_task_loader.rs` — validates SLOT_LAYOUT and remaining compiler-owned sections before publication.
+- `doc/internal/health-audit.md` — records A-24.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- Pending GitHub Actions for this commit.
+
+---
+
 ## 2026-12-09 — CTI v1 fixture rustfmt correction (feat/service-cti-runtime-completion)
 
 ### Tracking IDs Resolved

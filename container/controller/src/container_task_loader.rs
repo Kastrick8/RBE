@@ -1,9 +1,8 @@
 //! Immutable Container Task Image loading and RuntimeImage + TaskOID lookup.
 //!
-//! Phase 4 stops at validated addressing. This module deliberately does not
-//! schedule CTI graph nodes or execute WASM/Service/QuickDB work; it only turns
-//! Phase 3 cache entries into immutable, hash-verified Task images that the
-//! Controller can address by `(RuntimeImage, TaskOID)`.
+//! The loader turns compiler cache entries into immutable, hash-verified
+//! Task images and validates every runtime-consumed section before publication.
+//! Scheduling and execution remain Controller responsibilities.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -16,6 +15,7 @@ use crate::{
     CompiledCapabilityTable, CompiledTaskGraph, ContainerTaskAssembler, ContainerTaskIndexEntry,
     TaskEventRenderer, CTI_COMPILER_ABI_VERSION,
 };
+use crate::container_task_sections::validate_compiler_sections;
 
 const TASK_SLOT_COUNT: usize = u16::MAX as usize + 1;
 const EMPTY_TASK_SLOT: u32 = u32::MAX;
@@ -267,6 +267,12 @@ impl ContainerTaskLoader {
             ContainerTaskLoadError::MalformedCti(format!("TaskOID {task_oid}: {error}"))
         })?;
         TaskEventRenderer::from_loaded_task(&loaded).map_err(|error| {
+            ContainerTaskLoadError::MalformedCti(format!("TaskOID {task_oid}: {error}"))
+        })?;
+        CompiledTaskGraph::validate_slot_layout(&loaded).map_err(|error| {
+            ContainerTaskLoadError::MalformedCti(format!("TaskOID {task_oid}: {error}"))
+        })?;
+        validate_compiler_sections(&loaded).map_err(|error| {
             ContainerTaskLoadError::MalformedCti(format!("TaskOID {task_oid}: {error}"))
         })?;
         Ok(loaded)

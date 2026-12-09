@@ -17,6 +17,7 @@ mod container_task_capabilities;
 mod container_task_diagnostics;
 mod container_task_execution;
 mod container_task_loader;
+mod container_task_sections;
 mod container_task_profile;
 mod control_plane;
 mod debug_replay;
