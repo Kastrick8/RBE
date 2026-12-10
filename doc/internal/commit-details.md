@@ -1,3 +1,20 @@
+## 2026-12-10 — Reject disconnected CTI graph nodes
+
+### Tracking IDs Resolved
+- **A-29 (High — CTI graph completeness):** GRAPH loading now builds reachability across compiler-authored activation edges and scheduling dependencies. Every node must be reachable from the entry; acyclic but disconnected nodes are rejected before Task execution. Added a malformed-CTI regression test.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — graph reachability validation and regression test.
+- `doc/internal/health-audit.md` — records A-29.
+- `doc/internal/container-integrity.md` — documents the reachability rule.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification Run
+- GitHub CI: pending for this commit.
+- Local Rust checks: not run; no local Cargo toolchain is available in this session.
+
+---
+
 ## 2026-12-10 — Cross-check CTI resource and slot arena limits
 
 ### Tracking IDs Resolved

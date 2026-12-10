@@ -203,6 +203,40 @@ impl CompiledTaskGraph {
                 &mut dependency_visited,
             )?;
         }
+
+        // Dependencies are scheduling edges (parent -> dependent), while the
+        // four node outcomes are activation edges. Both are compiler-authored
+        // ways to make a node part of this Task; reject anything neither graph
+        // can reach so runtime execution cannot silently skip CTI payload nodes.
+        let mut successors = nodes
+            .keys()
+            .copied()
+            .map(|id| (id, BTreeSet::new()))
+            .collect::<BTreeMap<_, _>>();
+        for node in nodes.values() {
+            for target in [node.success, node.failure, node.timeout, node.cancelled]
+                .into_iter()
+                .flatten()
+            {
+                successors.get_mut(&node.id).unwrap().insert(target);
+            }
+            for dependency in &node.dependencies {
+                successors.get_mut(dependency).unwrap().insert(node.id);
+            }
+        }
+        let mut reachable = BTreeSet::new();
+        let mut pending = VecDeque::from([entry]);
+        while let Some(id) = pending.pop_front() {
+            if reachable.insert(id) {
+                pending.extend(successors[&id].iter().copied());
+            }
+        }
+        if let Some(unreachable) = nodes.keys().find(|id| !reachable.contains(id)) {
+            return Err(format!(
+                "CTI GRAPH contains node {unreachable} unreachable from its entry"
+            ));
+        }
+
         Ok(Self { entry, nodes })
     }
 
@@ -853,5 +887,31 @@ mod interruption_tests {
             Err(error) => error,
         };
         assert!(error.contains("dependency graph contains a cycle"));
+    }
+
+    #[test]
+    fn rejects_nodes_outside_activation_and_dependency_graphs() {
+        let base = task_with_edges(None, None, None, CtiNodeKind::Return, false);
+        let mut image = (*base.image()).clone();
+        let graph = image
+            .sections
+            .iter_mut()
+            .find(|section| section.kind == CtiSectionKind::Graph.code())
+            .unwrap();
+        graph.data[8..12].copy_from_slice(&3u32.to_be_bytes());
+
+        // A third node with no incoming activation or dependency edge must not
+        // be silently ignored by the execution path.
+        graph.data.extend_from_slice(&2u32.to_be_bytes());
+        graph.data.extend_from_slice(&(CtiNodeKind::Fail as u16).to_be_bytes());
+        graph.data.extend_from_slice(&0u16.to_be_bytes());
+        graph.data.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.data.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.data.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.data.extend_from_slice(&NO_EDGE.to_be_bytes());
+
+        let task = Arc::new(LoadedTaskImage::from_test_image(image));
+        let error = CompiledTaskGraph::from_task(&task).unwrap_err();
+        assert!(error.contains("unreachable from its entry"));
     }
 }
