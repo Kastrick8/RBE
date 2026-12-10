@@ -646,9 +646,7 @@ mod interruption_tests {
         graph.extend_from_slice(&0u32.to_be_bytes());
         graph.extend_from_slice(&(CtiNodeKind::WasmBlock as u16).to_be_bytes());
         graph.extend_from_slice(&0u16.to_be_bytes());
-        graph.extend_from_slice(
-            &(if dependency_cycle { 1u32 } else { NO_EDGE }).to_be_bytes(),
-        );
+        graph.extend_from_slice(&(if dependency_cycle { 1u32 } else { NO_EDGE }).to_be_bytes());
         graph.extend_from_slice(&failure_edge.unwrap_or(NO_EDGE).to_be_bytes());
         graph.extend_from_slice(&timeout_edge.unwrap_or(NO_EDGE).to_be_bytes());
         graph.extend_from_slice(&cancelled_edge.unwrap_or(NO_EDGE).to_be_bytes());
