@@ -638,22 +638,23 @@ mod interruption_tests {
         graph.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
         graph.extend_from_slice(&0u16.to_be_bytes());
         graph.extend_from_slice(&0u32.to_be_bytes());
-        graph.extend_from_slice(&2u32.to_be_bytes());
+        graph.extend_from_slice(&(if dependency_cycle { 3u32 } else { 2u32 }).to_be_bytes());
 
-        // Entry WASM node: the fixture activates only the configured failure,
-        // timeout, or cancellation edge.
+        // Keep the entry valid in both fixtures. The cycle fixture reaches a
+        // separate pair of nodes whose scheduling dependencies point at each
+        // other, so validation reaches the dependency-cycle check itself.
         graph.extend_from_slice(&0u32.to_be_bytes());
         graph.extend_from_slice(&(CtiNodeKind::WasmBlock as u16).to_be_bytes());
-        graph.extend_from_slice(&(if dependency_cycle { 1u16 } else { 0u16 }).to_be_bytes());
-        graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.extend_from_slice(&0u16.to_be_bytes());
+        graph.extend_from_slice(
+            &(if dependency_cycle { 1u32 } else { NO_EDGE }).to_be_bytes(),
+        );
         graph.extend_from_slice(&failure_edge.unwrap_or(NO_EDGE).to_be_bytes());
         graph.extend_from_slice(&timeout_edge.unwrap_or(NO_EDGE).to_be_bytes());
         graph.extend_from_slice(&cancelled_edge.unwrap_or(NO_EDGE).to_be_bytes());
-        if dependency_cycle {
-            graph.extend_from_slice(&1u32.to_be_bytes());
-        }
 
-        // The terminal node depends on the interrupted node being accounted as terminal.
+        // The terminal node normally depends on the interrupted entry node.
+        // In the cycle fixture it instead depends on node 2.
         graph.extend_from_slice(&1u32.to_be_bytes());
         graph.extend_from_slice(&(terminal_kind as u16).to_be_bytes());
         graph.extend_from_slice(&1u16.to_be_bytes());
@@ -661,7 +662,19 @@ mod interruption_tests {
         graph.extend_from_slice(&NO_EDGE.to_be_bytes());
         graph.extend_from_slice(&NO_EDGE.to_be_bytes());
         graph.extend_from_slice(&NO_EDGE.to_be_bytes());
-        graph.extend_from_slice(&0u32.to_be_bytes());
+        graph.extend_from_slice(&(if dependency_cycle { 2u32 } else { 0u32 }).to_be_bytes());
+
+        if dependency_cycle {
+            // Node 2 depends on node 1, completing a two-node dependency cycle.
+            graph.extend_from_slice(&2u32.to_be_bytes());
+            graph.extend_from_slice(&(CtiNodeKind::Fail as u16).to_be_bytes());
+            graph.extend_from_slice(&1u16.to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            graph.extend_from_slice(&1u32.to_be_bytes());
+        }
 
         let mut layout = Vec::new();
         layout.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
