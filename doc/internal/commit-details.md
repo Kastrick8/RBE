@@ -1,3 +1,23 @@
+## 2026-12-10 — Repair CTI regression fixtures and macOS archive test roots
+
+### Tracking IDs
+- None. These are test-harness corrections for existing CTI and workspace-archive invariants; no runtime behavior or security policy changed.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — commit `03878bfcf1cae010194442c1cccd24c7079821bb` moves the dependency-cycle fixture off the entry node and makes the cycle reachable; commit `5791c218c00b95a23a2ebbbda0e57b084db219b0` applies rustfmt's required layout.
+- `les/runtime/src/lib.rs` — commit `c6d83908471a901e6a9b35a13f801605c501e3b2` canonicalizes the test temporary root so macOS's symlinked `/var` path does not fail the archive's intentional no-symlink checks.
+- `doc/internal/commit-details.md` — records the test-only corrections and verification state.
+
+### Verification
+- Container CI: passed on `5791c218c00b95a23a2ebbbda0e57b084db219b0` and again on `c6d83908471a901e6a9b35a13f801605c501e3b2`.
+- Main RBE CI: passed on `c6d83908471a901e6a9b35a13f801605c501e3b2`.
+- Install Runtime CI: passed on `c6d83908471a901e6a9b35a13f801605c501e3b2`.
+- Deployment Worker CI: passed on `c6d83908471a901e6a9b35a13f801605c501e3b2`.
+- Runtime binary snapshot matrix: still running on `c6d83908471a901e6a9b35a13f801605c501e3b2`.
+- Local Cargo checks: not run; no local Cargo toolchain is available in this session.
+
+---
+
 ## 2026-12-10 — Reject CTI entry nodes with prerequisites
 
 ### Tracking IDs Resolved
