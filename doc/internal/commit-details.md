@@ -1,3 +1,20 @@
+## 2026-12-10 — Reject CTI entry nodes with prerequisites
+
+### Tracking IDs Resolved
+- **A-30 (High — CTI entry scheduling validity):** GRAPH loading now rejects an entry node with dependencies. TaskExecution seeds only the entry, so its prerequisite set could never be satisfied. Added a regression test.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — entry dependency validation and regression test.
+- `doc/internal/health-audit.md` — records A-30.
+- `doc/internal/container-integrity.md` — documents the entry invariant.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification
+- GitHub CI: pending for this commit.
+- Local Rust checks: not run; no local Cargo toolchain is available in this session.
+
+---
+
 ## 2026-12-10 — Apply rustfmt to A-29 regression fixture
 
 ### Tracking IDs

@@ -127,6 +127,9 @@ impl CompiledTaskGraph {
         if !nodes.contains_key(&entry) {
             return Err("CTI GRAPH does not contain its entry".into());
         }
+        if !nodes[&entry].dependencies.is_empty() {
+            return Err("CTI GRAPH entry node cannot have dependencies".into());
+        }
         for node in nodes.values() {
             for id in node.dependencies.iter().copied().chain(
                 [node.success, node.failure, node.timeout, node.cancelled]
@@ -887,6 +890,23 @@ mod interruption_tests {
             Err(error) => error,
         };
         assert!(error.contains("dependency graph contains a cycle"));
+    }
+
+    #[test]
+    fn rejects_entry_nodes_with_unsatisfied_dependencies() {
+        let base = task_with_edges(None, None, None, CtiNodeKind::Return, false);
+        let mut image = (*base.image()).clone();
+        image.header.entry_node = 1;
+        let graph = image
+            .sections
+            .iter_mut()
+            .find(|section| section.kind == CtiSectionKind::Graph.code())
+            .unwrap();
+        graph.data[4..8].copy_from_slice(&1u32.to_be_bytes());
+
+        let task = Arc::new(LoadedTaskImage::from_test_image(image));
+        let error = CompiledTaskGraph::from_task(&task).unwrap_err();
+        assert!(error.contains("entry node cannot have dependencies"));
     }
 
     #[test]

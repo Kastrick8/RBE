@@ -137,3 +137,6 @@ A CTI container hash and header are necessary but not sufficient for loading. Be
 ## CTI graph reachability
 
 GRAPH validation rejects nodes that cannot be reached from the entry through either a compiler-authored activation edge (`success`, `failure`, `timeout`, or `cancelled`) or a scheduling dependency (parent-to-dependent). This is separate from cycle detection: a graph may be acyclic and still contain a disconnected node that no execution path can visit. Such a CTI is rejected before Task publication rather than allowing the runtime to silently ignore part of the compiled image.
+
+
+The GRAPH entry node must also have an empty dependency set. TaskExecution seeds only that node, so an entry with prerequisites can never become ready; it is rejected during CTI loading rather than failing after execution begins.
