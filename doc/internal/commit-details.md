@@ -1,3 +1,18 @@
+## 2026-12-10 — Apply rustfmt to A-29 regression fixture
+
+### Tracking IDs
+- **A-29:** Formatting-only correction to the new disconnected-node regression fixture after GitHub CI reported the exact rustfmt diff. No behavior changed.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — apply rustfmt's chained-call layout.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification
+- Main RBE CI identified the formatting mismatch; format check is rerun on this commit.
+- Container CI for the prior A-29 commit was still running when this correction was prepared.
+
+---
+
 ## 2026-12-10 — Reject disconnected CTI graph nodes
 
 ### Tracking IDs Resolved

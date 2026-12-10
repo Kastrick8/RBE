@@ -903,7 +903,9 @@ mod interruption_tests {
         // A third node with no incoming activation or dependency edge must not
         // be silently ignored by the execution path.
         graph.data.extend_from_slice(&2u32.to_be_bytes());
-        graph.data.extend_from_slice(&(CtiNodeKind::Fail as u16).to_be_bytes());
+        graph
+            .data
+            .extend_from_slice(&(CtiNodeKind::Fail as u16).to_be_bytes());
         graph.data.extend_from_slice(&0u16.to_be_bytes());
         graph.data.extend_from_slice(&NO_EDGE.to_be_bytes());
         graph.data.extend_from_slice(&NO_EDGE.to_be_bytes());
