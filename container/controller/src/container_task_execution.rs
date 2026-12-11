@@ -524,7 +524,10 @@ impl TaskExecution {
                 }
             }
         }
-        Err("compiled CTI execution terminated without RETURN".into())
+        Err(self
+            .failure
+            .take()
+            .unwrap_or_else(|| "compiled CTI execution terminated without RETURN".into()))
     }
 
     fn route_failure(
@@ -1051,6 +1054,39 @@ mod interruption_tests {
         assert_eq!(error, "Task execution cancelled");
         assert_eq!(execution.node_states[&0], TaskNodeState::Interrupted);
         assert_eq!(execution.node_states[&1], TaskNodeState::Pending);
+    }
+
+    #[test]
+    fn run_preserves_primary_interruption_when_handler_exhausts_graph() {
+        let task = task_with_nodes(vec![
+            TaskGraphNode {
+                id: 0,
+                kind: CtiNodeKind::WasmBlock,
+                dependencies: BTreeSet::new(),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: Some(1),
+            },
+            TaskGraphNode {
+                id: 1,
+                kind: CtiNodeKind::ServiceCall,
+                dependencies: BTreeSet::from([0]),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        ]);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(true);
+        let error = execution
+            .run(&cancelled, |_, _, input| Ok(input.to_vec()))
+            .unwrap_err();
+
+        assert_eq!(error, "Task execution cancelled");
+        assert_eq!(execution.node_states[&0], TaskNodeState::Interrupted);
+        assert_eq!(execution.node_states[&1], TaskNodeState::Completed);
     }
 
     #[test]
