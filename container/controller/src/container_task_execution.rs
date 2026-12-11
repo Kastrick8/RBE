@@ -456,14 +456,18 @@ impl TaskExecution {
                     if let Some(target) = interruption.edge(&node) {
                         // The interrupted node is terminal for dependency purposes;
                         // its designated exceptional edge now owns continuation.
-                        self.failure = Some(interruption.message().to_string());
+                        self.failure
+                            .get_or_insert_with(|| interruption.message().to_string());
                         self.finish_node(id, TaskNodeState::Interrupted)?;
                         self.release_dependents(id)?;
                         self.arm(target);
                         continue;
                     }
                     self.finish_node(id, TaskNodeState::Interrupted)?;
-                    return Err(interruption.message().into());
+                    return Err(self
+                        .failure
+                        .take()
+                        .unwrap_or_else(|| interruption.message().to_string()));
                 }
             }
             match node.kind {
@@ -532,11 +536,11 @@ impl TaskExecution {
         self.finish_node(id, TaskNodeState::Failed)?;
         self.release_dependents(id)?;
         if let Some(next) = node.failure {
-            self.failure = Some(error);
+            self.failure.get_or_insert(error);
             self.arm(next);
             Ok(())
         } else {
-            Err(error)
+            Err(self.failure.take().unwrap_or(error))
         }
     }
 
@@ -1047,6 +1051,49 @@ mod interruption_tests {
         assert_eq!(error, "Task execution cancelled");
         assert_eq!(execution.node_states[&0], TaskNodeState::Interrupted);
         assert_eq!(execution.node_states[&1], TaskNodeState::Pending);
+    }
+
+    #[test]
+    fn run_preserves_primary_cancellation_when_cleanup_dispatch_fails() {
+        let task = task_with_nodes(vec![
+            TaskGraphNode {
+                id: 0,
+                kind: CtiNodeKind::WasmBlock,
+                dependencies: BTreeSet::new(),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: Some(1),
+            },
+            TaskGraphNode {
+                id: 1,
+                kind: CtiNodeKind::ServiceCall,
+                dependencies: BTreeSet::from([0]),
+                success: None,
+                failure: Some(2),
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 2,
+                kind: CtiNodeKind::Fail,
+                dependencies: BTreeSet::from([1]),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        ]);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(true);
+        let error = execution
+            .run(&cancelled, |_, _, _| Err("cleanup dispatch failed".into()))
+            .unwrap_err();
+
+        assert_eq!(error, "Task execution cancelled");
+        assert_eq!(execution.node_states[&0], TaskNodeState::Interrupted);
+        assert_eq!(execution.node_states[&1], TaskNodeState::Failed);
+        assert_eq!(execution.node_states[&2], TaskNodeState::Failed);
     }
 
     #[test]
