@@ -316,6 +316,27 @@ impl CompiledTaskGraph {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TaskNodeState {
+    Pending,
+    Armed,
+    Ready,
+    Running,
+    Completed,
+    Failed,
+    Interrupted,
+    Returned,
+}
+
+impl TaskNodeState {
+    fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            Self::Completed | Self::Failed | Self::Interrupted | Self::Returned
+        )
+    }
+}
+
 pub struct TaskExecution {
     pub task: Arc<LoadedTaskImage>,
     pub graph: CompiledTaskGraph,
@@ -323,10 +344,9 @@ pub struct TaskExecution {
     pub arena: TaskArena,
     capabilities: CompiledCapabilityTable,
     ready: VecDeque<u32>,
-    armed: BTreeSet<u32>,
-    queued: BTreeSet<u32>,
+    node_states: BTreeMap<u32, TaskNodeState>,
+    remaining_dependencies: BTreeMap<u32, usize>,
     dependency_successors: BTreeMap<u32, Vec<u32>>,
-    completed: BTreeSet<u32>,
     output: Vec<u8>,
     failure: Option<String>,
     deadline: Instant,
@@ -374,8 +394,18 @@ impl TaskExecution {
         let entry = graph.entry;
         let mut ready = VecDeque::new();
         ready.push_back(entry);
-        let mut armed = BTreeSet::new();
-        armed.insert(entry);
+        let mut node_states = graph
+            .nodes
+            .keys()
+            .copied()
+            .map(|id| (id, TaskNodeState::Pending))
+            .collect::<BTreeMap<_, _>>();
+        node_states.insert(entry, TaskNodeState::Ready);
+        let remaining_dependencies = graph
+            .nodes
+            .iter()
+            .map(|(&id, node)| (id, node.dependencies.len()))
+            .collect::<BTreeMap<_, _>>();
         Ok(Self {
             task,
             graph,
@@ -383,10 +413,9 @@ impl TaskExecution {
             arena,
             capabilities,
             ready,
-            armed,
-            queued: BTreeSet::from([entry]),
+            node_states,
+            remaining_dependencies,
             dependency_successors,
-            completed: BTreeSet::new(),
             output: input.to_vec(),
             failure: None,
             deadline: Instant::now() + timeout,
@@ -409,21 +438,17 @@ impl TaskExecution {
         mut dispatch: impl FnMut(CtiNodeKind, &LoadedTaskImage, &[u8]) -> Result<Vec<u8>, String>,
     ) -> Result<Vec<u8>, String> {
         while let Some(id) = self.ready.pop_front() {
-            self.queued.remove(&id);
-            if self.completed.contains(&id) {
+            if self.node_states.get(&id) != Some(&TaskNodeState::Ready) {
                 return Err(format!("compiled CTI node {id} was scheduled twice"));
             }
+            self.node_states.insert(id, TaskNodeState::Running);
             let node = self
                 .graph
                 .nodes
                 .get(&id)
                 .ok_or_else(|| format!("CTI node {id} disappeared"))?
                 .clone();
-            if !node
-                .dependencies
-                .iter()
-                .all(|dep| self.completed.contains(dep))
-            {
+            if self.remaining_dependencies.get(&id).copied() != Some(0) {
                 return Err(format!(
                     "CTI scheduler queued node {id} before its dependencies completed"
                 ));
@@ -441,7 +466,7 @@ impl TaskExecution {
                         // The interrupted node is terminal for dependency purposes;
                         // its designated exceptional edge now owns continuation.
                         self.failure = Some(interruption.message().to_string());
-                        self.completed.insert(id);
+                        self.finish_node(id, TaskNodeState::Interrupted);
                         self.release_dependents(id);
                         self.arm(target);
                         continue;
@@ -455,11 +480,14 @@ impl TaskExecution {
                     // returning, but a terminal RETURN must never erase the
                     // pending error and publish a successful Task result.
                     if let Some(error) = self.failure.take() {
+                        self.finish_node(id, TaskNodeState::Failed);
                         return Err(error);
                     }
+                    self.finish_node(id, TaskNodeState::Returned);
                     return Ok(self.output.clone());
                 }
                 CtiNodeKind::Fail => {
+                    self.finish_node(id, TaskNodeState::Failed);
                     return Err(self
                         .failure
                         .take()
@@ -479,14 +507,14 @@ impl TaskExecution {
                                     .map_err(|e| e.to_string())?,
                             )
                             .map_err(|e| e.to_string())?;
-                        self.completed.insert(id);
+                        self.finish_node(id, TaskNodeState::Completed);
                         self.release_dependents(id);
                         if let Some(next) = node.success {
                             self.arm(next);
                         }
                     }
                     Err(error) => {
-                        self.completed.insert(id);
+                        self.finish_node(id, TaskNodeState::Failed);
                         self.release_dependents(id);
                         if let Some(next) = node.failure {
                             self.failure = Some(error);
@@ -501,32 +529,51 @@ impl TaskExecution {
         Err("compiled CTI execution terminated without RETURN".into())
     }
 
+    fn finish_node(&mut self, id: u32, state: TaskNodeState) {
+        let Some(current) = self.node_states.get_mut(&id) else {
+            return;
+        };
+        if !current.is_terminal() {
+            *current = state;
+        }
+    }
+
     /// Activate a node through an outcome edge or a completed dependency.
     /// Activation and dependency satisfaction are separate: a node is queued
     /// only after it is activated AND every declared dependency is complete.
     fn arm(&mut self, id: u32) {
-        self.armed.insert(id);
+        if let Some(state) = self.node_states.get_mut(&id) {
+            if *state == TaskNodeState::Pending {
+                *state = TaskNodeState::Armed;
+            }
+        }
         self.queue_if_ready(id);
     }
 
     fn release_dependents(&mut self, completed_id: u32) {
-        if let Some(dependents) = self.dependency_successors.get(&completed_id) {
-            for dependent in dependents.clone() {
-                self.arm(dependent);
+        let dependents = self
+            .dependency_successors
+            .get(&completed_id)
+            .cloned()
+            .unwrap_or_default();
+        for dependent in dependents {
+            if let Some(remaining) = self.remaining_dependencies.get_mut(&dependent) {
+                *remaining = remaining.saturating_sub(1);
             }
+            if let Some(state) = self.node_states.get_mut(&dependent) {
+                if *state == TaskNodeState::Pending {
+                    *state = TaskNodeState::Armed;
+                }
+            }
+            self.queue_if_ready(dependent);
         }
     }
 
     fn queue_if_ready(&mut self, id: u32) {
-        if self.armed.contains(&id)
-            && !self.completed.contains(&id)
-            && !self.queued.contains(&id)
-            && self.graph.nodes[&id]
-                .dependencies
-                .iter()
-                .all(|dependency| self.completed.contains(dependency))
-        {
-            self.queued.insert(id);
+        let ready = self.node_states.get(&id) == Some(&TaskNodeState::Armed)
+            && self.remaining_dependencies.get(&id).copied() == Some(0);
+        if ready {
+            self.node_states.insert(id, TaskNodeState::Ready);
             self.ready.push_back(id);
         }
     }
@@ -1090,10 +1137,10 @@ mod interruption_tests {
                 CtiNodeKind::WasmBlock,
             ]
         );
-        assert!(execution.completed.contains(&2));
-        assert!(execution.completed.contains(&3));
-        assert!(execution.completed.contains(&6));
-        assert!(!execution.queued.contains(&4));
+        assert_eq!(execution.node_states[&2], TaskNodeState::Completed);
+        assert_eq!(execution.node_states[&3], TaskNodeState::Completed);
+        assert_eq!(execution.node_states[&6], TaskNodeState::Completed);
+        assert_eq!(execution.node_states[&4], TaskNodeState::Returned);
     }
 
     #[test]
