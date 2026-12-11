@@ -282,6 +282,8 @@ impl OidIndex {
     /// Assigns a complete package export surface transactionally in-memory.
     /// Phase 3 owns the RPX caller that supplies canonical `lib_<package>...`
     /// export IDs; Phase 1 provides the reusable allocator/ownership primitive.
+    /// Low-level allocator for an unpinned in-memory index. Runtime package
+    /// upgrades must use the pin-aware package OID bridge instead.
     pub fn assign_package_exports(
         &mut self,
         name: impl Into<String>,
@@ -343,6 +345,8 @@ impl OidIndex {
         removed
     }
 
+    /// Low-level allocator for an unpinned in-memory index. Runtime package
+    /// reconciliation must use the pin-aware REL OID bridge instead.
     pub fn assign_rel_binding(&mut self, symbol: impl Into<String>) -> Result<u16, OidError> {
         let symbol = symbol.into();
         if let Some(existing) = self.rel_bindings.get(&symbol) {
