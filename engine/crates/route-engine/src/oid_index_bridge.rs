@@ -336,6 +336,35 @@ mod tests {
     }
 
     #[test]
+    fn unpinned_package_upgrade_keeps_oid_but_invalidates_its_record() {
+        let first_links = links("1.0.0", 'a', &["send"]);
+        let mut index = OidIndex::fresh();
+        reconcile_package_index(
+            &mut index,
+            &package_specs_from_links(&first_links).unwrap(),
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let old_oid = index.packages["mail"].exports["lib_mail_send"];
+        let old_generation = index.generation;
+
+        let second_links = links("2.0.0", 'b', &["send"]);
+        let delta = reconcile_package_index(
+            &mut index,
+            &package_specs_from_links(&second_links).unwrap(),
+            &BTreeSet::new(),
+        )
+        .unwrap();
+
+        assert_eq!(index.packages["mail"].exports["lib_mail_send"], old_oid);
+        assert!(delta.changed());
+        assert!(index.generation > old_generation);
+        assert!(delta.changed_oids.contains(&old_oid));
+        assert!(delta.materialize_oids.contains(&old_oid));
+        assert!(!delta.retired_oids.contains(&old_oid));
+    }
+
+    #[test]
     fn package_update_cannot_reuse_old_pinned_oid() {
         let first_links = links("1.0.0", 'a', &["send"]);
         let mut index = OidIndex::fresh();
