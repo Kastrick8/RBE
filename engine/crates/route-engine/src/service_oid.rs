@@ -367,10 +367,15 @@ impl OidIndex {
         if let Some(existing) = self.rel_bindings.get(&symbol) {
             return Ok(*existing);
         }
-        let oid = self.first_free_rel_oid()?;
-        self.rel_bindings.insert(symbol, oid);
-        self.generation = self.generation.saturating_add(1);
-        self.validate_structure()?;
+
+        // Keep failed validation from leaving a partially-mutated in-memory
+        // index that a later caller might accidentally persist.
+        let mut next = self.clone();
+        let oid = next.first_free_rel_oid()?;
+        next.rel_bindings.insert(symbol, oid);
+        next.generation = next.generation.saturating_add(1);
+        next.validate_structure()?;
+        *self = next;
         Ok(oid)
     }
 
@@ -1954,6 +1959,14 @@ mod tests {
         );
         assert_eq!(updated.version, "2.0.0");
         assert_eq!(updated.artifact_sha256, "c".repeat(64));
+    }
+
+    #[test]
+    fn invalid_rel_binding_does_not_mutate_the_index() {
+        let mut index = OidIndex::fresh();
+        let before = index.clone();
+        assert!(index.assign_rel_binding("  ").is_err());
+        assert_eq!(index, before);
     }
 
     #[test]
