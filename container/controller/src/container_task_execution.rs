@@ -483,7 +483,7 @@ impl TaskExecution {
                     return Err(self
                         .failure
                         .take()
-                        .unwrap_or_else(|| "compiled CTI FAIL node reached".into()))
+                        .unwrap_or_else(|| "compiled CTI FAIL node reached".into()));
                 }
                 kind => {
                     let result = dispatch(kind, &self.task, &self.output).and_then(|output| {
@@ -534,7 +534,9 @@ impl TaskExecution {
             .get_mut(&id)
             .ok_or_else(|| format!("CTI node {id} has no runtime state"))?;
         if *current != TaskNodeState::Running {
-            return Err(format!("CTI node {id} completed from invalid state {current:?}"));
+            return Err(format!(
+                "CTI node {id} completed from invalid state {current:?}"
+            ));
         }
         *current = state;
         Ok(())
