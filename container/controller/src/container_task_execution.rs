@@ -325,6 +325,7 @@ pub struct TaskExecution {
     ready: VecDeque<u32>,
     armed: BTreeSet<u32>,
     queued: BTreeSet<u32>,
+    dependency_successors: BTreeMap<u32, Vec<u32>>,
     completed: BTreeSet<u32>,
     output: Vec<u8>,
     failure: Option<String>,
@@ -346,6 +347,21 @@ impl TaskExecution {
         if resource_arena_limit > slot_arena_limit {
             return Err("CTI RESOURCE_POLICY arena limit exceeds SLOT_LAYOUT capacity".into());
         }
+        let mut dependency_successors = graph
+            .nodes
+            .keys()
+            .copied()
+            .map(|id| (id, Vec::new()))
+            .collect::<BTreeMap<_, _>>();
+        for node in graph.nodes.values() {
+            for dependency in &node.dependencies {
+                dependency_successors
+                    .get_mut(dependency)
+                    .expect("validated dependency has a graph node")
+                    .push(node.id);
+            }
+        }
+
         let mut slots = SlotTable::new(slot_count).map_err(|e| e.to_string())?;
         let mut arena = TaskArena::with_limit(resource_arena_limit).map_err(|e| e.to_string())?;
         let input_ref = arena.push(input).map_err(|e| e.to_string())?;
@@ -369,6 +385,7 @@ impl TaskExecution {
             ready,
             armed,
             queued: BTreeSet::from([entry]),
+            dependency_successors,
             completed: BTreeSet::new(),
             output: input.to_vec(),
             failure: None,
@@ -493,15 +510,10 @@ impl TaskExecution {
     }
 
     fn release_dependents(&mut self, completed_id: u32) {
-        let dependents = self
-            .graph
-            .nodes
-            .values()
-            .filter(|node| node.dependencies.contains(&completed_id))
-            .map(|node| node.id)
-            .collect::<Vec<_>>();
-        for dependent in dependents {
-            self.arm(dependent);
+        if let Some(dependents) = self.dependency_successors.get(&completed_id) {
+            for dependent in dependents.clone() {
+                self.arm(dependent);
+            }
         }
     }
 
