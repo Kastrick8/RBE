@@ -466,8 +466,8 @@ impl TaskExecution {
                         // The interrupted node is terminal for dependency purposes;
                         // its designated exceptional edge now owns continuation.
                         self.failure = Some(interruption.message().to_string());
-                        self.finish_node(id, TaskNodeState::Interrupted);
-                        self.release_dependents(id);
+                        self.finish_node(id, TaskNodeState::Interrupted)?;
+                        self.release_dependents(id)?;
                         self.arm(target);
                         continue;
                     }
@@ -480,14 +480,14 @@ impl TaskExecution {
                     // returning, but a terminal RETURN must never erase the
                     // pending error and publish a successful Task result.
                     if let Some(error) = self.failure.take() {
-                        self.finish_node(id, TaskNodeState::Failed);
+                        self.finish_node(id, TaskNodeState::Failed)?;
                         return Err(error);
                     }
-                    self.finish_node(id, TaskNodeState::Returned);
+                    self.finish_node(id, TaskNodeState::Returned)?;
                     return Ok(self.output.clone());
                 }
                 CtiNodeKind::Fail => {
-                    self.finish_node(id, TaskNodeState::Failed);
+                    self.finish_node(id, TaskNodeState::Failed)?;
                     return Err(self
                         .failure
                         .take()
@@ -507,15 +507,15 @@ impl TaskExecution {
                                     .map_err(|e| e.to_string())?,
                             )
                             .map_err(|e| e.to_string())?;
-                        self.finish_node(id, TaskNodeState::Completed);
-                        self.release_dependents(id);
+                        self.finish_node(id, TaskNodeState::Completed)?;
+                        self.release_dependents(id)?;
                         if let Some(next) = node.success {
                             self.arm(next);
                         }
                     }
                     Err(error) => {
-                        self.finish_node(id, TaskNodeState::Failed);
-                        self.release_dependents(id);
+                        self.finish_node(id, TaskNodeState::Failed)?;
+                        self.release_dependents(id)?;
                         if let Some(next) = node.failure {
                             self.failure = Some(error);
                             self.arm(next);
@@ -529,13 +529,16 @@ impl TaskExecution {
         Err("compiled CTI execution terminated without RETURN".into())
     }
 
-    fn finish_node(&mut self, id: u32, state: TaskNodeState) {
-        let Some(current) = self.node_states.get_mut(&id) else {
-            return;
-        };
-        if !current.is_terminal() {
-            *current = state;
+    fn finish_node(&mut self, id: u32, state: TaskNodeState) -> Result<(), String> {
+        let current = self
+            .node_states
+            .get_mut(&id)
+            .ok_or_else(|| format!("CTI node {id} has no runtime state"))?;
+        if *current != TaskNodeState::Running {
+            return Err(format!("CTI node {id} completed from invalid state {current:?}"));
         }
+        *current = state;
+        Ok(())
     }
 
     /// Activate a node through an outcome edge or a completed dependency.
@@ -550,16 +553,23 @@ impl TaskExecution {
         self.queue_if_ready(id);
     }
 
-    fn release_dependents(&mut self, completed_id: u32) {
+    fn release_dependents(&mut self, completed_id: u32) -> Result<(), String> {
         let dependents = self
             .dependency_successors
             .get(&completed_id)
             .cloned()
             .unwrap_or_default();
         for dependent in dependents {
-            if let Some(remaining) = self.remaining_dependencies.get_mut(&dependent) {
-                *remaining = remaining.saturating_sub(1);
+            let remaining = self
+                .remaining_dependencies
+                .get_mut(&dependent)
+                .ok_or_else(|| format!("CTI node {dependent} has no dependency counter"))?;
+            if *remaining == 0 {
+                return Err(format!(
+                    "CTI dependency counter underflow for node {dependent}"
+                ));
             }
+            *remaining -= 1;
             if let Some(state) = self.node_states.get_mut(&dependent) {
                 if *state == TaskNodeState::Pending {
                     *state = TaskNodeState::Armed;
@@ -567,6 +577,7 @@ impl TaskExecution {
             }
             self.queue_if_ready(dependent);
         }
+        Ok(())
     }
 
     fn queue_if_ready(&mut self, id: u32) {
