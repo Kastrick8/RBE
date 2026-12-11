@@ -291,7 +291,7 @@ impl OidIndex {
     ) -> Result<PackageOidOwner, OidError> {
         let name = name.into();
         let mut next = self.clone();
-        next.packages.remove(&name);
+        let previous = next.packages.remove(&name);
 
         let mut requested = export_ids.into_iter().collect::<Vec<_>>();
         requested.sort();
@@ -304,19 +304,38 @@ impl OidIndex {
             )));
         }
 
-        let used = next
+        // Keep OIDs for exports whose canonical IDs survived this package
+        // update. Reallocating the whole surface would needlessly invalidate
+        // every dependent service when only one export was added or removed.
+        let mut used = next
             .packages
             .values()
             .flat_map(|owner| owner.owned_oids.iter().copied())
             .collect::<BTreeSet<_>>();
-        let mut free = (OID_PACKAGE_START..=OID_PACKAGE_END).filter(|oid| !used.contains(oid));
-
         let mut owned_oids = BTreeSet::new();
         let mut exports = BTreeMap::new();
+        if let Some(previous) = &previous {
+            for export_id in &requested {
+                if let Some(oid) = previous.exports.get(export_id) {
+                    if !used.insert(*oid) {
+                        return Err(OidError::Invariant(format!(
+                            "package {name:?} retained export {export_id:?} collides at OID {oid}"
+                        )));
+                    }
+                    owned_oids.insert(*oid);
+                    exports.insert(export_id.clone(), *oid);
+                }
+            }
+        }
+
         for export_id in requested {
-            let oid = free
-                .next()
+            if exports.contains_key(&export_id) {
+                continue;
+            }
+            let oid = (OID_PACKAGE_START..=OID_PACKAGE_END)
+                .find(|oid| !used.contains(oid))
                 .ok_or(OidError::Exhausted("20086..30456 package"))?;
+            used.insert(oid);
             owned_oids.insert(oid);
             exports.insert(export_id, oid);
         }
@@ -1885,6 +1904,56 @@ mod tests {
         let bytes = index.to_bytes().unwrap();
         let decoded = OidIndex::from_bytes(&bytes).unwrap();
         assert_eq!(decoded, index);
+    }
+
+    #[test]
+    fn package_update_preserves_oids_for_unchanged_exports() {
+        let mut index = OidIndex::fresh();
+        let original = index
+            .assign_package_exports(
+                "mail",
+                "1.0.0",
+                "a".repeat(64),
+                vec!["lib_mail".into(), "lib_mail_send".into()],
+            )
+            .unwrap();
+        let archive = index
+            .assign_package_exports(
+                "archive",
+                "1.0.0",
+                "b".repeat(64),
+                vec!["lib_archive".into()],
+            )
+            .unwrap();
+
+        let updated = index
+            .assign_package_exports(
+                "mail",
+                "2.0.0",
+                "c".repeat(64),
+                vec![
+                    "lib_mail".into(),
+                    "lib_mail_receive".into(),
+                    "lib_mail_send".into(),
+                ],
+            )
+            .unwrap();
+
+        assert_eq!(updated.exports["lib_mail"], original.exports["lib_mail"]);
+        assert_eq!(
+            updated.exports["lib_mail_send"],
+            original.exports["lib_mail_send"]
+        );
+        assert_eq!(
+            archive.exports["lib_archive"],
+            OID_PACKAGE_START + 2
+        );
+        assert_eq!(
+            updated.exports["lib_mail_receive"],
+            OID_PACKAGE_START + 3
+        );
+        assert_eq!(updated.version, "2.0.0");
+        assert_eq!(updated.artifact_sha256, "c".repeat(64));
     }
 
     #[test]
