@@ -426,7 +426,7 @@ impl TaskExecution {
     pub fn run(
         &mut self,
         cancelled: &AtomicBool,
-        mut dispatch: impl FnMut(CtiNodeKind, &LoadedTaskImage, &[u8]) -> Result<Vec<u8>, String>,
+        mut dispatch: impl FnMut(&TaskGraphNode, &LoadedTaskImage, &[u8]) -> Result<Vec<u8>, String>,
     ) -> Result<Vec<u8>, String> {
         while let Some(id) = self.ready.pop_front() {
             if self.node_states.get(&id) != Some(&TaskNodeState::Ready) {
@@ -490,7 +490,7 @@ impl TaskExecution {
                         .unwrap_or_else(|| "compiled CTI FAIL node reached".into()));
                 }
                 kind => {
-                    let result = dispatch(kind, &self.task, &self.output).and_then(|output| {
+                    let result = dispatch(&node, &self.task, &self.output).and_then(|output| {
                         if output.len() > container_ipc::MAX_EXECUTION_OUTPUT_BYTES {
                             Err("Task output exceeds Controller IPC limit".into())
                         } else {
@@ -1208,8 +1208,8 @@ mod interruption_tests {
         let mut dispatched = Vec::new();
 
         let output = execution
-            .run(&cancelled, |kind, _, input| {
-                dispatched.push(kind);
+            .run(&cancelled, |node, _, input| {
+                dispatched.push(node.id);
                 Ok(input.to_vec())
             })
             .unwrap();
@@ -1217,13 +1217,7 @@ mod interruption_tests {
         assert_eq!(output, b"input");
         assert_eq!(
             dispatched,
-            vec![
-                CtiNodeKind::WasmBlock,
-                CtiNodeKind::ServiceCall,
-                CtiNodeKind::QuickDb,
-                CtiNodeKind::CapabilityCall,
-                CtiNodeKind::WasmBlock,
-            ]
+            vec![0, 1, 2, 6, 3]
         );
         assert_eq!(execution.node_states[&2], TaskNodeState::Completed);
         assert_eq!(execution.node_states[&3], TaskNodeState::Completed);
