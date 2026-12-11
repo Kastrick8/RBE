@@ -497,6 +497,33 @@ impl TaskExecution {
                             Ok(output)
                         }
                     });
+
+                    // A synchronous adapter cannot be preempted here, but an
+                    // interruption raised while it was running must still use
+                    // this node's exceptional edge before its success/failure
+                    // result is committed.
+                    if !self.interruption_routed {
+                        if let Some(interruption) = detect_interruption(
+                            cancelled.load(Ordering::Acquire),
+                            Instant::now() >= self.deadline,
+                        ) {
+                            self.interruption_routed = true;
+                            if let Some(target) = interruption.edge(&node) {
+                                self.failure
+                                    .get_or_insert_with(|| interruption.message().to_string());
+                                self.finish_node(id, TaskNodeState::Interrupted)?;
+                                self.release_dependents(id)?;
+                                self.arm(target);
+                                continue;
+                            }
+                            self.finish_node(id, TaskNodeState::Interrupted)?;
+                            return Err(self
+                                .failure
+                                .take()
+                                .unwrap_or_else(|| interruption.message().to_string()));
+                        }
+                    }
+
                     match result {
                         Ok(output) => {
                             // Do not publish a node's output until it has been
