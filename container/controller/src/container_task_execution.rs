@@ -437,13 +437,11 @@ impl TaskExecution {
             }
             match node.kind {
                 CtiNodeKind::Return => {
-                    // An interruption handler may perform cleanup, but it must
-                    // never turn cancellation or timeout into a successful Task.
-                    if self.interruption_routed {
-                        return Err(self
-                            .failure
-                            .take()
-                            .unwrap_or_else(|| "Task execution interrupted".into()));
+                    // Failure/cancellation handlers may perform cleanup before
+                    // returning, but a terminal RETURN must never erase the
+                    // pending error and publish a successful Task result.
+                    if let Some(error) = self.failure.take() {
+                        return Err(error);
                     }
                     return Ok(self.output.clone());
                 },
@@ -895,6 +893,17 @@ mod interruption_tests {
     #[test]
     fn run_preserves_dispatch_error_through_a_fail_edge() {
         let task = task_with_edges(None, None, Some(1), CtiNodeKind::Fail, false);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let error = execution
+            .run(&cancelled, |_, _, _| Err("WASM dispatch failed".into()))
+            .unwrap_err();
+        assert_eq!(error, "WASM dispatch failed");
+    }
+
+    #[test]
+    fn run_does_not_turn_dispatch_failure_into_success_after_return_edge() {
+        let task = task_with_edges(None, None, Some(1), CtiNodeKind::Return, false);
         let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
         let cancelled = AtomicBool::new(false);
         let error = execution
