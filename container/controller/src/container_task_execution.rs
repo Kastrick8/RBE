@@ -355,10 +355,11 @@ impl TaskExecution {
                 Slot::arena(SlotType::Bytes, input_ref).map_err(|e| e.to_string())?,
             )
             .map_err(|e| e.to_string())?;
+        let entry = graph.entry;
         let mut ready = VecDeque::new();
-        ready.push_back(graph.entry);
+        ready.push_back(entry);
         let mut armed = BTreeSet::new();
-        armed.insert(graph.entry);
+        armed.insert(entry);
         Ok(Self {
             task,
             graph,
@@ -367,7 +368,7 @@ impl TaskExecution {
             capabilities,
             ready,
             armed,
-            queued: BTreeSet::from([graph.entry]),
+            queued: BTreeSet::from([entry]),
             completed: BTreeSet::new(),
             output: input.to_vec(),
             failure: None,
