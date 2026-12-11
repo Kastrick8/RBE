@@ -1949,14 +1949,8 @@ mod tests {
             updated.exports["lib_mail_send"],
             original.exports["lib_mail_send"]
         );
-        assert_eq!(
-            archive.exports["lib_archive"],
-            OID_PACKAGE_START + 2
-        );
-        assert_eq!(
-            updated.exports["lib_mail_receive"],
-            OID_PACKAGE_START + 3
-        );
+        assert_eq!(archive.exports["lib_archive"], OID_PACKAGE_START + 2);
+        assert_eq!(updated.exports["lib_mail_receive"], OID_PACKAGE_START + 3);
         assert_eq!(updated.version, "2.0.0");
         assert_eq!(updated.artifact_sha256, "c".repeat(64));
     }
