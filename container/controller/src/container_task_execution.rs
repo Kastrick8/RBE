@@ -499,10 +499,12 @@ impl TaskExecution {
                     });
                     match result {
                         Ok(output) => {
-                            self.output = output;
+                            // Do not publish a node's output until it has been
+                            // staged successfully. A failure handler must see the
+                            // last committed output, not bytes from a failed node.
                             let staged = (|| {
                                 let location =
-                                    self.arena.push(&self.output).map_err(|e| e.to_string())?;
+                                    self.arena.push(&output).map_err(|e| e.to_string())?;
                                 let output_slot = Slot::arena(SlotType::Bytes, location)
                                     .map_err(|e| e.to_string())?;
                                 self.slots.set(1, output_slot).map_err(|e| e.to_string())?;
@@ -510,6 +512,7 @@ impl TaskExecution {
                             })();
                             match staged {
                                 Ok(()) => {
+                                    self.output = output;
                                     self.finish_node(id, TaskNodeState::Completed)?;
                                     self.release_dependents(id)?;
                                     if let Some(next) = node.success {
