@@ -711,7 +711,7 @@ mod tests {
     fn changed_package_artifact_reassigns_unpinned_export_oids() {
         let first = reconcile_package_oids(
             &BTreeMap::new(),
-            &[package("1.0.0", 'a', &["send", "receive"])],
+            &[package("1.0.0", 'a', &["receive", "send"])],
             &BTreeSet::new(),
         )
         .unwrap();
