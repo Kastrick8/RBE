@@ -1057,6 +1057,67 @@ mod interruption_tests {
     }
 
     #[test]
+    fn run_routes_cancellation_raised_during_dispatch_from_the_running_node() {
+        let task = task_with_nodes(vec![
+            TaskGraphNode {
+                id: 0,
+                kind: CtiNodeKind::WasmBlock,
+                dependencies: BTreeSet::new(),
+                success: Some(3),
+                failure: None,
+                timeout: None,
+                cancelled: Some(1),
+            },
+            TaskGraphNode {
+                id: 1,
+                kind: CtiNodeKind::ServiceCall,
+                dependencies: BTreeSet::from([0]),
+                success: Some(2),
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 2,
+                kind: CtiNodeKind::Return,
+                dependencies: BTreeSet::from([1]),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 3,
+                kind: CtiNodeKind::Return,
+                dependencies: BTreeSet::new(),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        ]);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let mut dispatched = Vec::new();
+        let error = execution
+            .run(&cancelled, |node, _, input| {
+                dispatched.push(node.id);
+                if node.id == 0 {
+                    cancelled.store(true, Ordering::Release);
+                    Ok(b"late-success".to_vec())
+                } else {
+                    Ok(input.to_vec())
+                }
+            })
+            .unwrap_err();
+
+        assert_eq!(error, "Task execution cancelled");
+        assert_eq!(dispatched, vec![0, 1]);
+        assert_eq!(execution.node_states[&0], TaskNodeState::Interrupted);
+        assert_eq!(execution.node_states[&3], TaskNodeState::Pending);
+    }
+
+    #[test]
     fn run_rejects_successful_return_after_timeout_edge() {
         let task = task_with_edges(Some(1), None, None, CtiNodeKind::Return, false);
         let mut execution = TaskExecution::new(task, b"input", Duration::ZERO).unwrap();
