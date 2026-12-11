@@ -495,31 +495,32 @@ impl TaskExecution {
                     });
                     match result {
                         Ok(output) => {
-                        self.output = output;
-                        let location = self.arena.push(&self.output).map_err(|e| e.to_string())?;
-                        self.slots
-                            .set(
-                                1,
-                                Slot::arena(SlotType::Bytes, location)
-                                    .map_err(|e| e.to_string())?,
-                            )
-                            .map_err(|e| e.to_string())?;
-                        self.finish_node(id, TaskNodeState::Completed)?;
-                        self.release_dependents(id)?;
-                        if let Some(next) = node.success {
-                            self.arm(next);
+                            self.output = output;
+                            let location =
+                                self.arena.push(&self.output).map_err(|e| e.to_string())?;
+                            self.slots
+                                .set(
+                                    1,
+                                    Slot::arena(SlotType::Bytes, location)
+                                        .map_err(|e| e.to_string())?,
+                                )
+                                .map_err(|e| e.to_string())?;
+                            self.finish_node(id, TaskNodeState::Completed)?;
+                            self.release_dependents(id)?;
+                            if let Some(next) = node.success {
+                                self.arm(next);
+                            }
                         }
-                    }
-                    Err(error) => {
-                        self.finish_node(id, TaskNodeState::Failed)?;
-                        self.release_dependents(id)?;
-                        if let Some(next) = node.failure {
-                            self.failure = Some(error);
-                            self.arm(next);
-                        } else {
-                            return Err(error);
+                        Err(error) => {
+                            self.finish_node(id, TaskNodeState::Failed)?;
+                            self.release_dependents(id)?;
+                            if let Some(next) = node.failure {
+                                self.failure = Some(error);
+                                self.arm(next);
+                            } else {
+                                return Err(error);
+                            }
                         }
-                    }
                     }
                 }
             }
