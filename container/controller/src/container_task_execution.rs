@@ -485,11 +485,16 @@ impl TaskExecution {
                         .take()
                         .unwrap_or_else(|| "compiled CTI FAIL node reached".into()))
                 }
-                kind => match dispatch(kind, &self.task, &self.output) {
-                    Ok(output) => {
+                kind => {
+                    let result = dispatch(kind, &self.task, &self.output).and_then(|output| {
                         if output.len() > container_ipc::MAX_EXECUTION_OUTPUT_BYTES {
-                            return Err("Task output exceeds Controller IPC limit".into());
+                            Err("Task output exceeds Controller IPC limit".into())
+                        } else {
+                            Ok(output)
                         }
+                    });
+                    match result {
+                        Ok(output) => {
                         self.output = output;
                         let location = self.arena.push(&self.output).map_err(|e| e.to_string())?;
                         self.slots
@@ -515,7 +520,8 @@ impl TaskExecution {
                             return Err(error);
                         }
                     }
-                },
+                    }
+                }
             }
         }
         Err("compiled CTI execution terminated without RETURN".into())
