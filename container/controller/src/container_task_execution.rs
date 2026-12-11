@@ -1162,6 +1162,55 @@ mod interruption_tests {
     }
 
     #[test]
+    fn failed_output_staging_does_not_replace_the_last_committed_output() {
+        let task = task_with_nodes(vec![
+            TaskGraphNode {
+                id: 0,
+                kind: CtiNodeKind::WasmBlock,
+                dependencies: BTreeSet::new(),
+                success: None,
+                failure: Some(1),
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 1,
+                kind: CtiNodeKind::ServiceCall,
+                dependencies: BTreeSet::from([0]),
+                success: Some(2),
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 2,
+                kind: CtiNodeKind::Return,
+                dependencies: BTreeSet::from([1]),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        ]);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let mut handler_input = None;
+        let error = execution
+            .run(&cancelled, |node, _, input| {
+                if node.id == 0 {
+                    Ok(vec![0; 2048])
+                } else {
+                    handler_input = Some(input.to_vec());
+                    Ok(input.to_vec())
+                }
+            })
+            .unwrap_err();
+
+        assert!(error.to_lowercase().contains("arena"));
+        assert_eq!(handler_input.as_deref(), Some(&b"input"[..]));
+    }
+
+    #[test]
     fn run_preserves_dispatch_error_through_a_fail_edge() {
         let task = task_with_edges(None, None, Some(1), CtiNodeKind::Fail, false);
         let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
