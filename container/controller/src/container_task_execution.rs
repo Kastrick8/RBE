@@ -496,36 +496,48 @@ impl TaskExecution {
                     match result {
                         Ok(output) => {
                             self.output = output;
-                            let location =
-                                self.arena.push(&self.output).map_err(|e| e.to_string())?;
-                            self.slots
-                                .set(
-                                    1,
-                                    Slot::arena(SlotType::Bytes, location)
-                                        .map_err(|e| e.to_string())?,
-                                )
-                                .map_err(|e| e.to_string())?;
-                            self.finish_node(id, TaskNodeState::Completed)?;
-                            self.release_dependents(id)?;
-                            if let Some(next) = node.success {
-                                self.arm(next);
+                            let staged = (|| {
+                                let location =
+                                    self.arena.push(&self.output).map_err(|e| e.to_string())?;
+                                let output_slot = Slot::arena(SlotType::Bytes, location)
+                                    .map_err(|e| e.to_string())?;
+                                self.slots.set(1, output_slot).map_err(|e| e.to_string())?;
+                                Ok::<(), String>(())
+                            })();
+                            match staged {
+                                Ok(()) => {
+                                    self.finish_node(id, TaskNodeState::Completed)?;
+                                    self.release_dependents(id)?;
+                                    if let Some(next) = node.success {
+                                        self.arm(next);
+                                    }
+                                }
+                                Err(error) => self.route_failure(id, &node, error)?,
                             }
                         }
-                        Err(error) => {
-                            self.finish_node(id, TaskNodeState::Failed)?;
-                            self.release_dependents(id)?;
-                            if let Some(next) = node.failure {
-                                self.failure = Some(error);
-                                self.arm(next);
-                            } else {
-                                return Err(error);
-                            }
-                        }
+                        Err(error) => self.route_failure(id, &node, error)?,
                     }
                 }
             }
         }
         Err("compiled CTI execution terminated without RETURN".into())
+    }
+
+    fn route_failure(
+        &mut self,
+        id: u32,
+        node: &TaskGraphNode,
+        error: String,
+    ) -> Result<(), String> {
+        self.finish_node(id, TaskNodeState::Failed)?;
+        self.release_dependents(id)?;
+        if let Some(next) = node.failure {
+            self.failure = Some(error);
+            self.arm(next);
+            Ok(())
+        } else {
+            Err(error)
+        }
     }
 
     fn finish_node(&mut self, id: u32, state: TaskNodeState) -> Result<(), String> {
@@ -1048,6 +1060,19 @@ mod interruption_tests {
             })
             .unwrap_err();
         assert_eq!(error, "Task execution cancelled");
+    }
+
+    #[test]
+    fn run_routes_arena_exhaustion_through_the_failure_edge() {
+        let task = task_with_edges(None, None, Some(1), CtiNodeKind::Fail, false);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let error = execution
+            .run(&cancelled, |_, _, _| Ok(vec![0; 2048]))
+            .unwrap_err();
+        assert!(error.to_lowercase().contains("arena"));
+        assert_eq!(execution.node_states[&0], TaskNodeState::Failed);
+        assert_eq!(execution.node_states[&1], TaskNodeState::Failed);
     }
 
     #[test]
