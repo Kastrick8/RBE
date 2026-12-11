@@ -1251,10 +1251,7 @@ mod interruption_tests {
             .unwrap();
 
         assert_eq!(output, b"input");
-        assert_eq!(
-            dispatched,
-            vec![0, 1, 2, 6, 3]
-        );
+        assert_eq!(dispatched, vec![0, 1, 2, 6, 3]);
         assert_eq!(execution.node_states[&2], TaskNodeState::Completed);
         assert_eq!(execution.node_states[&3], TaskNodeState::Completed);
         assert_eq!(execution.node_states[&6], TaskNodeState::Completed);
