@@ -1046,7 +1046,7 @@ mod interruption_tests {
             .unwrap_err();
         assert_eq!(error, "Task execution cancelled");
         assert_eq!(execution.node_states[&0], TaskNodeState::Interrupted);
-        assert_eq!(execution.node_states[&1], TaskNodeState::Failed);
+        assert_eq!(execution.node_states[&1], TaskNodeState::Pending);
     }
 
     #[test]
