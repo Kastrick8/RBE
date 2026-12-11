@@ -489,7 +489,7 @@ impl TaskExecution {
                         .take()
                         .unwrap_or_else(|| "compiled CTI FAIL node reached".into()));
                 }
-                kind => {
+                _kind => {
                     let result = dispatch(&node, &self.task, &self.output).and_then(|output| {
                         if output.len() > container_ipc::MAX_EXECUTION_OUTPUT_BYTES {
                             Err("Task output exceeds Controller IPC limit".into())
