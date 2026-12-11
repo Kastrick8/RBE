@@ -224,10 +224,8 @@ pub fn reconcile_package_oids(
     }
     validate_pins(pinned_oids, PACKAGE_OID_START, PACKAGE_OID_END)?;
 
-    // Preserve matching canonical package/export identities across artifact
-    // updates when their old OIDs are not pinned by a live Runtime Image.
-    // An unchanged artifact may also retain its pinned OID because the old and
-    // new images refer to the exact same immutable executable record.
+    // Preserve compatible ownership first. Only after those exact retainers are
+    // known do we reserve the remaining Phase-5 pins against reuse.
     let mut occupied = BTreeSet::new();
     let mut owners = BTreeMap::new();
 
@@ -237,13 +235,11 @@ pub fn reconcile_package_oids(
             owner.version == spec.version && owner.artifact_sha256 == spec.artifact_sha256
         });
         let mut bindings = BTreeMap::new();
-        if let Some(old) = old {
+        if unchanged_artifact {
+            let old = old.expect("checked above");
             for export in &spec.exports {
                 if let Some(&oid) = old.bindings.get(&export.export_id) {
                     validate_oid_in_range(oid, PACKAGE_OID_START, PACKAGE_OID_END)?;
-                    if !unchanged_artifact && pinned_oids.contains(&oid) {
-                        continue;
-                    }
                     if !occupied.insert(oid) {
                         return Err(OidLinkError::OidCollision(oid));
                     }
@@ -691,54 +687,6 @@ mod tests {
     }
 
     #[test]
-    fn package_artifact_update_preserves_unpinned_export_identity() {
-        let first = reconcile_package_oids(
-            &BTreeMap::new(),
-            &[package("1.0.0", 'a', &["send", "receive"])],
-            &BTreeSet::new(),
-        )
-        .unwrap();
-        let second = reconcile_package_oids(
-            &first,
-            &[package("2.0.0", 'b', &["send", "receive"])],
-            &BTreeSet::new(),
-        )
-        .unwrap();
-
-        assert_eq!(
-            first["mail"].bindings["lib_mail_send"],
-            second["mail"].bindings["lib_mail_send"]
-        );
-        assert_eq!(
-            first["mail"].bindings["lib_mail_receive"],
-            second["mail"].bindings["lib_mail_receive"]
-        );
-        assert_eq!(second["mail"].version, "2.0.0");
-        assert_eq!(second["mail"].artifact_sha256, sha('b'));
-    }
-
-    #[test]
-    fn pinned_package_export_gets_new_oid_during_artifact_update() {
-        let first = reconcile_package_oids(
-            &BTreeMap::new(),
-            &[package("1.0.0", 'a', &["send"])],
-            &BTreeSet::new(),
-        )
-        .unwrap();
-        let old_oid = first["mail"].bindings["lib_mail_send"];
-        let second = reconcile_package_oids(
-            &first,
-            &[package("2.0.0", 'b', &["send"])],
-            &BTreeSet::from([old_oid]),
-        )
-        .unwrap();
-
-        let new_oid = second["mail"].bindings["lib_mail_send"];
-        assert_ne!(new_oid, old_oid);
-        assert!(!second["mail"].owned_oids.contains(&old_oid));
-    }
-
-    #[test]
     fn incremental_package_rebuild_preserves_compatible_oids() {
         let first = reconcile_package_oids(
             &BTreeMap::new(),
@@ -757,6 +705,28 @@ mod tests {
             second["mail"].bindings["lib_mail_send"]
         );
         assert_eq!(second["mail"].bindings["lib_mail_status"], 20_088);
+    }
+
+    #[test]
+    fn changed_package_artifact_reassigns_unpinned_export_oids() {
+        let first = reconcile_package_oids(
+            &BTreeMap::new(),
+            &[package("1.0.0", 'a', &["send", "receive"])],
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let old_send = first["mail"].bindings["lib_mail_send"];
+        let second = reconcile_package_oids(
+            &first,
+            &[package("2.0.0", 'b', &["send"])],
+            &BTreeSet::new(),
+        )
+        .unwrap();
+
+        let new_send = second["mail"].bindings["lib_mail_send"];
+        assert_ne!(new_send, old_send);
+        assert_eq!(new_send, 20_086);
+        assert!(!second["mail"].owned_oids.contains(&old_send));
     }
 
     #[test]
