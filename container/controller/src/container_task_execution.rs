@@ -436,7 +436,17 @@ impl TaskExecution {
                 }
             }
             match node.kind {
-                CtiNodeKind::Return => return Ok(self.output.clone()),
+                CtiNodeKind::Return => {
+                    // An interruption handler may perform cleanup, but it must
+                    // never turn cancellation or timeout into a successful Task.
+                    if self.interruption_routed {
+                        return Err(self
+                            .failure
+                            .take()
+                            .unwrap_or_else(|| "Task execution interrupted".into()));
+                    }
+                    return Ok(self.output.clone());
+                },
                 CtiNodeKind::Fail => {
                     return Err(self
                         .failure
@@ -831,29 +841,29 @@ mod interruption_tests {
     }
 
     #[test]
-    fn run_executes_the_compiled_cancellation_edge() {
+    fn run_rejects_successful_return_after_cancellation_edge() {
         let task = task_with_edges(None, Some(1), None, CtiNodeKind::Return, false);
         let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
         let cancelled = AtomicBool::new(true);
-        let output = execution
+        let error = execution
             .run(&cancelled, |_, _, _| {
                 panic!("interrupted WASM node must not dispatch")
             })
-            .unwrap();
-        assert_eq!(output, b"input");
+            .unwrap_err();
+        assert_eq!(error, "Task execution cancelled");
     }
 
     #[test]
-    fn run_executes_the_compiled_timeout_edge() {
+    fn run_rejects_successful_return_after_timeout_edge() {
         let task = task_with_edges(Some(1), None, None, CtiNodeKind::Return, false);
         let mut execution = TaskExecution::new(task, b"input", Duration::ZERO).unwrap();
         let cancelled = AtomicBool::new(false);
-        let output = execution
+        let error = execution
             .run(&cancelled, |_, _, _| {
                 panic!("timed-out WASM node must not dispatch")
             })
-            .unwrap();
-        assert_eq!(output, b"input");
+            .unwrap_err();
+        assert_eq!(error, "Task execution deadline exceeded");
     }
 
     #[test]
