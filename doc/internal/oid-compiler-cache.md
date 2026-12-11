@@ -57,7 +57,7 @@ Capabilities stay separate from identity: having an OID never grants a package p
 
 A sparse OID record can contain target-local machine-code bytes plus relocation/link metadata. RELC generates those fragments for the current build target. Service assembly then reads only the OIDs required by that Service, patches the RELC-provided relocations, and writes a disposable native cache artifact under the Service compiler cache.
 
-Unsupported REL semantics remain explicit fallback; RBE must not generate fake machine code merely to make an OID look native.
+Unsupported REL semantics remain explicit fallback; RBE must not generate fake machine code merely to make an OID look native. The current native Service subset includes zero-argument Boolean public exports and zero-argument Boolean lifecycle hooks, and selection is permitted only when the worker host matches the Runtime Image OS, architecture, pointer width, and endianness. Parameterized lifecycle hooks, capability crossings, linked-call dependencies, and non-Boolean bodies keep the complete Service on the evaluator path.
 
 ## Diagnostics
 
@@ -106,3 +106,7 @@ A Runtime Image pins the OID/index generation and native Service identities it w
 Native OIDs are the fast compiled path. Library Host is the bounded external-runtime path. A package operation may eventually lower entirely to native code, or its native fragment may bridge to an approved managed runtime. The OID number itself never bypasses Library Host, Vault, package verification, or capability authorization.
 
 See [`library-host.md`](library-host.md) and [`relc.md`](../relc.md).
+
+## OID record dependency and relocation validation
+
+OID record v1 validation rejects self-dependencies, duplicate dependencies, and dependencies that point at the DONE/END_PACKAGE sentinels or the reserved core range. A `REL32_TO_OID` patch must target an OID present in that record's declared dependency closure and its full four-byte patch must fit inside the machine-code fragment. An `ABS64_TO_DATA` patch must use the data-base target marker (OID 0) and fit eight bytes. Supported patch ranges may not overlap. A nonempty fragment's entry offset must point to an actual byte; an empty descriptor may only use entry offset zero. Relocation classes whose v1 patch width/semantics are not defined remain preserved by the record codec but are still rejected by the service assembler adapter.

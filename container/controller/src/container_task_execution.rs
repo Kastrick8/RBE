@@ -7,16 +7,46 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use container_ipc::{
-    CtiNodeKind, CtiSectionKind, Slot, SlotTable, SlotType, TaskArena, CTI_MAX_ARENA_BYTES,
-    CTI_MAX_SLOTS,
-};
+use container_ipc::{CtiNodeKind, CtiSectionKind, Slot, SlotTable, SlotType, TaskArena};
 
+use crate::CompiledCapabilityTable;
 use crate::LoadedTaskImage;
 
 const CTI_PAYLOAD_VERSION: u16 = 1;
 const NO_EDGE: u32 = u32::MAX;
 const MAX_GRAPH_NODES: usize = 16_384;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TaskInterruption {
+    Cancelled,
+    Timeout,
+}
+
+impl TaskInterruption {
+    fn edge(self, node: &TaskGraphNode) -> Option<u32> {
+        match self {
+            Self::Cancelled => node.cancelled,
+            Self::Timeout => node.timeout,
+        }
+    }
+
+    fn message(self) -> &'static str {
+        match self {
+            Self::Cancelled => "Task execution cancelled",
+            Self::Timeout => "Task execution deadline exceeded",
+        }
+    }
+}
+
+fn detect_interruption(cancelled: bool, deadline_elapsed: bool) -> Option<TaskInterruption> {
+    if cancelled {
+        Some(TaskInterruption::Cancelled)
+    } else if deadline_elapsed {
+        Some(TaskInterruption::Timeout)
+    } else {
+        None
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct TaskGraphNode {
@@ -97,6 +127,9 @@ impl CompiledTaskGraph {
         if !nodes.contains_key(&entry) {
             return Err("CTI GRAPH does not contain its entry".into());
         }
+        if !nodes[&entry].dependencies.is_empty() {
+            return Err("CTI GRAPH entry node cannot have dependencies".into());
+        }
         for node in nodes.values() {
             for id in node.dependencies.iter().copied().chain(
                 [node.success, node.failure, node.timeout, node.cancelled]
@@ -138,7 +171,82 @@ impl CompiledTaskGraph {
         for id in nodes.keys().copied() {
             visit(id, &nodes, &mut visiting, &mut visited)?;
         }
+
+        // Dependencies form a separate scheduling DAG from success/failure
+        // activation edges. Reject dependency cycles at load time rather than
+        // waiting for the scheduler to discover an unsatisfied queue.
+        fn visit_dependencies(
+            id: u32,
+            nodes: &BTreeMap<u32, TaskGraphNode>,
+            visiting: &mut BTreeSet<u32>,
+            visited: &mut BTreeSet<u32>,
+        ) -> Result<(), String> {
+            if visited.contains(&id) {
+                return Ok(());
+            }
+            if !visiting.insert(id) {
+                return Err(format!(
+                    "CTI dependency graph contains a cycle at node {id}"
+                ));
+            }
+            for dependency in &nodes[&id].dependencies {
+                visit_dependencies(*dependency, nodes, visiting, visited)?;
+            }
+            visiting.remove(&id);
+            visited.insert(id);
+            Ok(())
+        }
+        let mut dependency_visiting = BTreeSet::new();
+        let mut dependency_visited = BTreeSet::new();
+        for id in nodes.keys().copied() {
+            visit_dependencies(
+                id,
+                &nodes,
+                &mut dependency_visiting,
+                &mut dependency_visited,
+            )?;
+        }
+
+        // Dependencies are scheduling edges (parent -> dependent), while the
+        // four node outcomes are activation edges. Both are compiler-authored
+        // ways to make a node part of this Task; reject anything neither graph
+        // can reach so runtime execution cannot silently skip CTI payload nodes.
+        let mut successors = nodes
+            .keys()
+            .copied()
+            .map(|id| (id, BTreeSet::new()))
+            .collect::<BTreeMap<_, _>>();
+        for node in nodes.values() {
+            for target in [node.success, node.failure, node.timeout, node.cancelled]
+                .into_iter()
+                .flatten()
+            {
+                successors.get_mut(&node.id).unwrap().insert(target);
+            }
+            for dependency in &node.dependencies {
+                successors.get_mut(dependency).unwrap().insert(node.id);
+            }
+        }
+        let mut reachable = BTreeSet::new();
+        let mut pending = VecDeque::from([entry]);
+        while let Some(id) = pending.pop_front() {
+            if reachable.insert(id) {
+                pending.extend(successors[&id].iter().copied());
+            }
+        }
+        if let Some(unreachable) = nodes.keys().find(|id| !reachable.contains(id)) {
+            return Err(format!(
+                "CTI GRAPH contains node {unreachable} unreachable from its entry"
+            ));
+        }
+
         Ok(Self { entry, nodes })
+    }
+
+    /// Validate the fixed slot/arena contract before a Task enters the
+    /// RuntimeImage table. Execution uses the same decoder to obtain its limits.
+    pub(crate) fn slot_layout_limits(task: &LoadedTaskImage) -> Result<(usize, usize), String> {
+        slot_layout(task)
     }
 
     /// Compiler-assigned root provenance from the immutable optional debug
@@ -167,17 +275,7 @@ impl CompiledTaskGraph {
     /// trusted capability-node adapters are present, only capability-free
     /// single WASM Tasks may take the direct isolated-worker path.
     pub fn has_no_capability_nodes(task: &LoadedTaskImage) -> Result<bool, String> {
-        let image = task.image();
-        let section = image
-            .sections
-            .iter()
-            .find(|section| section.kind == CtiSectionKind::Capabilities.code())
-            .ok_or("CTI does not contain CAPABILITIES")?;
-        let mut reader = Reader::new(&section.data);
-        if reader.u16()? != CTI_PAYLOAD_VERSION {
-            return Err("CTI CAPABILITIES ABI mismatch".into());
-        }
-        Ok(reader.u16()? == 0)
+        Ok(CompiledCapabilityTable::from_task(task)?.is_empty())
     }
 
     /// Return the embedded WASM payload only if RELC emitted a real artifact;
@@ -218,16 +316,32 @@ impl CompiledTaskGraph {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TaskNodeState {
+    Pending,
+    Armed,
+    Ready,
+    Running,
+    Completed,
+    Failed,
+    Interrupted,
+    Returned,
+}
+
 pub struct TaskExecution {
     pub task: Arc<LoadedTaskImage>,
     pub graph: CompiledTaskGraph,
     pub slots: SlotTable,
     pub arena: TaskArena,
+    capabilities: CompiledCapabilityTable,
     ready: VecDeque<u32>,
-    armed: BTreeSet<u32>,
-    completed: BTreeSet<u32>,
+    node_states: BTreeMap<u32, TaskNodeState>,
+    remaining_dependencies: BTreeMap<u32, usize>,
+    dependency_successors: BTreeMap<u32, Vec<u32>>,
     output: Vec<u8>,
+    failure: Option<String>,
     deadline: Instant,
+    interruption_routed: bool,
 }
 
 impl TaskExecution {
@@ -237,28 +351,30 @@ impl TaskExecution {
         timeout: Duration,
     ) -> Result<Self, String> {
         let graph = CompiledTaskGraph::from_task(&task)?;
-        let image = task.image();
-        let layout = image
-            .sections
-            .iter()
-            .find(|section| section.kind == CtiSectionKind::SlotLayout.code())
-            .ok_or("CTI has no SLOT_LAYOUT section")?;
-        let mut layout = Reader::new(&layout.data);
-        if layout.u16()? != CTI_PAYLOAD_VERSION || layout.u16()? != 0 {
-            return Err("unsupported CTI SLOT_LAYOUT ABI".into());
+        let capabilities = CompiledCapabilityTable::from_task(&task)?;
+        let (slot_arena_limit, slot_count) = slot_layout(&task)?;
+        let resource_arena_limit =
+            crate::container_task_sections::resource_policy_arena_limit(&task)?;
+        if resource_arena_limit > slot_arena_limit {
+            return Err("CTI RESOURCE_POLICY arena limit exceeds SLOT_LAYOUT capacity".into());
         }
-        let arena_limit = layout.u32()? as usize;
-        let slot_count = layout.u16()? as usize;
-        if layout.u16()? != 0
-            || arena_limit == 0
-            || arena_limit > CTI_MAX_ARENA_BYTES
-            || !(2..=CTI_MAX_SLOTS).contains(&slot_count)
-        {
-            return Err("CTI SLOT_LAYOUT has invalid limits".into());
+        let mut dependency_successors = graph
+            .nodes
+            .keys()
+            .copied()
+            .map(|id| (id, Vec::new()))
+            .collect::<BTreeMap<_, _>>();
+        for node in graph.nodes.values() {
+            for dependency in &node.dependencies {
+                dependency_successors
+                    .get_mut(dependency)
+                    .expect("validated dependency has a graph node")
+                    .push(node.id);
+            }
         }
-        layout.finish()?;
+
         let mut slots = SlotTable::new(slot_count).map_err(|e| e.to_string())?;
-        let mut arena = TaskArena::with_limit(arena_limit).map_err(|e| e.to_string())?;
+        let mut arena = TaskArena::with_limit(resource_arena_limit).map_err(|e| e.to_string())?;
         let input_ref = arena.push(input).map_err(|e| e.to_string())?;
         slots
             .set(
@@ -266,21 +382,42 @@ impl TaskExecution {
                 Slot::arena(SlotType::Bytes, input_ref).map_err(|e| e.to_string())?,
             )
             .map_err(|e| e.to_string())?;
+        let entry = graph.entry;
         let mut ready = VecDeque::new();
-        ready.push_back(graph.entry);
-        let mut armed = BTreeSet::new();
-        armed.insert(graph.entry);
+        ready.push_back(entry);
+        let mut node_states = graph
+            .nodes
+            .keys()
+            .copied()
+            .map(|id| (id, TaskNodeState::Pending))
+            .collect::<BTreeMap<_, _>>();
+        node_states.insert(entry, TaskNodeState::Ready);
+        let remaining_dependencies = graph
+            .nodes
+            .iter()
+            .map(|(&id, node)| (id, node.dependencies.len()))
+            .collect::<BTreeMap<_, _>>();
         Ok(Self {
             task,
             graph,
             slots,
             arena,
+            capabilities,
             ready,
-            armed,
-            completed: BTreeSet::new(),
+            node_states,
+            remaining_dependencies,
+            dependency_successors,
             output: input.to_vec(),
+            failure: None,
             deadline: Instant::now() + timeout,
+            interruption_routed: false,
         })
+    }
+
+    /// Compiler-declared capability identities. These are metadata only and
+    /// must still be checked against the active Controller authority state.
+    pub fn capability_slots(&self) -> &[crate::CompiledCapabilitySlot] {
+        self.capabilities.slots()
     }
 
     /// Execute the compiler DAG. A caller-provided trusted node adapter
@@ -289,114 +426,296 @@ impl TaskExecution {
     pub fn run(
         &mut self,
         cancelled: &AtomicBool,
-        mut dispatch: impl FnMut(CtiNodeKind, &LoadedTaskImage, &[u8]) -> Result<Vec<u8>, String>,
+        mut dispatch: impl FnMut(&TaskGraphNode, &LoadedTaskImage, &[u8]) -> Result<Vec<u8>, String>,
     ) -> Result<Vec<u8>, String> {
         while let Some(id) = self.ready.pop_front() {
-            if self.completed.contains(&id) {
+            if self.node_states.get(&id) != Some(&TaskNodeState::Ready) {
                 return Err(format!("compiled CTI node {id} was scheduled twice"));
             }
+            self.node_states.insert(id, TaskNodeState::Running);
             let node = self
                 .graph
                 .nodes
                 .get(&id)
                 .ok_or_else(|| format!("CTI node {id} disappeared"))?
                 .clone();
-            if !node
-                .dependencies
-                .iter()
-                .all(|dep| self.completed.contains(dep))
-            {
-                // Dependency may become ready after another armed node.
-                self.ready.push_back(id);
-                if self.ready.iter().all(|candidate| {
-                    self.graph.nodes[candidate]
-                        .dependencies
-                        .iter()
-                        .any(|dep| !self.completed.contains(dep))
-                }) {
-                    return Err(format!("CTI graph node {id} has unsatisfied dependencies"));
-                }
-                continue;
+            if self.remaining_dependencies.get(&id).copied() != Some(0) {
+                return Err(format!(
+                    "CTI scheduler queued node {id} before its dependencies completed"
+                ));
             }
-            if cancelled.load(Ordering::Acquire) {
-                if let Some(target) = node.cancelled {
-                    self.arm(target);
+            // Route cancellation/deadline through the compiler-declared edge.
+            // Once routed, the handler path must be allowed to run even though
+            // the cancellation flag remains set or the original deadline passed.
+            if !self.interruption_routed {
+                if let Some(interruption) = detect_interruption(
+                    cancelled.load(Ordering::Acquire),
+                    Instant::now() >= self.deadline,
+                ) {
+                    self.interruption_routed = true;
+                    if let Some(target) = interruption.edge(&node) {
+                        // The interrupted node is terminal for dependency purposes;
+                        // its designated exceptional edge now owns continuation.
+                        self.failure
+                            .get_or_insert_with(|| interruption.message().to_string());
+                        self.finish_node(id, TaskNodeState::Interrupted)?;
+                        self.release_dependents(id)?;
+                        self.arm(target);
+                        continue;
+                    }
+                    self.finish_node(id, TaskNodeState::Interrupted)?;
+                    return Err(self
+                        .failure
+                        .take()
+                        .unwrap_or_else(|| interruption.message().to_string()));
                 }
-                return Err("Task execution cancelled".into());
-            }
-            if Instant::now() >= self.deadline {
-                if let Some(target) = node.timeout {
-                    self.arm(target);
-                }
-                return Err("Task execution deadline exceeded".into());
             }
             match node.kind {
-                CtiNodeKind::Return => return Ok(self.output.clone()),
-                CtiNodeKind::Fail => return Err("compiled CTI FAIL node reached".into()),
-                kind => match dispatch(kind, &self.task, &self.output) {
-                    Ok(output) => {
+                CtiNodeKind::Return => {
+                    // Failure/cancellation handlers may perform cleanup before
+                    // returning, but a terminal RETURN must never erase the
+                    // pending error and publish a successful Task result.
+                    if let Some(error) = self.failure.take() {
+                        self.finish_node(id, TaskNodeState::Failed)?;
+                        return Err(error);
+                    }
+                    self.finish_node(id, TaskNodeState::Returned)?;
+                    return Ok(self.output.clone());
+                }
+                CtiNodeKind::Fail => {
+                    self.finish_node(id, TaskNodeState::Failed)?;
+                    return Err(self
+                        .failure
+                        .take()
+                        .unwrap_or_else(|| "compiled CTI FAIL node reached".into()));
+                }
+                _kind => {
+                    let result = dispatch(&node, &self.task, &self.output).and_then(|output| {
                         if output.len() > container_ipc::MAX_EXECUTION_OUTPUT_BYTES {
-                            return Err("Task output exceeds Controller IPC limit".into());
-                        }
-                        self.output = output;
-                        let location = self.arena.push(&self.output).map_err(|e| e.to_string())?;
-                        self.slots
-                            .set(
-                                1,
-                                Slot::arena(SlotType::Bytes, location)
-                                    .map_err(|e| e.to_string())?,
-                            )
-                            .map_err(|e| e.to_string())?;
-                        self.completed.insert(id);
-                        if let Some(next) = node.success {
-                            self.arm(next);
-                        }
-                    }
-                    Err(error) => {
-                        self.completed.insert(id);
-                        if let Some(next) = node.failure {
-                            self.arm(next);
+                            Err("Task output exceeds Controller IPC limit".into())
                         } else {
-                            return Err(error);
+                            Ok(output)
+                        }
+                    });
+
+                    // A synchronous adapter cannot be preempted here, but an
+                    // interruption raised while it was running must still use
+                    // this node's exceptional edge before its success/failure
+                    // result is committed.
+                    if !self.interruption_routed {
+                        if let Some(interruption) = detect_interruption(
+                            cancelled.load(Ordering::Acquire),
+                            Instant::now() >= self.deadline,
+                        ) {
+                            self.interruption_routed = true;
+                            if let Some(target) = interruption.edge(&node) {
+                                self.failure
+                                    .get_or_insert_with(|| interruption.message().to_string());
+                                self.finish_node(id, TaskNodeState::Interrupted)?;
+                                self.release_dependents(id)?;
+                                self.arm(target);
+                                continue;
+                            }
+                            self.finish_node(id, TaskNodeState::Interrupted)?;
+                            return Err(self
+                                .failure
+                                .take()
+                                .unwrap_or_else(|| interruption.message().to_string()));
                         }
                     }
-                },
+
+                    match result {
+                        Ok(output) => {
+                            // Do not publish a node's output until it has been
+                            // staged successfully. A failure handler must see the
+                            // last committed output, not bytes from a failed node.
+                            let staged = (|| {
+                                let location =
+                                    self.arena.push(&output).map_err(|e| e.to_string())?;
+                                let output_slot = Slot::arena(SlotType::Bytes, location)
+                                    .map_err(|e| e.to_string())?;
+                                self.slots.set(1, output_slot).map_err(|e| e.to_string())?;
+                                Ok::<(), String>(())
+                            })();
+                            match staged {
+                                Ok(()) => {
+                                    self.output = output;
+                                    self.finish_node(id, TaskNodeState::Completed)?;
+                                    self.release_dependents(id)?;
+                                    if let Some(next) = node.success {
+                                        self.arm(next);
+                                    }
+                                }
+                                Err(error) => self.route_failure(id, &node, error)?,
+                            }
+                        }
+                        Err(error) => self.route_failure(id, &node, error)?,
+                    }
+                }
             }
         }
-        Err("compiled CTI execution terminated without RETURN".into())
+        Err(self
+            .failure
+            .take()
+            .unwrap_or_else(|| "compiled CTI execution terminated without RETURN".into()))
     }
 
+    fn route_failure(
+        &mut self,
+        id: u32,
+        node: &TaskGraphNode,
+        error: String,
+    ) -> Result<(), String> {
+        self.finish_node(id, TaskNodeState::Failed)?;
+        self.release_dependents(id)?;
+        if let Some(next) = node.failure {
+            self.failure.get_or_insert(error);
+            self.arm(next);
+            Ok(())
+        } else {
+            Err(self.failure.take().unwrap_or(error))
+        }
+    }
+
+    fn finish_node(&mut self, id: u32, state: TaskNodeState) -> Result<(), String> {
+        let current = self
+            .node_states
+            .get_mut(&id)
+            .ok_or_else(|| format!("CTI node {id} has no runtime state"))?;
+        if *current != TaskNodeState::Running {
+            return Err(format!(
+                "CTI node {id} completed from invalid state {current:?}"
+            ));
+        }
+        *current = state;
+        Ok(())
+    }
+
+    /// Activate a node through an outcome edge or a completed dependency.
+    /// Activation and dependency satisfaction are separate: a node is queued
+    /// only after it is activated AND every declared dependency is complete.
     fn arm(&mut self, id: u32) {
-        if self.armed.insert(id) {
+        if let Some(state) = self.node_states.get_mut(&id) {
+            if *state == TaskNodeState::Pending {
+                *state = TaskNodeState::Armed;
+            }
+        }
+        self.queue_if_ready(id);
+    }
+
+    fn release_dependents(&mut self, completed_id: u32) -> Result<(), String> {
+        let dependents = self
+            .dependency_successors
+            .get(&completed_id)
+            .cloned()
+            .unwrap_or_default();
+        for dependent in dependents {
+            let remaining = self
+                .remaining_dependencies
+                .get_mut(&dependent)
+                .ok_or_else(|| format!("CTI node {dependent} has no dependency counter"))?;
+            if *remaining == 0 {
+                return Err(format!(
+                    "CTI dependency counter underflow for node {dependent}"
+                ));
+            }
+            *remaining -= 1;
+            if let Some(state) = self.node_states.get_mut(&dependent) {
+                if *state == TaskNodeState::Pending {
+                    *state = TaskNodeState::Armed;
+                }
+            }
+            self.queue_if_ready(dependent);
+        }
+        Ok(())
+    }
+
+    fn queue_if_ready(&mut self, id: u32) {
+        let ready = self.node_states.get(&id) == Some(&TaskNodeState::Armed)
+            && self.remaining_dependencies.get(&id).copied() == Some(0);
+        if ready {
+            self.node_states.insert(id, TaskNodeState::Ready);
             self.ready.push_back(id);
         }
     }
 
-    /// Conservative standalone WASM path: exactly one WASM_BLOCK and a
-    /// compiler-declared RETURN/FAIL, with no host capability graph nodes.
-    /// Refuse other shapes rather than silently skipping compiler semantics.
+    /// Conservative standalone WASM path: exactly one WASM_BLOCK, one
+    /// dependent RETURN, and optionally one shared FAIL target for all
+    /// exceptional edges. No other graph node may be silently skipped.
     pub fn is_single_wasm_graph(&self) -> bool {
         let root = &self.graph.nodes[&self.graph.entry];
-        if root.kind != CtiNodeKind::WasmBlock {
+        if root.kind != CtiNodeKind::WasmBlock || !root.dependencies.is_empty() {
             return false;
         }
         let Some(success) = root.success else {
             return false;
         };
-        if self.graph.nodes.get(&success).map(|n| n.kind) != Some(CtiNodeKind::Return) {
+        let Some(return_node) = self.graph.nodes.get(&success) else {
+            return false;
+        };
+        if return_node.kind != CtiNodeKind::Return
+            || return_node.dependencies != BTreeSet::from([root.id])
+            || return_node.success.is_some()
+            || return_node.failure.is_some()
+            || return_node.timeout.is_some()
+            || return_node.cancelled.is_some()
+        {
             return false;
         }
-        let allowed = match root.failure {
-            Some(failure)
-                if self.graph.nodes.get(&failure).map(|n| n.kind) == Some(CtiNodeKind::Fail) =>
-            {
-                3
+
+        let mut fail_target = None;
+        for target in [root.failure, root.timeout, root.cancelled]
+            .into_iter()
+            .flatten()
+        {
+            if fail_target.is_some_and(|existing| existing != target) {
+                return false;
             }
-            None => 2,
-            _ => return false,
-        };
-        self.graph.nodes.len() == allowed
+            let Some(fail_node) = self.graph.nodes.get(&target) else {
+                return false;
+            };
+            if fail_node.kind != CtiNodeKind::Fail
+                || !fail_node.dependencies.is_empty()
+                || fail_node.success.is_some()
+                || fail_node.failure.is_some()
+                || fail_node.timeout.is_some()
+                || fail_node.cancelled.is_some()
+            {
+                return false;
+            }
+            fail_target = Some(target);
+        }
+
+        let mut expected_nodes = BTreeSet::from([root.id, success]);
+        if let Some(failure) = fail_target {
+            expected_nodes.insert(failure);
+        }
+        self.graph.nodes.keys().copied().collect::<BTreeSet<_>>() == expected_nodes
     }
+}
+
+fn slot_layout(task: &LoadedTaskImage) -> Result<(usize, usize), String> {
+    let image = task.image();
+    let section = image
+        .sections
+        .iter()
+        .find(|section| section.kind == CtiSectionKind::SlotLayout.code())
+        .ok_or("CTI has no SLOT_LAYOUT section")?;
+    let mut reader = Reader::new(&section.data);
+    if reader.u16()? != CTI_PAYLOAD_VERSION || reader.u16()? != 0 {
+        return Err("unsupported CTI SLOT_LAYOUT ABI".into());
+    }
+    let arena_limit = reader.u32()? as usize;
+    let slot_count = reader.u16()? as usize;
+    if reader.u16()? != 0
+        || arena_limit == 0
+        || arena_limit > container_ipc::CTI_MAX_ARENA_BYTES
+        || !(2..=container_ipc::CTI_MAX_SLOTS).contains(&slot_count)
+    {
+        return Err("CTI SLOT_LAYOUT has invalid limits".into());
+    }
+    reader.finish()?;
+    Ok((arena_limit, slot_count))
 }
 
 fn edge(value: u32) -> Option<u32> {
@@ -456,5 +775,681 @@ impl<'a> Reader<'a> {
         } else {
             Err("CTI section has trailing bytes".into())
         }
+    }
+}
+
+#[cfg(test)]
+mod interruption_tests {
+    use super::*;
+    use container_ipc::{CtiHeaderV1, CtiSection};
+
+    fn task_with_edges(
+        timeout_edge: Option<u32>,
+        cancelled_edge: Option<u32>,
+        failure_edge: Option<u32>,
+        terminal_kind: CtiNodeKind,
+        dependency_cycle: bool,
+    ) -> Arc<LoadedTaskImage> {
+        let mut graph = Vec::new();
+        graph.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
+        graph.extend_from_slice(&0u16.to_be_bytes());
+        graph.extend_from_slice(&0u32.to_be_bytes());
+        graph.extend_from_slice(&(if dependency_cycle { 3u32 } else { 2u32 }).to_be_bytes());
+
+        // Keep the entry valid in both fixtures. The cycle fixture reaches a
+        // separate pair of nodes whose scheduling dependencies point at each
+        // other, so validation reaches the dependency-cycle check itself.
+        graph.extend_from_slice(&0u32.to_be_bytes());
+        graph.extend_from_slice(&(CtiNodeKind::WasmBlock as u16).to_be_bytes());
+        graph.extend_from_slice(&0u16.to_be_bytes());
+        graph.extend_from_slice(&(if dependency_cycle { 1u32 } else { NO_EDGE }).to_be_bytes());
+        graph.extend_from_slice(&failure_edge.unwrap_or(NO_EDGE).to_be_bytes());
+        graph.extend_from_slice(&timeout_edge.unwrap_or(NO_EDGE).to_be_bytes());
+        graph.extend_from_slice(&cancelled_edge.unwrap_or(NO_EDGE).to_be_bytes());
+
+        // The terminal node normally depends on the interrupted entry node.
+        // In the cycle fixture it instead depends on node 2.
+        graph.extend_from_slice(&1u32.to_be_bytes());
+        graph.extend_from_slice(&(terminal_kind as u16).to_be_bytes());
+        graph.extend_from_slice(&1u16.to_be_bytes());
+        graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.extend_from_slice(&(if dependency_cycle { 2u32 } else { 0u32 }).to_be_bytes());
+
+        if dependency_cycle {
+            // Node 2 depends on node 1, completing a two-node dependency cycle.
+            graph.extend_from_slice(&2u32.to_be_bytes());
+            graph.extend_from_slice(&(CtiNodeKind::Fail as u16).to_be_bytes());
+            graph.extend_from_slice(&1u16.to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            graph.extend_from_slice(&1u32.to_be_bytes());
+        }
+
+        let mut layout = Vec::new();
+        layout.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
+        layout.extend_from_slice(&0u16.to_be_bytes());
+        layout.extend_from_slice(&1024u32.to_be_bytes());
+        layout.extend_from_slice(&2u16.to_be_bytes());
+        layout.extend_from_slice(&0u16.to_be_bytes());
+
+        let mut resource_policy = Vec::new();
+        resource_policy.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
+        resource_policy.extend_from_slice(&0u16.to_be_bytes());
+        resource_policy.extend_from_slice(&1024u32.to_be_bytes());
+        resource_policy.extend_from_slice(&0u32.to_be_bytes());
+        resource_policy.extend_from_slice(&0u64.to_be_bytes());
+
+        Arc::new(LoadedTaskImage::from_test_image(
+            container_ipc::ContainerTaskImage {
+                header: CtiHeaderV1 {
+                    flags: 0,
+                    task_oid: 1,
+                    capability_abi: 1,
+                    entry_node: 0,
+                    target_id: 0,
+                    runtime_image_sha256: [0; 32],
+                    task_semantic_sha256: [0; 32],
+                },
+                sections: vec![
+                    CtiSection::required(CtiSectionKind::Graph, graph),
+                    CtiSection::required(
+                        CtiSectionKind::Capabilities,
+                        [CTI_PAYLOAD_VERSION.to_be_bytes(), 0u16.to_be_bytes()].concat(),
+                    ),
+                    CtiSection::required(CtiSectionKind::SlotLayout, layout),
+                    CtiSection::required(CtiSectionKind::ResourcePolicy, resource_policy),
+                ],
+            },
+        ))
+    }
+
+    fn task_with_nodes(nodes: Vec<TaskGraphNode>) -> Arc<LoadedTaskImage> {
+        let mut graph = Vec::new();
+        graph.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
+        graph.extend_from_slice(&0u16.to_be_bytes());
+        graph.extend_from_slice(&0u32.to_be_bytes());
+        graph.extend_from_slice(&(nodes.len() as u32).to_be_bytes());
+        for node in nodes {
+            graph.extend_from_slice(&node.id.to_be_bytes());
+            graph.extend_from_slice(&(node.kind as u16).to_be_bytes());
+            graph.extend_from_slice(&(node.dependencies.len() as u16).to_be_bytes());
+            graph.extend_from_slice(&node.success.unwrap_or(NO_EDGE).to_be_bytes());
+            graph.extend_from_slice(&node.failure.unwrap_or(NO_EDGE).to_be_bytes());
+            graph.extend_from_slice(&node.timeout.unwrap_or(NO_EDGE).to_be_bytes());
+            graph.extend_from_slice(&node.cancelled.unwrap_or(NO_EDGE).to_be_bytes());
+            for dependency in node.dependencies {
+                graph.extend_from_slice(&dependency.to_be_bytes());
+            }
+        }
+
+        let mut layout = Vec::new();
+        layout.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
+        layout.extend_from_slice(&0u16.to_be_bytes());
+        layout.extend_from_slice(&1024u32.to_be_bytes());
+        layout.extend_from_slice(&2u16.to_be_bytes());
+        layout.extend_from_slice(&0u16.to_be_bytes());
+
+        let mut resource_policy = Vec::new();
+        resource_policy.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
+        resource_policy.extend_from_slice(&0u16.to_be_bytes());
+        resource_policy.extend_from_slice(&1024u32.to_be_bytes());
+        resource_policy.extend_from_slice(&0u32.to_be_bytes());
+        resource_policy.extend_from_slice(&0u64.to_be_bytes());
+
+        Arc::new(LoadedTaskImage::from_test_image(
+            container_ipc::ContainerTaskImage {
+                header: CtiHeaderV1 {
+                    flags: 0,
+                    task_oid: 1,
+                    capability_abi: 1,
+                    entry_node: 0,
+                    target_id: 0,
+                    runtime_image_sha256: [0; 32],
+                    task_semantic_sha256: [0; 32],
+                },
+                sections: vec![
+                    CtiSection::required(CtiSectionKind::Graph, graph),
+                    CtiSection::required(
+                        CtiSectionKind::Capabilities,
+                        [CTI_PAYLOAD_VERSION.to_be_bytes(), 0u16.to_be_bytes()].concat(),
+                    ),
+                    CtiSection::required(CtiSectionKind::SlotLayout, layout),
+                    CtiSection::required(CtiSectionKind::ResourcePolicy, resource_policy),
+                ],
+            },
+        ))
+    }
+
+    fn node() -> TaskGraphNode {
+        TaskGraphNode {
+            id: 7,
+            kind: CtiNodeKind::WasmBlock,
+            dependencies: BTreeSet::new(),
+            success: None,
+            failure: None,
+            timeout: Some(9),
+            cancelled: Some(11),
+        }
+    }
+
+    #[test]
+    fn cancellation_takes_precedence_when_both_interruptions_are_observed() {
+        assert_eq!(
+            detect_interruption(true, true),
+            Some(TaskInterruption::Cancelled)
+        );
+    }
+
+    #[test]
+    fn deadline_selects_timeout_interruption() {
+        assert_eq!(
+            detect_interruption(false, true),
+            Some(TaskInterruption::Timeout)
+        );
+    }
+
+    #[test]
+    fn interruption_uses_the_matching_compiled_edge() {
+        let node = node();
+        assert_eq!(TaskInterruption::Timeout.edge(&node), Some(9));
+        assert_eq!(TaskInterruption::Cancelled.edge(&node), Some(11));
+    }
+
+    #[test]
+    fn interruption_without_a_compiled_edge_keeps_a_terminal_error() {
+        let mut node = node();
+        node.timeout = None;
+        assert_eq!(TaskInterruption::Timeout.edge(&node), None);
+        assert_eq!(
+            TaskInterruption::Timeout.message(),
+            "Task execution deadline exceeded"
+        );
+    }
+
+    fn single_wasm_execution() -> TaskExecution {
+        let task = task_with_edges(None, None, None, CtiNodeKind::Return, false);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        {
+            let root = execution.graph.nodes.get_mut(&0).unwrap();
+            root.success = Some(1);
+            root.failure = Some(2);
+            root.timeout = Some(2);
+            root.cancelled = Some(2);
+        }
+        execution.graph.nodes.insert(
+            2,
+            TaskGraphNode {
+                id: 2,
+                kind: CtiNodeKind::Fail,
+                dependencies: BTreeSet::new(),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        );
+        execution
+    }
+
+    #[test]
+    fn stricter_resource_policy_tightens_execution_arena() {
+        let base = task_with_edges(None, None, None, CtiNodeKind::Return, false);
+        let mut image = (*base.image()).clone();
+        let policy = image
+            .sections
+            .iter_mut()
+            .find(|section| section.kind == CtiSectionKind::ResourcePolicy.code())
+            .unwrap();
+        policy.data[4..8].copy_from_slice(&512u32.to_be_bytes());
+        let task = Arc::new(LoadedTaskImage::from_test_image(image));
+
+        let execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        assert_eq!(execution.arena.limit(), 512);
+    }
+
+    #[test]
+    fn admits_only_the_exact_single_wasm_graph() {
+        let execution = single_wasm_execution();
+        assert!(execution.is_single_wasm_graph());
+    }
+
+    #[test]
+    fn rejects_timeout_edges_that_do_not_target_fail() {
+        let mut execution = single_wasm_execution();
+        execution.graph.nodes.get_mut(&0).unwrap().timeout = Some(1);
+        assert!(!execution.is_single_wasm_graph());
+    }
+
+    #[test]
+    fn rejects_orphan_or_unhandled_graph_nodes() {
+        let mut execution = single_wasm_execution();
+        execution.graph.nodes.insert(
+            3,
+            TaskGraphNode {
+                id: 3,
+                kind: CtiNodeKind::CapabilityCall,
+                dependencies: BTreeSet::new(),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        );
+        assert!(!execution.is_single_wasm_graph());
+    }
+
+    #[test]
+    fn run_rejects_successful_return_after_cancellation_edge() {
+        let task = task_with_edges(None, Some(1), None, CtiNodeKind::Return, false);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(true);
+        let error = execution
+            .run(&cancelled, |_, _, _| {
+                panic!("interrupted WASM node must not dispatch")
+            })
+            .unwrap_err();
+        assert_eq!(error, "Task execution cancelled");
+    }
+
+    #[test]
+    fn run_routes_cancellation_raised_during_dispatch_from_the_running_node() {
+        let task = task_with_nodes(vec![
+            TaskGraphNode {
+                id: 0,
+                kind: CtiNodeKind::WasmBlock,
+                dependencies: BTreeSet::new(),
+                success: Some(3),
+                failure: None,
+                timeout: None,
+                cancelled: Some(1),
+            },
+            TaskGraphNode {
+                id: 1,
+                kind: CtiNodeKind::ServiceCall,
+                dependencies: BTreeSet::from([0]),
+                success: Some(2),
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 2,
+                kind: CtiNodeKind::Return,
+                dependencies: BTreeSet::from([1]),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 3,
+                kind: CtiNodeKind::Return,
+                dependencies: BTreeSet::new(),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        ]);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let mut dispatched = Vec::new();
+        let error = execution
+            .run(&cancelled, |node, _, input| {
+                dispatched.push(node.id);
+                if node.id == 0 {
+                    cancelled.store(true, Ordering::Release);
+                    Ok(b"late-success".to_vec())
+                } else {
+                    Ok(input.to_vec())
+                }
+            })
+            .unwrap_err();
+
+        assert_eq!(error, "Task execution cancelled");
+        assert_eq!(dispatched, vec![0, 1]);
+        assert_eq!(execution.node_states[&0], TaskNodeState::Interrupted);
+        assert_eq!(execution.node_states[&3], TaskNodeState::Pending);
+    }
+
+    #[test]
+    fn run_rejects_successful_return_after_timeout_edge() {
+        let task = task_with_edges(Some(1), None, None, CtiNodeKind::Return, false);
+        let mut execution = TaskExecution::new(task, b"input", Duration::ZERO).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let error = execution
+            .run(&cancelled, |_, _, _| {
+                panic!("timed-out WASM node must not dispatch")
+            })
+            .unwrap_err();
+        assert_eq!(error, "Task execution deadline exceeded");
+        assert_eq!(execution.node_states[&0], TaskNodeState::Interrupted);
+        assert_eq!(execution.node_states[&1], TaskNodeState::Failed);
+    }
+
+    #[test]
+    fn run_returns_the_original_error_when_no_interruption_edge_exists() {
+        let task = task_with_edges(None, None, None, CtiNodeKind::Return, false);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(true);
+        let error = execution
+            .run(&cancelled, |_, _, _| {
+                panic!("interrupted WASM node must not dispatch")
+            })
+            .unwrap_err();
+        assert_eq!(error, "Task execution cancelled");
+        assert_eq!(execution.node_states[&0], TaskNodeState::Interrupted);
+        assert_eq!(execution.node_states[&1], TaskNodeState::Pending);
+    }
+
+    #[test]
+    fn run_preserves_primary_interruption_when_handler_exhausts_graph() {
+        let task = task_with_nodes(vec![
+            TaskGraphNode {
+                id: 0,
+                kind: CtiNodeKind::WasmBlock,
+                dependencies: BTreeSet::new(),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: Some(1),
+            },
+            TaskGraphNode {
+                id: 1,
+                kind: CtiNodeKind::ServiceCall,
+                dependencies: BTreeSet::from([0]),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        ]);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(true);
+        let error = execution
+            .run(&cancelled, |_, _, input| Ok(input.to_vec()))
+            .unwrap_err();
+
+        assert_eq!(error, "Task execution cancelled");
+        assert_eq!(execution.node_states[&0], TaskNodeState::Interrupted);
+        assert_eq!(execution.node_states[&1], TaskNodeState::Completed);
+    }
+
+    #[test]
+    fn run_preserves_primary_cancellation_when_cleanup_dispatch_fails() {
+        let task = task_with_nodes(vec![
+            TaskGraphNode {
+                id: 0,
+                kind: CtiNodeKind::WasmBlock,
+                dependencies: BTreeSet::new(),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: Some(1),
+            },
+            TaskGraphNode {
+                id: 1,
+                kind: CtiNodeKind::ServiceCall,
+                dependencies: BTreeSet::from([0]),
+                success: None,
+                failure: Some(2),
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 2,
+                kind: CtiNodeKind::Fail,
+                dependencies: BTreeSet::from([1]),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        ]);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(true);
+        let error = execution
+            .run(&cancelled, |_, _, _| Err("cleanup dispatch failed".into()))
+            .unwrap_err();
+
+        assert_eq!(error, "Task execution cancelled");
+        assert_eq!(execution.node_states[&0], TaskNodeState::Interrupted);
+        assert_eq!(execution.node_states[&1], TaskNodeState::Failed);
+        assert_eq!(execution.node_states[&2], TaskNodeState::Failed);
+    }
+
+    #[test]
+    fn run_preserves_the_interruption_reason_through_a_fail_edge() {
+        let task = task_with_edges(None, Some(1), None, CtiNodeKind::Fail, false);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(true);
+        let error = execution
+            .run(&cancelled, |_, _, _| {
+                panic!("interrupted node must not dispatch")
+            })
+            .unwrap_err();
+        assert_eq!(error, "Task execution cancelled");
+    }
+
+    #[test]
+    fn run_routes_arena_exhaustion_through_the_failure_edge() {
+        let task = task_with_edges(None, None, Some(1), CtiNodeKind::Fail, false);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let error = execution
+            .run(&cancelled, |_, _, _| Ok(vec![0; 2048]))
+            .unwrap_err();
+        assert!(error.to_lowercase().contains("arena"));
+        assert_eq!(execution.node_states[&0], TaskNodeState::Failed);
+        assert_eq!(execution.node_states[&1], TaskNodeState::Failed);
+    }
+
+    #[test]
+    fn failed_output_staging_does_not_replace_the_last_committed_output() {
+        let task = task_with_nodes(vec![
+            TaskGraphNode {
+                id: 0,
+                kind: CtiNodeKind::WasmBlock,
+                dependencies: BTreeSet::new(),
+                success: None,
+                failure: Some(1),
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 1,
+                kind: CtiNodeKind::ServiceCall,
+                dependencies: BTreeSet::from([0]),
+                success: Some(2),
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 2,
+                kind: CtiNodeKind::Return,
+                dependencies: BTreeSet::from([1]),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        ]);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let mut handler_input = None;
+        let error = execution
+            .run(&cancelled, |node, _, input| {
+                if node.id == 0 {
+                    Ok(vec![0; 2048])
+                } else {
+                    handler_input = Some(input.to_vec());
+                    Ok(input.to_vec())
+                }
+            })
+            .unwrap_err();
+
+        assert!(error.to_lowercase().contains("arena"));
+        assert_eq!(handler_input.as_deref(), Some(&b"input"[..]));
+    }
+
+    #[test]
+    fn run_preserves_dispatch_error_through_a_fail_edge() {
+        let task = task_with_edges(None, None, Some(1), CtiNodeKind::Fail, false);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let error = execution
+            .run(&cancelled, |_, _, _| Err("WASM dispatch failed".into()))
+            .unwrap_err();
+        assert_eq!(error, "WASM dispatch failed");
+    }
+
+    #[test]
+    fn run_does_not_turn_dispatch_failure_into_success_after_return_edge() {
+        let task = task_with_edges(None, None, Some(1), CtiNodeKind::Return, false);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let error = execution
+            .run(&cancelled, |_, _, _| Err("WASM dispatch failed".into()))
+            .unwrap_err();
+        assert_eq!(error, "WASM dispatch failed");
+    }
+
+    #[test]
+    fn dependency_fan_out_and_join_wait_for_every_parent() {
+        let nodes = vec![
+            TaskGraphNode {
+                id: 0,
+                kind: CtiNodeKind::WasmBlock,
+                dependencies: BTreeSet::new(),
+                success: Some(1),
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 1,
+                kind: CtiNodeKind::ServiceCall,
+                dependencies: BTreeSet::from([0]),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 2,
+                kind: CtiNodeKind::QuickDb,
+                dependencies: BTreeSet::from([1]),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 3,
+                kind: CtiNodeKind::WasmBlock,
+                dependencies: BTreeSet::from([1, 6]),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 4,
+                kind: CtiNodeKind::Return,
+                dependencies: BTreeSet::from([2, 3]),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 6,
+                kind: CtiNodeKind::CapabilityCall,
+                dependencies: BTreeSet::from([1]),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        ];
+        let task = task_with_nodes(nodes);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let mut dispatched = Vec::new();
+
+        let output = execution
+            .run(&cancelled, |node, _, input| {
+                dispatched.push(node.id);
+                Ok(input.to_vec())
+            })
+            .unwrap();
+
+        assert_eq!(output, b"input");
+        assert_eq!(dispatched, vec![0, 1, 2, 6, 3]);
+        assert_eq!(execution.node_states[&2], TaskNodeState::Completed);
+        assert_eq!(execution.node_states[&3], TaskNodeState::Completed);
+        assert_eq!(execution.node_states[&6], TaskNodeState::Completed);
+        assert_eq!(execution.node_states[&4], TaskNodeState::Returned);
+    }
+
+    #[test]
+    fn rejects_dependency_cycles_before_execution() {
+        let task = task_with_edges(None, None, None, CtiNodeKind::Return, true);
+        let error = match TaskExecution::new(task, b"input", Duration::from_secs(60)) {
+            Ok(_) => panic!("dependency cycle must be rejected during graph loading"),
+            Err(error) => error,
+        };
+        assert!(error.contains("dependency graph contains a cycle"), "unexpected graph validation error: {error}");
+    }
+
+    #[test]
+    fn rejects_entry_nodes_with_unsatisfied_dependencies() {
+        let base = task_with_edges(None, None, None, CtiNodeKind::Return, false);
+        let mut image = (*base.image()).clone();
+        image.header.entry_node = 1;
+        let graph = image
+            .sections
+            .iter_mut()
+            .find(|section| section.kind == CtiSectionKind::Graph.code())
+            .unwrap();
+        graph.data[4..8].copy_from_slice(&1u32.to_be_bytes());
+
+        let task = Arc::new(LoadedTaskImage::from_test_image(image));
+        let error = CompiledTaskGraph::from_task(&task).unwrap_err();
+        assert!(error.contains("entry node cannot have dependencies"));
+    }
+
+    #[test]
+    fn rejects_nodes_outside_activation_and_dependency_graphs() {
+        let base = task_with_edges(None, None, None, CtiNodeKind::Return, false);
+        let mut image = (*base.image()).clone();
+        let graph = image
+            .sections
+            .iter_mut()
+            .find(|section| section.kind == CtiSectionKind::Graph.code())
+            .unwrap();
+        graph.data[8..12].copy_from_slice(&3u32.to_be_bytes());
+
+        // A third node with no incoming activation or dependency edge must not
+        // be silently ignored by the execution path.
+        graph.data.extend_from_slice(&2u32.to_be_bytes());
+        graph
+            .data
+            .extend_from_slice(&(CtiNodeKind::Fail as u16).to_be_bytes());
+        graph.data.extend_from_slice(&0u16.to_be_bytes());
+        graph.data.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.data.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.data.extend_from_slice(&NO_EDGE.to_be_bytes());
+        graph.data.extend_from_slice(&NO_EDGE.to_be_bytes());
+
+        let task = Arc::new(LoadedTaskImage::from_test_image(image));
+        let error = CompiledTaskGraph::from_task(&task).unwrap_err();
+        assert!(error.contains("unreachable from its entry"));
     }
 }
