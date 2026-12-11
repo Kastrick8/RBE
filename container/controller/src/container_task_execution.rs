@@ -1041,8 +1041,8 @@ mod interruption_tests {
             },
             TaskGraphNode {
                 id: 3,
-                kind: CtiNodeKind::CapabilityCall,
-                dependencies: BTreeSet::from([1]),
+                kind: CtiNodeKind::WasmBlock,
+                dependencies: BTreeSet::from([1, 6]),
                 success: None,
                 failure: None,
                 timeout: None,
@@ -1052,6 +1052,15 @@ mod interruption_tests {
                 id: 4,
                 kind: CtiNodeKind::Return,
                 dependencies: BTreeSet::from([2, 3]),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 6,
+                kind: CtiNodeKind::CapabilityCall,
+                dependencies: BTreeSet::from([1]),
                 success: None,
                 failure: None,
                 timeout: None,
@@ -1078,10 +1087,12 @@ mod interruption_tests {
                 CtiNodeKind::ServiceCall,
                 CtiNodeKind::QuickDb,
                 CtiNodeKind::CapabilityCall,
+                CtiNodeKind::WasmBlock,
             ]
         );
         assert!(execution.completed.contains(&2));
         assert!(execution.completed.contains(&3));
+        assert!(execution.completed.contains(&6));
         assert!(!execution.queued.contains(&4));
     }
 
