@@ -458,7 +458,7 @@ impl TaskExecution {
                         return Err(error);
                     }
                     return Ok(self.output.clone());
-                },
+                }
                 CtiNodeKind::Fail => {
                     return Err(self
                         .failure
@@ -1059,8 +1059,7 @@ mod interruption_tests {
             },
         ];
         let task = task_with_nodes(nodes);
-        let mut execution =
-            TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
         let cancelled = AtomicBool::new(false);
         let mut dispatched = Vec::new();
 
