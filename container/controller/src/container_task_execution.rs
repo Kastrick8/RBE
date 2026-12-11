@@ -328,15 +328,6 @@ enum TaskNodeState {
     Returned,
 }
 
-impl TaskNodeState {
-    fn is_terminal(self) -> bool {
-        matches!(
-            self,
-            Self::Completed | Self::Failed | Self::Interrupted | Self::Returned
-        )
-    }
-}
-
 pub struct TaskExecution {
     pub task: Arc<LoadedTaskImage>,
     pub graph: CompiledTaskGraph,
@@ -471,6 +462,7 @@ impl TaskExecution {
                         self.arm(target);
                         continue;
                     }
+                    self.finish_node(id, TaskNodeState::Interrupted)?;
                     return Err(interruption.message().into());
                 }
             }
@@ -1017,6 +1009,8 @@ mod interruption_tests {
             })
             .unwrap_err();
         assert_eq!(error, "Task execution deadline exceeded");
+        assert_eq!(execution.node_states[&0], TaskNodeState::Interrupted);
+        assert_eq!(execution.node_states[&1], TaskNodeState::Failed);
     }
 
     #[test]
@@ -1030,6 +1024,8 @@ mod interruption_tests {
             })
             .unwrap_err();
         assert_eq!(error, "Task execution cancelled");
+        assert_eq!(execution.node_states[&0], TaskNodeState::Interrupted);
+        assert_eq!(execution.node_states[&1], TaskNodeState::Failed);
     }
 
     #[test]
