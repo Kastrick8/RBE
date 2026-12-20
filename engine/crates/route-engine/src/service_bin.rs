@@ -273,6 +273,7 @@ impl VerifiedAssemblyOidRecord {
             });
         }
         validate_alignment(self.alignment)?;
+        validate_record_relocations(self)?;
         if self.machine_code.is_empty() {
             if !self.kind.descriptor_only() {
                 return Err(AssemblyError::MissingMachineCode(self.oid));
@@ -439,6 +440,44 @@ pub fn assemble_service_bin(
         data_start,
         warnings,
     })
+}
+
+fn validate_record_relocations(
+    record: &VerifiedAssemblyOidRecord,
+) -> Result<(), AssemblyError> {
+    let mut ranges = Vec::with_capacity(record.relocations.len());
+    for relocation in &record.relocations {
+        let width = match relocation.kind {
+            OidRelocationKind::Rel32ToOid { .. }
+            | OidRelocationKind::Aarch64Call26ToOid { .. } => 4,
+            OidRelocationKind::Abs64ToOid { .. }
+            | OidRelocationKind::Abs64ToData { .. } => 8,
+        };
+        let start = relocation.offset as usize;
+        let end = start
+            .checked_add(width)
+            .ok_or(AssemblyError::RelocationOverflow)?;
+        if end > record.machine_code.len() {
+            return Err(AssemblyError::RelocationPatchOutOfBounds {
+                patch: start,
+                width,
+                owner_start: 0,
+                owner_len: record.machine_code.len(),
+            });
+        }
+        ranges.push((start, end, relocation.offset));
+    }
+    ranges.sort_unstable_by_key(|range| (range.0, range.1));
+    for pair in ranges.windows(2) {
+        if pair[1].0 < pair[0].1 {
+            return Err(AssemblyError::OverlappingRelocationPatches {
+                oid: record.oid,
+                first: pair[0].2,
+                second: pair[1].2,
+            });
+        }
+    }
+    Ok(())
 }
 
 fn rel32_displacement(
@@ -803,6 +842,11 @@ pub enum AssemblyError {
         owner_start: usize,
         owner_len: usize,
     },
+    OverlappingRelocationPatches {
+        oid: u16,
+        first: u32,
+        second: u32,
+    },
     DataRelocationOutOfBounds {
         offset: usize,
         len: usize,
@@ -855,6 +899,7 @@ impl fmt::Display for AssemblyError {
             Self::RelocationOverflow => write!(formatter, "relocation arithmetic overflow"),
             Self::Rel32OutOfRange { target_oid, delta } => write!(formatter, "relative relocation to OID {target_oid} is out of i32 range ({delta})"),
             Self::RelocationPatchOutOfBounds { patch, width, owner_start, owner_len } => write!(formatter, "relocation patch [{patch}, {}) exceeds owner fragment [{owner_start}, {})", patch + width, owner_start + owner_len),
+            Self::OverlappingRelocationPatches { oid, first, second } => write!(formatter, "OID {oid} has overlapping relocation patches at offsets {first} and {second}"),
             Self::DataRelocationOutOfBounds { offset, len } => write!(formatter, "data relocation offset {offset} exceeds service-data length {len}"),
             Self::Serialization(message) => write!(formatter, "failed to serialize service plan: {message}"),
             Self::Io(message) => write!(formatter, "service bin cache I/O failed: {message}"),
@@ -1091,6 +1136,47 @@ mod tests {
         assert_eq!(patched, 0x97FF_FFFF);
         assert_eq!(bin.placements[&callee].entry, 0);
         assert_eq!(bin.placements[&caller].entry, 4);
+    }
+
+    #[test]
+    fn record_rejects_out_of_bounds_relocation_before_assembly() {
+        let mut item = record(30_458, AssemblyRecordKind::Function, 'a', vec![0x90; 8]);
+        item.relocations.push(OidRelocation {
+            offset: 6,
+            kind: OidRelocationKind::Abs64ToData {
+                data_offset: 0,
+                addend: 0,
+            },
+        });
+        assert!(matches!(
+            validate_record_relocations(&item),
+            Err(AssemblyError::RelocationPatchOutOfBounds { .. })
+        ));
+    }
+
+    #[test]
+    fn record_rejects_overlapping_relocation_patches() {
+        let mut item = record(30_458, AssemblyRecordKind::Function, 'a', vec![0x90; 16]);
+        item.relocations.extend([
+            OidRelocation {
+                offset: 2,
+                kind: OidRelocationKind::Rel32ToOid {
+                    target_oid: 30_459,
+                    addend: 0,
+                },
+            },
+            OidRelocation {
+                offset: 4,
+                kind: OidRelocationKind::Abs64ToData {
+                    data_offset: 0,
+                    addend: 0,
+                },
+            },
+        ]);
+        assert!(matches!(
+            validate_record_relocations(&item),
+            Err(AssemblyError::OverlappingRelocationPatches { .. })
+        ));
     }
 
     #[test]
