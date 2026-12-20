@@ -99,6 +99,13 @@ impl VerifiedNativeServiceWorkerBootstrap {
         &self.exports
     }
 
+    /// Resolve only a public export OID. Lifecycle entries are deliberately
+    /// excluded so a CTI ServiceCall cannot invoke a lifecycle hook as a
+    /// normal function call.
+    pub fn export_by_oid(&self, oid: u16) -> Option<&VerifiedNativeServiceWorkerEntry> {
+        self.exports.values().find(|entry| entry.oid == oid)
+    }
+
     pub fn lifecycle_entries(&self) -> &BTreeMap<String, VerifiedNativeServiceWorkerEntry> {
         &self.lifecycle
     }
@@ -415,14 +422,35 @@ impl NativeServiceExecutor {
         ))
     }
 
-    fn call_export(&self, function: &str) -> Result<Value, ServiceExecutionError> {
-        let entry = self.bootstrap.export(function).ok_or_else(|| {
-            ServiceExecutionError::new("SVC4101", format!("unknown native export {function:?}"))
+    /// Invoke a public native Service export through its stable OID binding.
+    /// This is the entry point used by OID-based CTI ServiceCall adapters.
+    /// The current machine-code ABI remains zero-argument Boolean; unsupported
+    /// argument shapes fail before entering executable memory.
+    pub fn call_oid(
+        &self,
+        oid: u16,
+        args: Vec<Value>,
+    ) -> Result<Value, ServiceExecutionError> {
+        if !args.is_empty() {
+            return Err(ServiceExecutionError::new(
+                "SVC4100",
+                format!("native OID {oid} uses the zero-argument ABI, received {} argument(s)", args.len()),
+            ));
+        }
+        let entry = self.bootstrap.export_by_oid(oid).ok_or_else(|| {
+            ServiceExecutionError::new("SVC4101", format!("unknown native Service export OID {oid}"))
         })?;
         self.image
             .call_bool(entry.entry_offset)
             .map(Value::Bool)
             .map_err(|error| ServiceExecutionError::new("SVC4100", error.to_string()))
+    }
+
+    fn call_export(&self, function: &str) -> Result<Value, ServiceExecutionError> {
+        let entry = self.bootstrap.export(function).ok_or_else(|| {
+            ServiceExecutionError::new("SVC4101", format!("unknown native export {function:?}"))
+        })?;
+        self.call_oid(entry.oid, Vec::new())
     }
 }
 
@@ -1414,6 +1442,45 @@ mod tests {
             .block_on(executor.lifecycle(ServiceLifecycle::Start, Value::Null))
             .unwrap();
         assert!(matches!(result, Some(Value::Bool(true))));
+    }
+
+    #[cfg(all(target_arch = "x86_64", any(unix, windows)))]
+    #[test]
+    fn native_service_executor_dispatches_only_public_exports_by_oid() {
+        let source_id = SourceId::physical(RelSourceKind::Service, "oid-call").unwrap();
+        let bootstrap = VerifiedNativeServiceWorkerBootstrap {
+            runtime_image_id: "image-oid-call".into(),
+            source_id,
+            oid_index_generation: 1,
+            plan_hash: "a".repeat(64),
+            assembly_hash: "b".repeat(64),
+            target_fingerprint: OidTarget::current().label(),
+            bin_path: PathBuf::from("test.bin"),
+            payload: vec![0xB8, 1, 0, 0, 0, 0xC3],
+            exports: BTreeMap::from([(
+                "run".into(),
+                VerifiedNativeServiceWorkerEntry {
+                    oid: REL_OID_START,
+                    entry_offset: 0,
+                },
+            )]),
+            lifecycle: BTreeMap::from([(
+                "start".into(),
+                VerifiedNativeServiceWorkerEntry {
+                    oid: REL_OID_START + 1,
+                    entry_offset: 0,
+                },
+            )]),
+        };
+        assert!(bootstrap.export_by_oid(REL_OID_START).is_some());
+        assert!(bootstrap.export_by_oid(REL_OID_START + 1).is_none());
+        let executor = NativeServiceExecutor::new(bootstrap).unwrap();
+        assert_eq!(
+            executor.call_oid(REL_OID_START, Vec::new()).unwrap(),
+            Value::Bool(true)
+        );
+        assert!(executor.call_oid(REL_OID_START + 1, Vec::new()).is_err());
+        assert!(executor.call_oid(REL_OID_START, vec![Value::Bool(true)]).is_err());
     }
 
     #[cfg(all(target_arch = "x86_64", any(unix, windows)))]
