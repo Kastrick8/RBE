@@ -767,10 +767,10 @@ fn submit_compiled_task(
     let mut compiled =
         TaskExecution::new(Arc::clone(&task), &request.input, Duration::from_secs(60))
             .map_err(fail)?;
-    if !compiled.is_single_wasm_graph() {
+    if !compiled.is_supported_wasm_graph() {
         return Err((
             "TASK_NODE_UNSUPPORTED",
-            "CTI contains a graph requiring node bindings or trusted adapters not available in GRAPH v1".into(),
+            "CTI graph contains node kinds or bindings without an installed trusted adapter".into(),
         ));
     }
     if !compiled.capability_slots().is_empty() {
