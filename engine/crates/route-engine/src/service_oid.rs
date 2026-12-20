@@ -1263,7 +1263,7 @@ impl OidCache {
             Ok(()) => {
                 self.refresh_feature_info();
                 Ok(true)
-            },
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(error) => Err(error.into()),
         }
