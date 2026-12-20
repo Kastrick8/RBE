@@ -577,6 +577,57 @@ mod tests {
     }
 
     #[test]
+    fn reachable_private_service_helper_is_materialized_and_called() {
+        let helper_id = "service_demo_function_helper";
+        let mut helper_symbol = symbol(helper_id, LinkedRelKind::Function);
+        let mut linked = discovery(&[("run", "service_demo_run")], vec![helper_symbol.clone()]);
+        linked
+            .service_functions
+            .insert("demo".into(), BTreeMap::from([("helper".into(), helper_id.into())]));
+        let caller = linked
+            .symbols
+            .iter_mut()
+            .find(|candidate| candidate.canonical_id == "service_demo_run")
+            .unwrap();
+        caller.required_symbols.insert(helper_id.into());
+
+        helper_symbol.required_symbols.clear();
+        let caller_function = FunctionDef {
+            name: "run".into(),
+            params: Vec::new(),
+            body: vec![Statement::Return(Expr::Call(
+                Box::new(Expr::Ident("helper".into())),
+                Vec::new(),
+            ))],
+        };
+        let programs = services(program(
+            vec![caller_function, bool_fn("helper", true)],
+            &["run"],
+        ));
+
+        let selected = select_programs(&linked, &programs, &OidTarget::current()).unwrap();
+        if native_worker_supports_target(&OidTarget::current()) {
+            assert_eq!(selected.native_services, BTreeSet::from(["demo".into()]));
+            assert_eq!(selected.fragments.len(), 2);
+            assert_eq!(
+                selected.fragments["service_demo_run"].symbolic_calls[0].target_symbol,
+                helper_id
+            );
+            assert!(selected.fragments["service_demo_function_helper"]
+                .symbolic_calls
+                .is_empty());
+            assert_eq!(
+                selected.discovery.service_functions["demo"]["helper"],
+                helper_id
+            );
+        } else {
+            assert!(selected.native_services.is_empty());
+            assert!(selected.evaluator_fallbacks["demo"]
+                .contains("cannot execute Runtime Image target"));
+        }
+    }
+
+    #[test]
     fn one_bad_export_rejects_the_whole_service() {
         let linked = discovery(
             &[
