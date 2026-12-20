@@ -473,6 +473,38 @@ pub fn discover_container_tasks(
     Ok(ContainerTaskDiscovery { tasks })
 }
 
+fn service_export_operation(
+    service_name: &str,
+    export_name: &str,
+    canonical_symbol: &str,
+    canonical_task: &str,
+    native_services: &BTreeSet<String>,
+    linked: &BTreeMap<String, &LinkedRelSymbolSpec>,
+    required_oid_symbols: &mut BTreeSet<String>,
+) -> Result<String, ContainerTaskDiscoveryError> {
+    if !native_services.contains(service_name) {
+        // Native selection is whole-Service and all-or-nothing. An
+        // evaluator-backed Service must be called by its export name; sending
+        // an OID to its interpreter would fail closed.
+        required_oid_symbols.clear();
+        return Ok(export_name.to_string());
+    }
+
+    let linked_symbol = linked.get(canonical_symbol).ok_or_else(|| {
+        err(format!(
+            "native Service {service_name:?} export {export_name:?} has no linked OID symbol"
+        ))
+    })?;
+    if !linked_symbol.kind.is_callable() {
+        return Err(err(format!(
+            "native Service Task {canonical_task:?} resolves to non-callable linked symbol {:?}",
+            linked_symbol.kind
+        )));
+    }
+    required_oid_symbols.insert(canonical_symbol.to_string());
+    Ok(format!("oid-symbol:{canonical_symbol}"))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_task(
     kind: ContainerTaskKind,
@@ -503,28 +535,15 @@ fn build_task(
                 .source(source)
                 .ok_or_else(|| err(format!("missing Runtime Image source {source}")))?;
             let symbol = canonical(&["service", &manifest.logical_name, &root_symbol.name])?;
-            let operation = if native_services.contains(&manifest.logical_name) {
-                let linked_symbol = linked.get(&symbol).ok_or_else(|| {
-                    err(format!(
-                        "native Service {:?} export {:?} has no linked OID symbol",
-                        manifest.logical_name, root_symbol.name
-                    ))
-                })?;
-                if !linked_symbol.kind.is_callable() {
-                    return Err(err(format!(
-                        "native Service Task {:?} resolves to non-callable linked symbol {:?}",
-                        canonical_id, linked_symbol.kind
-                    )));
-                }
-                required_oid_symbols.insert(symbol.clone());
-                format!("oid-symbol:{symbol}")
-            } else {
-                // Native selection is whole-Service and all-or-nothing. An
-                // evaluator-backed Service must be called by its export name;
-                // sending an OID to its interpreter would fail closed.
-                required_oid_symbols.clear();
-                root_symbol.name.clone()
-            };
+            let operation = service_export_operation(
+                &manifest.logical_name,
+                &root_symbol.name,
+                &symbol,
+                &canonical_id,
+                native_services,
+                linked,
+                &mut required_oid_symbols,
+            )?;
             // A ServiceExport CTI is only a brokered entry-point wrapper. The
             // owning Service process retains its internal capability policy;
             // do not leak the source's full requirement set into this wrapper.
@@ -698,6 +717,46 @@ mod tests {
         );
         assert_eq!(graph.nodes[3].kind, CtiNodeKind::Cleanup);
         assert_eq!(graph.nodes[3].binding, Some(CtiNodeBinding::cleanup_with_capability(3, 17)));
+    }
+
+    #[test]
+    fn service_export_operation_respects_whole_service_native_selection() {
+        let canonical_symbol = "service_users_lookup";
+        let linked_symbol = LinkedRelSymbolSpec {
+            canonical_id: canonical_symbol.into(),
+            kind: LinkedRelKind::ServiceExport,
+            source_sha256: "0".repeat(64),
+            required_symbols: BTreeSet::new(),
+            capabilities: BTreeSet::new(),
+        };
+        let linked = BTreeMap::from([(canonical_symbol.to_string(), &linked_symbol)]);
+        let mut required = BTreeSet::from(["service_users_helper".to_string()]);
+
+        let interpreted = service_export_operation(
+            "users",
+            "lookup",
+            canonical_symbol,
+            "task_service_users_lookup",
+            &BTreeSet::new(),
+            &linked,
+            &mut required,
+        )
+        .unwrap();
+        assert_eq!(interpreted, "lookup");
+        assert!(required.is_empty());
+
+        let native = service_export_operation(
+            "users",
+            "lookup",
+            canonical_symbol,
+            "task_service_users_lookup",
+            &BTreeSet::from(["users".to_string()]),
+            &linked,
+            &mut required,
+        )
+        .unwrap();
+        assert_eq!(native, "oid-symbol:service_users_lookup");
+        assert_eq!(required, BTreeSet::from([canonical_symbol.to_string()]));
     }
 
     #[test]
