@@ -90,6 +90,20 @@ pub fn lower_linked_rel_function_with_symbols(
             let (code, offset) = match (target.arch.as_str(), target.abi.as_str()) {
                 ("x86_64", "msvc") => (vec![0x48, 0x83, 0xEC, 0x28, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x28, 0xC3], 5),
                 ("x86_64", "gnu" | "musl") => (vec![0x48, 0x83, 0xEC, 0x08, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x08, 0xC3], 5),
+                ("aarch64", "gnu" | "musl" | "native") if target.os != "windows" => {
+                    let mut code = Vec::with_capacity(16);
+                    // Preserve the caller's frame pointer and link register.
+                    // AAPCS64 keeps SP 16-byte aligned across BL calls.
+                    for instruction in [
+                        0xA9BF_7BFDu32, // stp x29, x30, [sp, #-16]!
+                        0x9400_0000u32, // bl <pinned OID>
+                        0xA8C1_7BFDu32, // ldp x29, x30, [sp], #16
+                        0xD65F_03C0u32, // ret
+                    ] {
+                        code.extend_from_slice(&instruction.to_le_bytes());
+                    }
+                    (code, 4)
+                }
                 _ => return Ok(fallback(format!("native linked calls are unsupported for target {}", target.label()))),
             };
             (code, vec![NativeSymbolicCall { offset, target_symbol: target_symbol.clone(), addend: 0 }])
@@ -228,6 +242,47 @@ mod tests {
         );
         assert!(fragment.required_oids.is_empty());
         assert!(fragment.relocations.is_empty());
+    }
+
+    #[test]
+    fn aarch64_zero_argument_call_preserves_link_register() {
+        let mut target = OidTarget::current();
+        target.arch = "aarch64".into();
+        target.os = "linux".into();
+        target.abi = "gnu".into();
+        target.pointer_width = 64;
+        target.little_endian = true;
+
+        let caller = LinkedRelSymbolSpec {
+            canonical_id: "service_demo_caller".into(),
+            kind: LinkedRelKind::ServiceExport,
+            source_sha256: "a".repeat(64),
+            required_symbols: BTreeSet::from(["service_demo_helper".into()]),
+            capabilities: BTreeSet::new(),
+        };
+        let function = FunctionDef {
+            name: "caller".into(),
+            params: Vec::new(),
+            body: vec![Statement::Return(Expr::Call(
+                Box::new(Expr::Ident("helper".into())),
+                Vec::new(),
+            ))],
+        };
+        let namespace = BTreeMap::from([("helper".into(), "service_demo_helper".into())]);
+
+        let lowered =
+            lower_linked_rel_function_with_symbols(&caller, &function, &target, &namespace)
+                .unwrap();
+        let NativeRelLowering::Native(fragment) = lowered else {
+            panic!("AArch64 zero-argument linked call should lower natively");
+        };
+        assert_eq!(fragment.alignment, 4);
+        assert_eq!(fragment.symbolic_calls[0].offset, 4);
+        assert_eq!(fragment.machine_code.len(), 16);
+        assert_eq!(
+            u32::from_le_bytes(fragment.machine_code[4..8].try_into().unwrap()),
+            0x9400_0000
+        );
     }
 
     #[test]
