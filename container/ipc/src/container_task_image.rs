@@ -982,7 +982,7 @@ impl CtiNodeBinding {
         }
     }
 
-    pub const fn quick_db(
+    pub const fn quick_db_with_capability(
         capability_slot: u16,
         input_slot: u16,
         output_slot: u16,
@@ -998,7 +998,7 @@ impl CtiNodeBinding {
         }
     }
 
-    pub const fn cleanup(capability_slot: u16, cleanup_scope: u32) -> Self {
+    pub const fn cleanup_with_capability(capability_slot: u16, cleanup_scope: u32) -> Self {
         Self {
             artifact_index: CTI_NO_ARTIFACT,
             entry_oid: 0,
@@ -1028,7 +1028,7 @@ impl CtiNodeBinding {
         Self::quick_db(input_slot, output_slot)
     }
 
-    pub const fn cleanup(cleanup_scope: u32, input_slot: u16, output_slot: u16) -> Self {
+    pub const fn cleanup_scoped(cleanup_scope: u32, input_slot: u16, output_slot: u16) -> Self {
         Self {
             artifact_index: CTI_NO_ARTIFACT,
             entry_oid: 0,
