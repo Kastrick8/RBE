@@ -223,6 +223,45 @@ pub struct ContainerTaskCapabilitySlot {
     pub sources: BTreeSet<SourceId>,
 }
 
+impl ContainerTaskCapabilitySlot {
+    /// Allocate the paired Service grants required by one scoped QuickDB
+    /// operation: the operation itself and its automatic cleanup hook.
+    pub fn service_quick_db_pair(
+        first_slot: u16,
+        service: String,
+        operation: &str,
+        source: &SourceId,
+    ) -> Result<[Self; 2], String> {
+        if service.is_empty() || operation.is_empty() {
+            return Err("QuickDB Service capability identity cannot be empty".into());
+        }
+        let cleanup_slot = first_slot
+            .checked_add(1)
+            .ok_or_else(|| "Container Task capability-slot space exhausted".to_string())?;
+        let sources = BTreeSet::from([source.clone()]);
+        Ok([
+            Self {
+                slot: first_slot,
+                requirement: RuntimeCapabilityRequirement::Service {
+                    service: service.clone(),
+                    operation: format!("quickdb-{operation}"),
+                },
+                node_kind: CtiNodeKind::QuickDb,
+                sources: sources.clone(),
+            },
+            Self {
+                slot: cleanup_slot,
+                requirement: RuntimeCapabilityRequirement::Service {
+                    service,
+                    operation: "cleanup".into(),
+                },
+                node_kind: CtiNodeKind::Cleanup,
+                sources,
+            },
+        ])
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ContainerTaskBoundaryHint {
     pub node_kind_code: u16,
