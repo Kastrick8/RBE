@@ -876,6 +876,13 @@ impl TaskExecution {
         }
     }
 
+    /// Admit the direct native ServiceCall graph emitted for a Service export.
+    /// No capability slots are permitted on this path; those use the brokered
+    /// capability adapter instead.
+    pub fn is_supported_native_service_graph(&self) -> bool {
+        self.capabilities.slots().is_empty() && self.graph.is_supported_native_service_graph()
+    }
+
     /// A GRAPH v2 WASM chain is executable when every work node explicitly
     /// binds the shared embedded artifact and its own input/output slots. This
     /// path does not infer Service, QuickDB, or capability authority.
@@ -1064,6 +1071,112 @@ impl TaskExecution {
     }
 }
 
+
+/// The native Service CTI adapter intentionally accepts only one direct
+/// ServiceCall entry, its bound RETURN, and optional exceptional FAIL nodes.
+/// This is the exact graph shape emitted for a native Service export; more
+/// complex graphs must use the general CTI adapter rather than being skipped.
+impl CompiledTaskGraph {
+    pub fn is_supported_native_service_graph(&self) -> bool {
+        if self.graph_abi_version != CTI_GRAPH_ABI_VERSION {
+            return false;
+        }
+
+        let mut service_node = None;
+        let mut return_node = None;
+        let mut fail_nodes = BTreeSet::new();
+        for node in self.nodes.values() {
+            match node.kind {
+                CtiNodeKind::ServiceCall => {
+                    if service_node.replace(node.id).is_some() || !node.dependencies.is_empty() {
+                        return false;
+                    }
+                    let Some(binding) = self.bindings.get(&node.id) else {
+                        return false;
+                    };
+                    if binding.artifact_index != CTI_NO_ARTIFACT
+                        || !(30_458..=u16::MAX).contains(&binding.entry_oid)
+                        || binding.capability_slot != CTI_NO_SLOT
+                        || binding.input_slot == CTI_NO_SLOT
+                        || binding.output_slot == CTI_NO_SLOT
+                        || binding.cleanup_scope != CTI_NO_CLEANUP_SCOPE
+                    {
+                        return false;
+                    }
+                }
+                CtiNodeKind::Return => {
+                    if return_node.replace(node.id).is_some()
+                        || node.dependencies.len() != 1
+                        || node.success.is_some()
+                        || node.failure.is_some()
+                        || node.timeout.is_some()
+                        || node.cancelled.is_some()
+                    {
+                        return false;
+                    }
+                    let Some(binding) = self.bindings.get(&node.id) else {
+                        return false;
+                    };
+                    if binding.artifact_index != CTI_NO_ARTIFACT
+                        || binding.entry_oid != 0
+                        || binding.capability_slot != CTI_NO_SLOT
+                        || binding.input_slot == CTI_NO_SLOT
+                        || binding.output_slot != CTI_NO_SLOT
+                        || binding.cleanup_scope != CTI_NO_CLEANUP_SCOPE
+                    {
+                        return false;
+                    }
+                }
+                CtiNodeKind::Fail => {
+                    if self.bindings.contains_key(&node.id)
+                        || !node.dependencies.is_empty()
+                        || node.success.is_some()
+                        || node.failure.is_some()
+                        || node.timeout.is_some()
+                        || node.cancelled.is_some()
+                    {
+                        return false;
+                    }
+                    fail_nodes.insert(node.id);
+                }
+                _ => return false,
+            }
+        }
+
+        let (Some(service_id), Some(return_id)) = (service_node, return_node) else {
+            return false;
+        };
+        let service = &self.nodes[&service_id];
+        let returned = &self.nodes[&return_id];
+        let Some(service_binding) = self.bindings.get(&service_id) else {
+            return false;
+        };
+        let Some(return_binding) = self.bindings.get(&return_id) else {
+            return false;
+        };
+        if self.entry != service_id
+            || service.success != Some(return_id)
+            || returned.dependencies != BTreeSet::from([service_id])
+            || return_binding.input_slot != service_binding.output_slot
+            || self.nodes.len() != 2 + fail_nodes.len()
+        {
+            return false;
+        }
+
+        let mut referenced_fail_nodes = BTreeSet::new();
+        for target in [service.failure, service.timeout, service.cancelled]
+            .into_iter()
+            .flatten()
+        {
+            if !fail_nodes.contains(&target) {
+                return false;
+            }
+            referenced_fail_nodes.insert(target);
+        }
+        referenced_fail_nodes == fail_nodes
+    }
+}
+
 fn slot_layout(task: &LoadedTaskImage) -> Result<(usize, usize), String> {
     let image = task.image();
     let section = image
@@ -1236,6 +1349,65 @@ mod interruption_tests {
                 ],
             },
         ))
+    }
+
+    #[test]
+    fn native_service_graph_requires_one_oid_call_and_bound_return() {
+        let graph = CompiledTaskGraph {
+            entry: 0,
+            graph_abi_version: CTI_GRAPH_ABI_VERSION,
+            nodes: BTreeMap::from([
+                (
+                    0,
+                    TaskGraphNode {
+                        id: 0,
+                        kind: CtiNodeKind::ServiceCall,
+                        dependencies: BTreeSet::new(),
+                        success: Some(1),
+                        failure: Some(2),
+                        timeout: Some(2),
+                        cancelled: Some(2),
+                    },
+                ),
+                (
+                    1,
+                    TaskGraphNode {
+                        id: 1,
+                        kind: CtiNodeKind::Return,
+                        dependencies: BTreeSet::from([0]),
+                        success: None,
+                        failure: None,
+                        timeout: None,
+                        cancelled: None,
+                    },
+                ),
+                (
+                    2,
+                    TaskGraphNode {
+                        id: 2,
+                        kind: CtiNodeKind::Fail,
+                        dependencies: BTreeSet::new(),
+                        success: None,
+                        failure: None,
+                        timeout: None,
+                        cancelled: None,
+                    },
+                ),
+            ]),
+            bindings: BTreeMap::from([
+                (0, CtiNodeBinding::service_oid(30_458, 0, 1)),
+                (1, CtiNodeBinding::return_from(1)),
+            ]),
+        };
+        assert!(graph.is_supported_native_service_graph());
+
+        let mut invalid_oid = graph.clone();
+        invalid_oid.bindings.get_mut(&0).unwrap().entry_oid = 0;
+        assert!(!invalid_oid.is_supported_native_service_graph());
+
+        let mut invalid_return_slot = graph;
+        invalid_return_slot.bindings.get_mut(&1).unwrap().input_slot = 0;
+        assert!(!invalid_return_slot.is_supported_native_service_graph());
     }
 
     fn task_with_bound_wasm_chain() -> Arc<LoadedTaskImage> {
