@@ -248,6 +248,12 @@ pub struct PackageOidOwner {
     pub exports: BTreeMap<String, u16>,
 }
 
+fn next_generation(current: u64) -> Result<u64, OidError> {
+    current.checked_add(1).ok_or_else(|| {
+        OidError::InvalidIndex("OID index generation is exhausted".into())
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OidIndex {
     pub format_version: u16,
@@ -352,18 +358,23 @@ impl OidIndex {
             exports,
         };
         next.packages.insert(name, owner.clone());
-        next.generation = next.generation.saturating_add(1);
+        next.generation = next_generation(next.generation)?;
         next.validate_structure()?;
         *self = next;
         Ok(owner)
     }
 
-    pub fn remove_package(&mut self, name: &str) -> Option<PackageOidOwner> {
-        let removed = self.packages.remove(name);
-        if removed.is_some() {
-            self.generation = self.generation.saturating_add(1);
-        }
-        removed
+    pub fn remove_package(
+        &mut self,
+        name: &str,
+    ) -> Result<Option<PackageOidOwner>, OidError> {
+        let Some(removed) = self.packages.get(name).cloned() else {
+            return Ok(None);
+        };
+        let generation = next_generation(self.generation)?;
+        self.packages.remove(name);
+        self.generation = generation;
+        Ok(Some(removed))
     }
 
     /// Low-level allocator for an unpinned in-memory index. Runtime package
@@ -385,12 +396,14 @@ impl OidIndex {
         Ok(oid)
     }
 
-    pub fn remove_rel_binding(&mut self, symbol: &str) -> Option<u16> {
-        let removed = self.rel_bindings.remove(symbol);
-        if removed.is_some() {
-            self.generation = self.generation.saturating_add(1);
-        }
-        removed
+    pub fn remove_rel_binding(&mut self, symbol: &str) -> Result<Option<u16>, OidError> {
+        let Some(removed) = self.rel_bindings.get(symbol).copied() else {
+            return Ok(None);
+        };
+        let generation = next_generation(self.generation)?;
+        self.rel_bindings.remove(symbol);
+        self.generation = generation;
+        Ok(Some(removed))
     }
 
     pub fn validate_structure(&self) -> Result<(), OidError> {
@@ -2061,7 +2074,7 @@ mod tests {
             index.first_free_package_oid().unwrap(),
             OID_PACKAGE_START + 2
         );
-        index.remove_package("mail");
+        index.remove_package("mail").unwrap();
         assert_eq!(index.first_free_package_oid().unwrap(), OID_PACKAGE_START);
 
         let replacement = index
