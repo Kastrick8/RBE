@@ -8,7 +8,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use container_ipc::container_task_image::{
-    CtiNodeBinding, CTI_NO_ARTIFACT, CTI_NO_CLEANUP_SCOPE, CTI_NO_SLOT,
+    CtiNodeBinding, CTI_GRAPH_ABI_VERSION, CTI_GRAPH_ABI_VERSION_V1, CTI_NO_ARTIFACT,
+    CTI_NO_CLEANUP_SCOPE, CTI_NO_SLOT,
 };
 use container_ipc::{CtiNodeKind, CtiSectionKind, Slot, SlotTable, SlotType, TaskArena};
 
@@ -16,8 +17,6 @@ use crate::CompiledCapabilityTable;
 use crate::LoadedTaskImage;
 
 const CTI_PAYLOAD_VERSION: u16 = 1;
-const CTI_GRAPH_PAYLOAD_VERSION_V1: u16 = 1;
-const CTI_GRAPH_PAYLOAD_VERSION_V2: u16 = 2;
 const NO_EDGE: u32 = u32::MAX;
 const MAX_GRAPH_NODES: usize = 16_384;
 
@@ -129,7 +128,7 @@ impl CompiledTaskGraph {
         let graph_version = reader.u16()?;
         if !matches!(
             graph_version,
-            CTI_GRAPH_PAYLOAD_VERSION_V1 | CTI_GRAPH_PAYLOAD_VERSION_V2
+            CTI_GRAPH_ABI_VERSION_V1 | CTI_GRAPH_ABI_VERSION
         ) || reader.u16()? != 0
         {
             return Err("unsupported CTI GRAPH ABI".into());
