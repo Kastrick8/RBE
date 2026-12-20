@@ -286,7 +286,16 @@ impl CompiledTaskGraph {
             }
         }
         let mut reachable = BTreeSet::new();
-        let mut pending = VecDeque::from([entry]);
+        // Cleanup nodes are terminal hooks run by TaskExecution on every
+        // completion path, not ordinary graph successors.
+        let mut pending = VecDeque::from_iter(
+            std::iter::once(entry).chain(
+                nodes
+                    .values()
+                    .filter(|node| node.kind == CtiNodeKind::Cleanup)
+                    .map(|node| node.id),
+            ),
+        );
         while let Some(id) = pending.pop_front() {
             if reachable.insert(id) {
                 pending.extend(successors[&id].iter().copied());
