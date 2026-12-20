@@ -1433,9 +1433,12 @@ impl TaskExecution {
         referenced_fail_nodes == fail_nodes
     }
 
-    /// Admit a linear graph of WASM blocks and brokered host-capability
-    /// calls. Direct native OID ServiceCall nodes, Storage, QuickDB, Condition,
-    /// Cleanup, fan-out and multi-parent graphs remain outside this adapter.
+    /// Admit GRAPH v2 nodes backed by the installed WASM, brokered Service,
+    /// host-capability, QuickDB, condition, and cleanup adapters. Direct native
+    /// OID ServiceCall nodes use the separate verified native-worker path;
+    /// unsupported capability classes (including Storage) remain fail-closed.
+    /// Fan-out and multi-parent joins are supported by the parallel scheduler,
+    /// with joins receiving the versioned source-typed multi-input bundle.
     pub fn is_supported_host_graph(&self) -> bool {
         if self.graph.graph_abi_version != CTI_GRAPH_ABI_VERSION {
             return false;
