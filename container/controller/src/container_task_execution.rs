@@ -2454,6 +2454,156 @@ mod interruption_tests {
         assert_eq!(output, b"true");
     }
 
+    fn task_with_parallel_cancellation_edges() -> Arc<LoadedTaskImage> {
+        let mut graph = Vec::new();
+        graph.extend_from_slice(&CTI_GRAPH_ABI_VERSION.to_be_bytes());
+        graph.extend_from_slice(&0u16.to_be_bytes());
+        graph.extend_from_slice(&0u32.to_be_bytes());
+        graph.extend_from_slice(&5u32.to_be_bytes());
+
+        let mut write_node = |id: u32,
+                              kind: CtiNodeKind,
+                              dependencies: &[u32],
+                              success: Option<u32>,
+                              cancelled: Option<u32>,
+                              binding: Option<CtiNodeBinding>| {
+            graph.extend_from_slice(&id.to_be_bytes());
+            graph.extend_from_slice(&(kind as u16).to_be_bytes());
+            graph.extend_from_slice(&(dependencies.len() as u16).to_be_bytes());
+            graph.extend_from_slice(&success.unwrap_or(NO_EDGE).to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            graph.extend_from_slice(&cancelled.unwrap_or(NO_EDGE).to_be_bytes());
+            for dependency in dependencies {
+                graph.extend_from_slice(&dependency.to_be_bytes());
+            }
+            match binding {
+                Some(binding) => {
+                    graph.push(1);
+                    graph.push(0);
+                    graph.extend_from_slice(&binding.artifact_index.to_be_bytes());
+                    graph.extend_from_slice(&binding.entry_oid.to_be_bytes());
+                    graph.extend_from_slice(&binding.capability_slot.to_be_bytes());
+                    graph.extend_from_slice(&binding.input_slot.to_be_bytes());
+                    graph.extend_from_slice(&binding.output_slot.to_be_bytes());
+                    graph.extend_from_slice(&0u16.to_be_bytes());
+                    graph.extend_from_slice(&binding.cleanup_scope.to_be_bytes());
+                }
+                None => graph.extend_from_slice(&[0; 18]),
+            }
+        };
+        write_node(
+            0,
+            CtiNodeKind::WasmBlock,
+            &[],
+            None,
+            None,
+            Some(CtiNodeBinding::wasm(0, 0, 1)),
+        );
+        write_node(
+            1,
+            CtiNodeKind::WasmBlock,
+            &[0],
+            Some(4),
+            Some(3),
+            Some(CtiNodeBinding::wasm(0, 1, 2)),
+        );
+        write_node(
+            2,
+            CtiNodeKind::WasmBlock,
+            &[0],
+            Some(4),
+            Some(3),
+            Some(CtiNodeBinding::wasm(0, 1, 3)),
+        );
+        write_node(3, CtiNodeKind::Fail, &[], None, None, None);
+        write_node(
+            4,
+            CtiNodeKind::Return,
+            &[1],
+            None,
+            None,
+            Some(CtiNodeBinding::return_from(2)),
+        );
+
+        let layout = [
+            CTI_PAYLOAD_VERSION.to_be_bytes().as_slice(),
+            0u16.to_be_bytes().as_slice(),
+            1024u32.to_be_bytes().as_slice(),
+            4u16.to_be_bytes().as_slice(),
+            0u16.to_be_bytes().as_slice(),
+        ]
+        .concat();
+        let resource_policy = [
+            CTI_PAYLOAD_VERSION.to_be_bytes().as_slice(),
+            0u16.to_be_bytes().as_slice(),
+            1024u32.to_be_bytes().as_slice(),
+            0u32.to_be_bytes().as_slice(),
+            0u64.to_be_bytes().as_slice(),
+        ]
+        .concat();
+        Arc::new(LoadedTaskImage::from_test_image(
+            container_ipc::ContainerTaskImage {
+                header: CtiHeaderV1 {
+                    flags: 0,
+                    task_oid: 1,
+                    capability_abi: 1,
+                    entry_node: 0,
+                    target_id: 0,
+                    runtime_image_sha256: [0; 32],
+                    task_semantic_sha256: [0; 32],
+                },
+                sections: vec![
+                    CtiSection::required(CtiSectionKind::Graph, graph),
+                    CtiSection::required(
+                        CtiSectionKind::Capabilities,
+                        [CTI_PAYLOAD_VERSION.to_be_bytes(), 0u16.to_be_bytes()].concat(),
+                    ),
+                    CtiSection::required(CtiSectionKind::SlotLayout, layout),
+                    CtiSection::required(CtiSectionKind::ResourcePolicy, resource_policy),
+                ],
+            },
+        ))
+    }
+
+    #[test]
+    fn parallel_cancellation_interrupts_every_node_in_the_in_flight_batch() {
+        use std::sync::Barrier;
+
+        let task = task_with_parallel_cancellation_edges();
+        let mut execution =
+            TaskExecution::new(task, b"input", Duration::from_secs(1)).unwrap();
+        assert!(execution.is_supported_host_graph());
+
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let barrier = Arc::new(Barrier::new(2));
+        let dispatched = Arc::new(Mutex::new(Vec::new()));
+        let cancelled_for_dispatch = Arc::clone(&cancelled);
+        let barrier_for_dispatch = Arc::clone(&barrier);
+        let dispatched_for_dispatch = Arc::clone(&dispatched);
+
+        let error = execution
+            .run_parallel(&cancelled, 2, move |node, _, input| {
+                dispatched_for_dispatch.lock().unwrap().push(node.id);
+                if matches!(node.id, 1 | 2) {
+                    barrier_for_dispatch.wait();
+                    cancelled_for_dispatch.store(true, Ordering::Release);
+                }
+                Ok(input.to_vec())
+            })
+            .unwrap_err();
+
+        assert_eq!(error, "Task execution cancelled");
+        assert_eq!(
+            dispatched.lock().unwrap().iter().copied().collect::<BTreeSet<_>>(),
+            BTreeSet::from([0, 1, 2])
+        );
+        assert_eq!(execution.node_states[&1], TaskNodeState::Interrupted);
+        assert_eq!(execution.node_states[&2], TaskNodeState::Interrupted);
+        assert_eq!(execution.node_states[&3], TaskNodeState::Failed);
+        assert_eq!(execution.node_states[&4], TaskNodeState::Pending);
+    }
+
     fn task_with_condition_graph() -> Arc<LoadedTaskImage> {
         let mut graph = Vec::new();
         graph.extend_from_slice(&CTI_GRAPH_ABI_VERSION.to_be_bytes());
