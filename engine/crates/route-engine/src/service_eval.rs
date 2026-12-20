@@ -20,6 +20,9 @@ use crate::module_eval::{
 use crate::module_runtime::ModuleProgram;
 use crate::runtime_env::RuntimeEnv;
 
+type QuickDbScopeMap = BTreeMap<(String, u32), BTreeSet<String>>;
+type SharedQuickDbScopes = Arc<Mutex<QuickDbScopeMap>>;
+
 #[path = "quickdb.rs"]
 mod quickdb;
 use quickdb::{FilterConfig, FilterKind, FilterStats, QuickDb, QuickDbError};
@@ -30,7 +33,7 @@ struct ServiceHostCapabilities {
     quick_db: QuickDb,
     quick_db_classes: HashSet<String>,
     quick_db_init_errors: Vec<(String, String)>,
-    quick_db_scopes: Arc<Mutex<BTreeMap<(String, u32), BTreeSet<String>>>>,
+    quick_db_scopes: SharedQuickDbScopes,
     runtime_env: Option<Arc<RuntimeEnv>>,
 }
 
