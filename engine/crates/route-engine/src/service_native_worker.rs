@@ -505,7 +505,7 @@ impl NativeServiceExecutor {
                 .ok_or_else(|| format!("native Service CTI node {} has no entry OID", node.id))?;
             let value = self
                 .call_oid(oid, Vec::new())
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| format!("{}: {}", error.code, error.message))?;
             serde_json::to_vec(&value)
                 .map_err(|error| format!("serialize native Service CTI result: {error}"))
         })
