@@ -1089,14 +1089,14 @@ mod tests {
         graph.data[..2].copy_from_slice(&CTI_GRAPH_ABI_VERSION.to_be_bytes());
         let bytes = image.encode().unwrap();
         assert_eq!(
-            u16::from_be_bytes([bytes[16], bytes[17]]),
+            u16::from_be_bytes([bytes[14], bytes[15]]),
             CTI_GRAPH_ABI_VERSION
         );
         assert_eq!(ContainerTaskImage::decode(&bytes).unwrap().sections[1].data[..2], CTI_GRAPH_ABI_VERSION.to_be_bytes());
 
         let mut corrupt = bytes;
-        // Header graph ABI is at byte offset 16; leave the GRAPH payload at v2.
-        corrupt[16..18].copy_from_slice(&CTI_GRAPH_ABI_VERSION_V1.to_be_bytes());
+        // Header graph ABI is at byte offset 14; leave the GRAPH payload at v2.
+        corrupt[14..16].copy_from_slice(&CTI_GRAPH_ABI_VERSION_V1.to_be_bytes());
         let body_hash = cti_sha256(&corrupt[CTI_HEADER_BYTES..]);
         corrupt[100..132].copy_from_slice(&body_hash);
         assert!(ContainerTaskImage::decode(&corrupt).is_err());
