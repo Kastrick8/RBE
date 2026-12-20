@@ -682,6 +682,7 @@ impl TaskExecution {
                 }
                 _kind => {
                     let input = match self.graph.bindings.get(&id) {
+                        Some(binding) if binding.input_slot == CTI_NO_SLOT => Vec::new(),
                         Some(binding) => read_slot_bytes(
                             &self.slots,
                             &self.arena,
@@ -729,20 +730,28 @@ impl TaskExecution {
                             // staged successfully. A failure handler must see the
                             // last committed output, not bytes from a failed node.
                             let staged = (|| {
-                                let location =
-                                    self.arena.push(&output).map_err(|e| e.to_string())?;
-                                let output_slot = Slot::arena(SlotType::Bytes, location)
-                                    .map_err(|e| e.to_string())?;
-                                let slot_index = self
-                                    .graph
-                                    .bindings
-                                    .get(&id)
-                                    .map(|binding| binding.output_slot)
-                                    .filter(|slot| *slot != CTI_NO_SLOT)
-                                    .unwrap_or(1);
-                                self.slots
-                                    .set(slot_index as usize, output_slot)
-                                    .map_err(|e| e.to_string())?;
+                                let output_slot = match self.graph.bindings.get(&id) {
+                                    Some(binding) if binding.output_slot == CTI_NO_SLOT => {
+                                        if !output.is_empty() {
+                                            return Err(
+                                                "CTI node produced bytes without an output Slot"
+                                                    .into(),
+                                            );
+                                        }
+                                        None
+                                    }
+                                    Some(binding) => Some(binding.output_slot),
+                                    None => Some(1),
+                                };
+                                if let Some(slot_index) = output_slot {
+                                    let location =
+                                        self.arena.push(&output).map_err(|e| e.to_string())?;
+                                    let slot = Slot::arena(SlotType::Bytes, location)
+                                        .map_err(|e| e.to_string())?;
+                                    self.slots
+                                        .set(slot_index as usize, slot)
+                                        .map_err(|e| e.to_string())?;
+                                }
                                 Ok::<(), String>(())
                             })();
                             match staged {
