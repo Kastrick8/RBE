@@ -2121,13 +2121,20 @@ mod interruption_tests {
         };
         write_node(
             0,
-            CtiNodeKind::ServiceCall,
+            CtiNodeKind::QuickDb,
             &[],
             Some(1),
             Some(2),
             Some(2),
             Some(2),
-            Some(CtiNodeBinding::service_capability(0, 0, 1)),
+            Some(CtiNodeBinding {
+                artifact_index: CTI_NO_ARTIFACT,
+                entry_oid: 0,
+                capability_slot: 0,
+                input_slot: 0,
+                output_slot: 1,
+                cleanup_scope: 7,
+            }),
         );
         write_node(
             1,
@@ -2162,7 +2169,7 @@ mod interruption_tests {
         capabilities.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
         capabilities.extend_from_slice(&2u16.to_be_bytes());
         for (slot, node_kind, operation) in [
-            (0u16, CtiNodeKind::ServiceCall, "oid-30458"),
+            (0u16, CtiNodeKind::QuickDb, "quickdb-mightContain"),
             (1u16, CtiNodeKind::Cleanup, "cleanup"),
         ] {
             capabilities.extend_from_slice(&slot.to_be_bytes());
@@ -2228,7 +2235,7 @@ mod interruption_tests {
         let calls = Arc::clone(&cleanup_calls);
         let output = success
             .run_parallel(&AtomicBool::new(false), 2, |node, _, input| match node.kind {
-                CtiNodeKind::ServiceCall => Ok(b"true".to_vec()),
+                CtiNodeKind::QuickDb => Ok(b"true".to_vec()),
                 CtiNodeKind::Cleanup => {
                     assert_eq!(input, &7u32.to_be_bytes());
                     calls.fetch_add(1, Ordering::Relaxed);
@@ -2245,7 +2252,7 @@ mod interruption_tests {
         let calls = Arc::clone(&cleanup_calls);
         let error = failure
             .run_parallel(&AtomicBool::new(false), 2, |node, _, input| match node.kind {
-                CtiNodeKind::ServiceCall => Err("service call failed".into()),
+                CtiNodeKind::QuickDb => Err("QuickDB call failed".into()),
                 CtiNodeKind::Cleanup => {
                     assert_eq!(input, &7u32.to_be_bytes());
                     calls.fetch_add(1, Ordering::Relaxed);
@@ -2254,7 +2261,7 @@ mod interruption_tests {
                 other => Err(format!("unexpected dispatched node {other:?}")),
             })
             .unwrap_err();
-        assert_eq!(error, "service call failed");
+        assert_eq!(error, "QuickDB call failed");
         assert_eq!(cleanup_calls.load(Ordering::Relaxed), 2);
     }
 
@@ -2508,23 +2515,6 @@ mod interruption_tests {
                 ],
             },
         ))
-    }
-
-    #[test]
-    fn quickdb_capability_graph_is_admitted_and_returns_service_local_result() {
-        let task =
-            task_with_service_capability_graph(CtiNodeKind::QuickDb, "quickdb-mightContain");
-        let mut execution =
-            TaskExecution::new(task, br#"["users","kate"]"#, Duration::from_secs(1)).unwrap();
-        assert!(execution.is_supported_host_graph());
-        let output = execution
-            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| {
-                assert_eq!(node.kind, CtiNodeKind::QuickDb);
-                assert_eq!(input, br#"["users","kate"]"#);
-                Ok(b"true".to_vec())
-            })
-            .unwrap();
-        assert_eq!(output, b"true");
     }
 
     #[test]
