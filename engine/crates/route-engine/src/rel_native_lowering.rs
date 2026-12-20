@@ -262,7 +262,7 @@ fn emit_linked_call(
         ("x86_64", "msvc" | "gnu" | "musl") => {
             if let Some(value) = boolean_argument {
                 code.push(if target.abi == "msvc" { 0xB9 } else { 0xBF });
-                code.extend_from_slice(&(u32::from(value)).to_le_bytes());
+                code.extend_from_slice(&(if value { 1u32 } else { 0u32 }).to_le_bytes());
             }
             if target.abi == "msvc" {
                 code.extend_from_slice(&[0x48, 0x83, 0xEC, 0x28]);
