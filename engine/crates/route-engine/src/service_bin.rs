@@ -1185,6 +1185,52 @@ mod tests {
     }
 
     #[test]
+    fn assembler_rejects_overlapping_relocations_before_patching() {
+        let caller = 30_458;
+        let callee = 30_459;
+        let mut caller_record = record(
+            caller,
+            AssemblyRecordKind::Function,
+            'a',
+            vec![0x90; 16],
+        );
+        caller_record.relocations.extend([
+            OidRelocation {
+                offset: 0,
+                kind: OidRelocationKind::Rel32ToOid {
+                    target_oid: callee,
+                    addend: 0,
+                },
+            },
+            OidRelocation {
+                offset: 2,
+                kind: OidRelocationKind::Abs64ToData {
+                    data_offset: 0,
+                    addend: 0,
+                },
+            },
+        ]);
+        let records = BTreeMap::from([
+            (caller, caller_record),
+            (
+                callee,
+                record(callee, AssemblyRecordKind::Function, 'b', vec![0xC3]),
+            ),
+        ]);
+        let plan = plan(
+            vec![
+                required(caller, AssemblyRecordKind::Function, 'a'),
+                required(callee, AssemblyRecordKind::Function, 'b'),
+            ],
+            vec![caller, callee],
+        );
+        assert!(matches!(
+            assemble_service_bin(&plan, &records),
+            Err(AssemblyError::OverlappingRelocationPatches { oid, .. }) if oid == caller
+        ));
+    }
+
+    #[test]
     fn rel32_displacement_accepts_both_signed_boundaries() {
         assert_eq!(
             rel32_displacement(i32::MAX as i128, 0, 30_458).unwrap(),
