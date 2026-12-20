@@ -523,9 +523,12 @@ impl OidIndex {
 
         let mut rel_oids = BTreeSet::new();
         for (symbol, oid) in &self.rel_bindings {
-            if symbol.trim().is_empty() {
+            if symbol.trim().is_empty()
+                || symbol.len() > 512
+                || symbol.chars().any(char::is_control)
+            {
                 return Err(OidError::InvalidIndex(
-                    "linked REL binding has an empty symbol".into(),
+                    "linked REL binding has an invalid symbol identity".into(),
                 ));
             }
             if !(OID_REL_START..=OID_REL_END).contains(oid) {
