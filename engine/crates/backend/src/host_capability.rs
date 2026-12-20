@@ -381,20 +381,72 @@ async fn dispatch_request(
             )
         }
     };
-    let args: Vec<Value> = if (oid_operation.is_some() || quick_db_operation.is_some())
-        && request.payload.is_empty()
-    {
-        Vec::new()
-    } else {
-        match serde_json::from_slice(&request.payload) {
-            Ok(args) => args,
+    let cleanup_scope_operation = request.operation == "cleanup";
+    let (quick_db_scope, cleanup_scope, args) = if quick_db_operation.is_some() {
+        let envelope: Value = match serde_json::from_slice(&request.payload) {
+            Ok(envelope) => envelope,
             Err(_) => {
                 return error(
                     "CAPABILITY_SERVICE_ARGS_INVALID",
-                    "service capability payload must be a JSON argument array",
+                    "QuickDB capability payload must contain scope_id and args",
                 )
             }
-        }
+        };
+        let scope_id = envelope
+            .get("scope_id")
+            .and_then(Value::as_u64)
+            .and_then(|scope| u32::try_from(scope).ok())
+            .filter(|scope| *scope != u32::MAX);
+        let Some(scope_id) = scope_id else {
+            return error(
+                "CAPABILITY_HOST_INVALID_SCOPE",
+                "QuickDB capability requires a valid cleanup scope ID",
+            );
+        };
+        let Some(args) = envelope.get("args").and_then(Value::as_array) else {
+            return error(
+                "CAPABILITY_SERVICE_ARGS_INVALID",
+                "QuickDB capability args must be a JSON array",
+            );
+        };
+        (Some(scope_id), None, args.clone())
+    } else if cleanup_scope_operation {
+        let envelope: Value = match serde_json::from_slice(&request.payload) {
+            Ok(envelope) => envelope,
+            Err(_) => {
+                return error(
+                    "CAPABILITY_HOST_INVALID_SCOPE",
+                    "cleanup capability payload must contain scope_id",
+                )
+            }
+        };
+        let scope_id = envelope
+            .get("scope_id")
+            .and_then(Value::as_u64)
+            .and_then(|scope| u32::try_from(scope).ok())
+            .filter(|scope| *scope != u32::MAX);
+        let Some(scope_id) = scope_id else {
+            return error(
+                "CAPABILITY_HOST_INVALID_SCOPE",
+                "cleanup capability requires a valid cleanup scope ID",
+            );
+        };
+        (None, Some(scope_id), Vec::new())
+    } else {
+        let args = if oid_operation.is_some() && request.payload.is_empty() {
+            Vec::new()
+        } else {
+            match serde_json::from_slice(&request.payload) {
+                Ok(args) => args,
+                Err(_) => {
+                    return error(
+                        "CAPABILITY_SERVICE_ARGS_INVALID",
+                        "service capability payload must be a JSON argument array",
+                    )
+                }
+            }
+        };
+        (None, None, args)
     };
     let manager = match services.read().await.clone() {
         Some(manager) => manager,
@@ -406,9 +458,11 @@ async fn dispatch_request(
         }
     };
 
-    let service_call = if let Some(operation) = quick_db_operation {
+    let service_call = if let Some(scope_id) = cleanup_scope {
+        manager.cleanup_scope(service_name, scope_id).await
+    } else if let (Some(scope_id), Some(operation)) = (quick_db_scope, quick_db_operation) {
         manager
-            .quick_db_call(service_name, operation, args)
+            .quick_db_call(service_name, scope_id, operation, args)
             .await
     } else if let Some(oid) = oid_operation {
         manager.call_oid(service_name, oid, args).await
