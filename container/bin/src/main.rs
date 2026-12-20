@@ -1369,6 +1369,12 @@ fn handle_connection(
                             execution_id: request.execution_id,
                         },
                     }
+                } else if request.execution_id.starts_with("cti-") {
+                    Response::Error {
+                        request_id: Some(request.request_id),
+                        code: "NOT_FOUND".into(),
+                        message: "CTI graph execution is unknown or its retained result expired".into(),
+                    }
                 } else {
                     match runtime.wait_for_result(&request.execution_id, timeout) {
                         Some(outcome) if outcome.cancelled => Response::ExecutionFailed {
