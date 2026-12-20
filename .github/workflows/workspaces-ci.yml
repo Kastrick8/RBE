@@ -87,6 +87,12 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            atomic-io
+            error-client
+            storage-sync-journal
+            lib
       - name: Check & test standalone crates
         run: |
           for mf in atomic-io/Cargo.toml error-client/Cargo.toml storage-sync-journal/Cargo.toml lib/Cargo.toml; do
