@@ -672,7 +672,8 @@ fn encode_capabilities(
             RuntimeCapabilityRequirement::Service { service, operation } => {
                 push_u16(&mut out, 4);
                 push_string(&mut out, service)?;
-                let resolved_operation = if let Some(symbol) = operation.strip_prefix("oid-symbol:") {
+                let resolved_operation = if let Some(symbol) = operation.strip_prefix("oid-symbol:")
+                {
                     if slot.node_kind != engine_core::CtiNodeKind::ServiceCall {
                         return Err(ContainerTaskAssemblyError::InvalidTask(format!(
                             "Task {:?} uses a Service OID operation on a non-ServiceCall slot",
@@ -1141,23 +1142,30 @@ class Route { get(req) { return response.json(package_registry.npmMetadata("mail
             .iter()
             .find(|section| section.kind == CtiSectionKind::Capabilities.code())
             .unwrap();
-        assert_eq!(u16::from_be_bytes([capabilities.data[2], capabilities.data[3]]), 1);
-        assert_eq!(u16::from_be_bytes([capabilities.data[4], capabilities.data[5]]), 0);
+        assert_eq!(
+            u16::from_be_bytes([capabilities.data[2], capabilities.data[3]]),
+            1
+        );
+        assert_eq!(
+            u16::from_be_bytes([capabilities.data[4], capabilities.data[5]]),
+            0
+        );
         assert_eq!(
             u16::from_be_bytes([capabilities.data[6], capabilities.data[7]]),
             engine_core::CtiNodeKind::ServiceCall as u16
         );
-        assert_eq!(u16::from_be_bytes([capabilities.data[8], capabilities.data[9]]), 4);
+        assert_eq!(
+            u16::from_be_bytes([capabilities.data[8], capabilities.data[9]]),
+            4
+        );
         let mut cursor = 10;
-        let owner_length = u32::from_be_bytes(
-            capabilities.data[cursor..cursor + 4].try_into().unwrap(),
-        ) as usize;
+        let owner_length =
+            u32::from_be_bytes(capabilities.data[cursor..cursor + 4].try_into().unwrap()) as usize;
         cursor += 4;
         let owner = std::str::from_utf8(&capabilities.data[cursor..cursor + owner_length]).unwrap();
         cursor += owner_length;
-        let operation_length = u32::from_be_bytes(
-            capabilities.data[cursor..cursor + 4].try_into().unwrap(),
-        ) as usize;
+        let operation_length =
+            u32::from_be_bytes(capabilities.data[cursor..cursor + 4].try_into().unwrap()) as usize;
         cursor += 4;
         let operation =
             std::str::from_utf8(&capabilities.data[cursor..cursor + operation_length]).unwrap();
