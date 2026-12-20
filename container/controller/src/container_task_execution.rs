@@ -526,6 +526,18 @@ fn validate_graph_bindings(
     Ok(())
 }
 
+fn combine_cleanup_result(
+    result: Result<Vec<u8>, String>,
+    cleanup: Result<(), String>,
+) -> Result<Vec<u8>, String> {
+    match (result, cleanup) {
+        (Ok(output), Ok(())) => Ok(output),
+        (Ok(_), Err(cleanup)) => Err(format!("CTI cleanup failed: {cleanup}")),
+        (Err(primary), Ok(())) => Err(primary),
+        (Err(primary), Err(cleanup)) => Err(format!("{primary}; CTI cleanup failed: {cleanup}")),
+    }
+}
+
 fn read_slot_bytes(slots: &SlotTable, arena: &TaskArena, index: u16) -> Result<Vec<u8>, String> {
     let slot = slots
         .get(index as usize)
@@ -565,6 +577,7 @@ pub struct TaskExecution {
     failure: Option<String>,
     deadline: Instant,
     interruption_routed: bool,
+    cleanup_executed: bool,
 }
 
 impl TaskExecution {
@@ -638,6 +651,7 @@ impl TaskExecution {
             failure: None,
             deadline,
             interruption_routed: false,
+            cleanup_executed: false,
         })
     }
 
@@ -690,6 +704,86 @@ impl TaskExecution {
         Ok(())
     }
 
+    pub fn run_parallel(
+        &mut self,
+        cancelled: &AtomicBool,
+        max_parallelism: usize,
+        dispatch: impl Fn(&TaskGraphNode, &LoadedTaskImage, &[u8]) -> Result<Vec<u8>, String>
+            + Sync,
+    ) -> Result<Vec<u8>, String> {
+        let result = self.run_parallel_inner(cancelled, max_parallelism, &dispatch);
+        let mut cleanup_dispatch =
+            |node: &TaskGraphNode, image: &LoadedTaskImage, input: &[u8]| {
+                dispatch(node, image, input)
+            };
+        let cleanup = self.run_cleanup_scopes(&mut cleanup_dispatch);
+        combine_cleanup_result(result, cleanup)
+    }
+
+    pub fn run(
+        &mut self,
+        cancelled: &AtomicBool,
+        mut dispatch: impl FnMut(&TaskGraphNode, &LoadedTaskImage, &[u8]) -> Result<Vec<u8>, String>,
+    ) -> Result<Vec<u8>, String> {
+        let result = self.run_inner(cancelled, &mut dispatch);
+        let cleanup = self.run_cleanup_scopes(&mut dispatch);
+        combine_cleanup_result(result, cleanup)
+    }
+
+    fn run_cleanup_scopes(
+        &mut self,
+        dispatch: &mut impl FnMut(&TaskGraphNode, &LoadedTaskImage, &[u8]) -> Result<Vec<u8>, String>,
+    ) -> Result<(), String> {
+        if self.cleanup_executed {
+            return Ok(());
+        }
+        self.cleanup_executed = true;
+        let mut cleanup_nodes = self
+            .graph
+            .nodes
+            .values()
+            .filter(|node| node.kind == CtiNodeKind::Cleanup)
+            .cloned()
+            .collect::<Vec<_>>();
+        cleanup_nodes.sort_by_key(|node| {
+            std::cmp::Reverse(
+                self.graph
+                    .bindings
+                    .get(&node.id)
+                    .map(|binding| binding.cleanup_scope)
+                    .unwrap_or(CTI_NO_CLEANUP_SCOPE),
+            )
+        });
+
+        let mut failures = Vec::new();
+        for node in cleanup_nodes {
+            if matches!(
+                self.node_states.get(&node.id),
+                Some(TaskNodeState::Completed | TaskNodeState::Failed | TaskNodeState::Interrupted)
+            ) {
+                continue;
+            }
+            let Some(binding) = self.graph.bindings.get(&node.id) else {
+                failures.push(format!("Cleanup node {} has no binding", node.id));
+                continue;
+            };
+            let scope_id = binding.cleanup_scope;
+            self.node_states.insert(node.id, TaskNodeState::Running);
+            match dispatch(&node, self.task.as_ref(), &scope_id.to_be_bytes()) {
+                Ok(_) => self.finish_node(node.id, TaskNodeState::Completed)?,
+                Err(error) => {
+                    self.finish_node(node.id, TaskNodeState::Failed)?;
+                    failures.push(format!("cleanup scope {scope_id}: {error}"));
+                }
+            }
+        }
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(failures.join("; "))
+        }
+    }
+
     fn input_for_node(&self, node: &TaskGraphNode) -> Result<Vec<u8>, String> {
         match self.graph.bindings.get(&node.id) {
             Some(binding) if binding.input_slot == CTI_NO_SLOT => {
@@ -739,7 +833,7 @@ impl TaskExecution {
     /// Execute independent ready nodes concurrently. Dependencies are still
     /// released only after a node's result is committed, and output writes are
     /// committed in deterministic node-ID order after each parallel batch.
-    pub fn run_parallel(
+    fn run_parallel_inner(
         &mut self,
         cancelled: &AtomicBool,
         max_parallelism: usize,
@@ -950,10 +1044,10 @@ impl TaskExecution {
             .unwrap_or_else(|| "compiled CTI graph became unschedulable".into()))
     }
 
-    pub fn run(
+    fn run_inner(
         &mut self,
         cancelled: &AtomicBool,
-        mut dispatch: impl FnMut(&TaskGraphNode, &LoadedTaskImage, &[u8]) -> Result<Vec<u8>, String>,
+        dispatch: &mut impl FnMut(&TaskGraphNode, &LoadedTaskImage, &[u8]) -> Result<Vec<u8>, String>,
     ) -> Result<Vec<u8>, String> {
         while let Some(id) = self.ready.pop_front() {
             if self.node_states.get(&id) != Some(&TaskNodeState::Ready) {
