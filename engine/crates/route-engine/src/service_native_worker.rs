@@ -920,16 +920,20 @@ mod tests {
         .unwrap();
         assert_eq!(verified.runtime_image_id(), "image-b");
         assert_eq!(verified.source_id(), &fixture.source_id);
-        assert_eq!(&verified.payload()[..2], &[0xC3, 0xC3]);
         assert_eq!(verified.payload().len() % 8, 0);
-        assert!(verified.payload()[2..].iter().all(|byte| *byte == 0));
+        let export_offset = usize::try_from(fixture.export_offset).unwrap();
+        let lifecycle_offset = usize::try_from(fixture.lifecycle_offset).unwrap();
+        let mut expected_payload = vec![0; verified.payload().len()];
+        expected_payload[export_offset] = 0xC3;
+        expected_payload[lifecycle_offset] = 0xC3;
+        assert_eq!(verified.payload(), expected_payload);
         assert_eq!(
             verified.export("run").unwrap().entry_offset,
-            usize::try_from(fixture.export_offset).unwrap()
+            export_offset
         );
         assert_eq!(
             verified.lifecycle("start").unwrap().entry_offset,
-            usize::try_from(fixture.lifecycle_offset).unwrap()
+            lifecycle_offset
         );
     }
 
