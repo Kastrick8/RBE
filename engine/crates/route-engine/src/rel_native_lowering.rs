@@ -631,7 +631,9 @@ mod tests {
     #[test]
     fn zero_argument_linked_export_call_emits_symbolic_call_relocation() {
         let target = OidTarget::current();
-        if target.arch != "x86_64" || !matches!(target.abi.as_str(), "msvc" | "gnu" | "musl" | "native") {
+        if target.arch != "x86_64"
+            || !matches!(target.abi.as_str(), "msvc" | "gnu" | "musl" | "native")
+        {
             return;
         }
         let mut caller = symbol(LinkedRelKind::ServiceExport);
