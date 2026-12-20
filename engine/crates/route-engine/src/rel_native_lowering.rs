@@ -259,7 +259,10 @@ fn emit_linked_call(
 ) -> Result<(Vec<u8>, u32), OidError> {
     let mut code = Vec::new();
     match (target.arch.as_str(), target.abi.as_str()) {
-        ("x86_64", "msvc" | "gnu" | "musl") => {
+        ("x86_64", "msvc" | "gnu" | "musl" | "native") => {
+            if target.abi == "native" && target.os != "macos" {
+                return Err(OidError::UnsupportedTarget(target.label()));
+            }
             let windows_abi = target.os == "windows" || target.abi == "msvc";
             if let Some(value) = boolean_argument {
                 code.push(if windows_abi { 0xB9 } else { 0xBF });
@@ -628,7 +631,7 @@ mod tests {
     #[test]
     fn zero_argument_linked_export_call_emits_symbolic_call_relocation() {
         let target = OidTarget::current();
-        if target.arch != "x86_64" || !matches!(target.abi.as_str(), "msvc" | "gnu" | "musl") {
+        if target.arch != "x86_64" || !matches!(target.abi.as_str(), "msvc" | "gnu" | "musl" | "native") {
             return;
         }
         let mut caller = symbol(LinkedRelKind::ServiceExport);
