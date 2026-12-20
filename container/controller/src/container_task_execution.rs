@@ -65,6 +65,48 @@ pub struct CompiledTaskGraph {
     pub nodes: BTreeMap<u32, TaskGraphNode>,
 }
 
+fn validate_acyclic(
+    nodes: &BTreeMap<u32, TaskGraphNode>,
+    successors: impl Fn(&TaskGraphNode) -> Vec<u32>,
+    label: &str,
+) -> Result<(), String> {
+    let mut indegree = nodes.keys().map(|id| (*id, 0usize)).collect::<BTreeMap<_, _>>();
+    for node in nodes.values() {
+        for target in successors(node) {
+            let degree = indegree
+                .get_mut(&target)
+                .ok_or_else(|| format!("{label} references missing node {target}"))?;
+            *degree = degree
+                .checked_add(1)
+                .ok_or_else(|| format!("{label} indegree overflow"))?;
+        }
+    }
+
+    let mut ready = indegree
+        .iter()
+        .filter_map(|(&id, &degree)| (degree == 0).then_some(id))
+        .collect::<VecDeque<_>>();
+    let mut visited = 0usize;
+    while let Some(id) = ready.pop_front() {
+        visited += 1;
+        for target in successors(&nodes[&id]) {
+            let degree = indegree
+                .get_mut(&target)
+                .expect("successor existence was checked while building indegrees");
+            *degree -= 1;
+            if *degree == 0 {
+                ready.push_back(target);
+            }
+        }
+    }
+
+    if visited == nodes.len() {
+        Ok(())
+    } else {
+        Err(format!("{label} contains a cycle"))
+    }
+}
+
 impl CompiledTaskGraph {
     pub fn from_task(task: &LoadedTaskImage) -> Result<Self, String> {
         let image = task.image();
@@ -141,71 +183,28 @@ impl CompiledTaskGraph {
                 }
             }
         }
-        // An activation edge cannot reach itself transitively. Reject cycles
-        // before ExecuteTask can consume any worker resources.
-        fn visit(
-            id: u32,
-            nodes: &BTreeMap<u32, TaskGraphNode>,
-            visiting: &mut BTreeSet<u32>,
-            visited: &mut BTreeSet<u32>,
-        ) -> Result<(), String> {
-            if visited.contains(&id) {
-                return Ok(());
-            }
-            if !visiting.insert(id) {
-                return Err(format!("CTI GRAPH contains a cycle at node {id}"));
-            }
-            let node = &nodes[&id];
-            for next in [node.success, node.failure, node.timeout, node.cancelled]
-                .into_iter()
-                .flatten()
-            {
-                visit(next, nodes, visiting, visited)?;
-            }
-            visiting.remove(&id);
-            visited.insert(id);
-            Ok(())
-        }
-        let mut visiting = BTreeSet::new();
-        let mut visited = BTreeSet::new();
-        for id in nodes.keys().copied() {
-            visit(id, &nodes, &mut visiting, &mut visited)?;
-        }
+        // Both CTI graphs are untrusted input. Use Kahn's algorithm rather
+        // than recursive DFS so a maximum-length chain cannot exhaust the
+        // Controller thread stack during image loading.
+        validate_acyclic(
+            &nodes,
+            |node| {
+                [node.success, node.failure, node.timeout, node.cancelled]
+                    .into_iter()
+                    .flatten()
+                    .collect()
+            },
+            "CTI GRAPH",
+        )?;
 
         // Dependencies form a separate scheduling DAG from success/failure
         // activation edges. Reject dependency cycles at load time rather than
         // waiting for the scheduler to discover an unsatisfied queue.
-        fn visit_dependencies(
-            id: u32,
-            nodes: &BTreeMap<u32, TaskGraphNode>,
-            visiting: &mut BTreeSet<u32>,
-            visited: &mut BTreeSet<u32>,
-        ) -> Result<(), String> {
-            if visited.contains(&id) {
-                return Ok(());
-            }
-            if !visiting.insert(id) {
-                return Err(format!(
-                    "CTI dependency graph contains a cycle at node {id}"
-                ));
-            }
-            for dependency in &nodes[&id].dependencies {
-                visit_dependencies(*dependency, nodes, visiting, visited)?;
-            }
-            visiting.remove(&id);
-            visited.insert(id);
-            Ok(())
-        }
-        let mut dependency_visiting = BTreeSet::new();
-        let mut dependency_visited = BTreeSet::new();
-        for id in nodes.keys().copied() {
-            visit_dependencies(
-                id,
-                &nodes,
-                &mut dependency_visiting,
-                &mut dependency_visited,
-            )?;
-        }
+        validate_acyclic(
+            &nodes,
+            |node| node.dependencies.iter().copied().collect(),
+            "CTI dependency graph",
+        )?;
 
         // Dependencies are scheduling edges (parent -> dependent), while the
         // four node outcomes are activation edges. Both are compiler-authored
@@ -1396,6 +1395,33 @@ mod interruption_tests {
         assert_eq!(execution.node_states[&3], TaskNodeState::Completed);
         assert_eq!(execution.node_states[&6], TaskNodeState::Completed);
         assert_eq!(execution.node_states[&4], TaskNodeState::Returned);
+    }
+
+    #[test]
+    fn graph_cycle_validation_handles_maximum_depth_without_recursion() {
+        let nodes = (0..MAX_GRAPH_NODES as u32)
+            .map(|id| {
+                (
+                    id,
+                    TaskGraphNode {
+                        id,
+                        kind: CtiNodeKind::WasmBlock,
+                        dependencies: BTreeSet::new(),
+                        success: (id + 1 < MAX_GRAPH_NODES as u32).then_some(id + 1),
+                        failure: None,
+                        timeout: None,
+                        cancelled: None,
+                    },
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+
+        assert!(validate_acyclic(
+            &nodes,
+            |node| node.success.into_iter().collect(),
+            "CTI GRAPH"
+        )
+        .is_ok());
     }
 
     #[test]
