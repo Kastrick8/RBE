@@ -1997,7 +1997,7 @@ mod interruption_tests {
         capabilities.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
         capabilities.extend_from_slice(&1u16.to_be_bytes());
         capabilities.extend_from_slice(&0u16.to_be_bytes());
-        capabilities.extend_from_slice(&(CtiNodeKind::ServiceCall as u16).to_be_bytes());
+        capabilities.extend_from_slice(&(node_kind as u16).to_be_bytes());
         capabilities.extend_from_slice(&4u16.to_be_bytes());
         for value in ["ready", operation] {
             capabilities.extend_from_slice(&(value.len() as u32).to_be_bytes());
