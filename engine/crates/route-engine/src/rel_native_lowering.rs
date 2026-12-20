@@ -36,6 +36,87 @@ pub fn lower_linked_rel_function(
 
 /// The name map only resolves a local spelling. The linked symbol dependency
 /// set must independently contain the canonical target before code is emitted.
+/// Lifecycle adapter for hooks whose optional context parameter is provably
+/// unused. The worker may omit that argument only after this syntactic proof;
+/// any reference keeps the whole Service on the evaluator path.
+pub fn lower_linked_rel_lifecycle_function_with_symbols(
+    symbol: &LinkedRelSymbolSpec,
+    function: &FunctionDef,
+    target: &OidTarget,
+    callable_symbols: &BTreeMap<String, String>,
+) -> Result<NativeRelLowering, OidError> {
+    if function.params.is_empty() {
+        return lower_linked_rel_function_with_symbols(
+            symbol,
+            function,
+            target,
+            callable_symbols,
+        );
+    }
+    if function.params.len() != 1 {
+        return Ok(fallback(
+            "lifecycle hooks may declare at most one context parameter",
+        ));
+    }
+    let parameter = &function.params[0];
+    if statements_reference_identifier(&function.body, parameter) {
+        return Ok(fallback(format!(
+            "lifecycle context parameter {parameter:?} is used; native argument marshalling is not implemented"
+        )));
+    }
+    let mut parameter_free = function.clone();
+    parameter_free.params.clear();
+    lower_linked_rel_function_with_symbols(
+        symbol,
+        &parameter_free,
+        target,
+        callable_symbols,
+    )
+}
+
+fn statements_reference_identifier(statements: &[Statement], name: &str) -> bool {
+    statements.iter().any(|statement| match statement {
+        Statement::Const { value, .. }
+        | Statement::Return(value)
+        | Statement::Expr(value) => expression_references_identifier(value, name),
+        Statement::If {
+            condition,
+            then_body,
+            else_body,
+        } => {
+            expression_references_identifier(condition, name)
+                || statements_reference_identifier(then_body, name)
+                || statements_reference_identifier(else_body, name)
+        }
+    })
+}
+
+fn expression_references_identifier(expression: &Expr, name: &str) -> bool {
+    match expression {
+        Expr::Ident(identifier) => identifier == name,
+        Expr::Member(target, _) | Expr::UnaryNot(target) => {
+            expression_references_identifier(target, name)
+        }
+        Expr::Call(callee, arguments) => {
+            expression_references_identifier(callee, name)
+                || arguments
+                    .iter()
+                    .any(|argument| expression_references_identifier(argument, name))
+        }
+        Expr::Object(fields) => fields
+            .iter()
+            .any(|(_, value)| expression_references_identifier(value, name)),
+        Expr::Array(values) => values
+            .iter()
+            .any(|value| expression_references_identifier(value, name)),
+        Expr::Binary { left, right, .. } => {
+            expression_references_identifier(left, name)
+                || expression_references_identifier(right, name)
+        }
+        Expr::String(_) | Expr::Number(_) | Expr::Bool(_) | Expr::Null => false,
+    }
+}
+
 pub fn lower_linked_rel_function_with_symbols(
     symbol: &LinkedRelSymbolSpec,
     function: &FunctionDef,
