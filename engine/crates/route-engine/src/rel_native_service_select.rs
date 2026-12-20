@@ -13,7 +13,10 @@ use crate::oid_link::LinkedRelKind;
 #[cfg(test)]
 use crate::oid_link::LinkedRelSymbolSpec;
 use crate::oid_materialize::NativeOidFragment;
-use crate::rel_native_lowering::{lower_linked_rel_function_with_symbols, NativeRelLowering};
+use crate::rel_native_lowering::{
+    lower_linked_rel_function_with_symbols, lower_linked_rel_lifecycle_function_with_symbols,
+    NativeRelLowering,
+};
 use crate::rel_symbol_discovery::LinkedRelDiscovery;
 use crate::runtime_image::RuntimeImage;
 use crate::service_native_worker::NativeServiceExecutor;
@@ -320,7 +323,7 @@ fn select_programs(
                     params: method.param_name.clone().into_iter().collect(),
                     body: method.body.clone(),
                 };
-                match lower_linked_rel_function_with_symbols(
+                match lower_linked_rel_lifecycle_function_with_symbols(
                     symbol,
                     &function,
                     target,
@@ -716,6 +719,41 @@ mod tests {
     }
 
     #[test]
+    fn parameterized_lifecycle_with_unused_context_can_be_native() {
+        let lifecycle = "service_demo_lifecycle_start".to_string();
+        let mut linked = discovery(
+            &[("ready", "service_demo_ready")],
+            vec![symbol(&lifecycle, LinkedRelKind::Function)],
+        );
+        linked
+            .service_roots
+            .get_mut("demo")
+            .unwrap()
+            .insert(lifecycle.clone());
+        linked
+            .service_lifecycle
+            .insert("demo".into(), BTreeMap::from([("start".into(), lifecycle.clone())]));
+
+        let mut service = program(vec![bool_fn("ready", true)], &["ready"]);
+        service.lifecycle.push(MethodDef {
+            verb: "start".into(),
+            param_name: Some("context".into()),
+            body: vec![Statement::Return(Expr::Bool(true))],
+        });
+
+        let selected = select_programs(&linked, &services(service), &OidTarget::current()).unwrap();
+        if native_worker_supports_target(&OidTarget::current()) {
+            assert_eq!(selected.native_services, BTreeSet::from(["demo".into()]));
+            assert_eq!(selected.fragments.len(), 2);
+            assert!(selected.evaluator_fallbacks.is_empty());
+        } else {
+            assert!(selected.native_services.is_empty());
+            assert!(selected.evaluator_fallbacks["demo"]
+                .contains("cannot execute Runtime Image target"));
+        }
+    }
+
+    #[test]
     fn parameterized_lifecycle_remains_on_the_evaluator_path() {
         let lifecycle = "service_demo_lifecycle_start".to_string();
         let mut linked = discovery(
@@ -735,13 +773,13 @@ mod tests {
         service.lifecycle.push(MethodDef {
             verb: "start".into(),
             param_name: Some("context".into()),
-            body: vec![Statement::Return(Expr::Bool(true))],
+            body: vec![Statement::Return(Expr::Ident("context".into()))],
         });
 
         let selected = select_programs(&linked, &services(service), &OidTarget::current()).unwrap();
         assert!(selected.native_services.is_empty());
         if native_worker_supports_target(&OidTarget::current()) {
-            assert!(selected.evaluator_fallbacks["demo"].contains("parameters"));
+            assert!(selected.evaluator_fallbacks["demo"].contains("context parameter"));
         } else {
             assert!(selected.evaluator_fallbacks["demo"]
                 .contains("cannot execute Runtime Image target"));
