@@ -103,9 +103,9 @@ pub fn adapt_oid_record(
                     target_oid: relocation.target_oid,
                 })
             }
-            // These patch classes need target-specific metadata beyond the
-            // current compact Phase-1 fields. Fail closed until their lowering
-            // contract is explicit; never reinterpret bytes heuristically.
+            // CallTarget is supported only for the exact x86_64 E8 rel32
+            // encoding. Record validation has already checked dependency
+            // membership and the four-byte displacement bounds.
             OidRelocationKind::CallTarget => {
                 let offset = relocation.offset as usize;
                 if record.target.arch != "x86_64"
