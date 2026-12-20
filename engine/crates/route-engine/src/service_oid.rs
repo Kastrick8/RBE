@@ -2074,6 +2074,76 @@ mod tests {
     }
 
     #[test]
+    fn index_rejects_invalid_target_generation_and_package_identity() {
+        let mut invalid_target = OidIndex::fresh();
+        invalid_target.target.arch = "\n".into();
+        assert!(invalid_target.validate_structure().is_err());
+
+        let mut zero_generation = OidIndex::fresh();
+        zero_generation.generation = 0;
+        assert!(zero_generation.validate_structure().is_err());
+
+        let mut invalid_hash = OidIndex::fresh();
+        invalid_hash
+            .assign_package_exports(
+                "mail",
+                "1.0.0",
+                "a".repeat(64),
+                vec!["lib_mail_send".into()],
+            )
+            .unwrap();
+        invalid_hash.packages.get_mut("mail").unwrap().artifact_sha256 = "not-a-hash".into();
+        assert!(invalid_hash.validate_structure().is_err());
+    }
+
+    #[test]
+    fn package_exports_must_map_one_to_one_to_owned_oids() {
+        let mut duplicate = OidIndex::fresh();
+        duplicate
+            .assign_package_exports(
+                "mail",
+                "1.0.0",
+                "a".repeat(64),
+                vec!["lib_mail_send".into()],
+            )
+            .unwrap();
+        duplicate
+            .packages
+            .get_mut("mail")
+            .unwrap()
+            .exports
+            .insert("lib_mail_alias".into(), OID_PACKAGE_START);
+        assert!(duplicate.validate_structure().is_err());
+
+        let mut orphaned = OidIndex::fresh();
+        orphaned
+            .assign_package_exports(
+                "mail",
+                "1.0.0",
+                "a".repeat(64),
+                vec!["lib_mail_send".into()],
+            )
+            .unwrap();
+        orphaned
+            .packages
+            .get_mut("mail")
+            .unwrap()
+            .owned_oids
+            .insert(OID_PACKAGE_START + 1);
+        assert!(orphaned.validate_structure().is_err());
+    }
+
+    #[test]
+    fn dynamic_records_reject_core_flags_and_unknown_flag_bits() {
+        let mut record = rel_record(Vec::new(), Vec::new(), vec![0xC3]);
+        record.flags = OID_FLAG_CORE;
+        assert!(record.validate().is_err());
+
+        record.flags = 1 << 31;
+        assert!(record.validate().is_err());
+    }
+
+    #[test]
     fn record_round_trip_preserves_diagnostics_and_relocations() {
         let target = OidTarget::current();
         let record = OidRecord {
