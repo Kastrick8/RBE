@@ -1968,6 +1968,7 @@ impl<'a> Reader<'a> {
 mod interruption_tests {
     use super::*;
     use container_ipc::{CtiHeaderV1, CtiSection};
+    use std::sync::Mutex;
 
     fn task_with_edges(
         timeout_edge: Option<u32>,
