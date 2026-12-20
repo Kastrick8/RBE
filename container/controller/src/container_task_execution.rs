@@ -463,7 +463,7 @@ fn validate_graph_bindings(
                 no_artifact
                     && binding.entry_oid == 0
                     && no_capability
-                    && no_cleanup == false
+                    && binding.cleanup_scope != CTI_NO_CLEANUP_SCOPE
             }
             CtiNodeKind::Fail => false,
         };
@@ -1845,6 +1845,23 @@ mod interruption_tests {
             .unwrap();
         assert_eq!(seen, vec![(0, b"start".to_vec()), (1, b"middle".to_vec())]);
         assert_eq!(output, b"middle-end");
+    }
+
+    #[test]
+    fn graph_v2_rejects_out_of_range_node_slot_bindings() {
+        let task = task_with_bound_wasm_chain();
+        let mut graph = CompiledTaskGraph::from_task(&task).unwrap();
+        graph.bindings.get_mut(&1).unwrap().output_slot = 3;
+        let error = validate_graph_bindings(&graph, 3, 0).unwrap_err();
+        assert!(error.contains("out-of-range Slot 3"));
+    }
+
+    #[test]
+    fn legacy_graph_v1_is_not_admitted_to_production_dispatch() {
+        let task = task_with_edges(None, None, None, CtiNodeKind::Return, false);
+        let execution =
+            TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        assert!(!execution.is_supported_wasm_graph());
     }
 
     #[test]
