@@ -186,6 +186,18 @@ impl ContainerTaskImage {
         let mut sections = self.sections.clone();
         sections.sort_by_key(|section| section.kind);
         validate_section_set(&sections)?;
+        let graph_section = sections
+            .iter()
+            .find(|section| section.kind == CtiSectionKind::Graph.code())
+            .ok_or_else(|| error("CTI has no GRAPH section"))?;
+        let graph_abi = graph_section
+            .data
+            .get(..2)
+            .map(|bytes| u16::from_be_bytes([bytes[0], bytes[1]]))
+            .ok_or_else(|| error("CTI GRAPH section is truncated"))?;
+        if !matches!(graph_abi, CTI_GRAPH_ABI_VERSION_V1 | CTI_GRAPH_ABI_VERSION) {
+            return Err(error(format!("unsupported GRAPH payload ABI {graph_abi}")));
+        }
 
         let table_bytes = sections
             .len()
@@ -241,7 +253,7 @@ impl ContainerTaskImage {
         push_u16(&mut out, CTI_FORMAT_VERSION);
         push_u16(&mut out, CTI_HEADER_BYTES as u16);
         push_u16(&mut out, CTI_SLOT_ABI_VERSION);
-        push_u16(&mut out, CTI_GRAPH_ABI_VERSION);
+        push_u16(&mut out, graph_abi);
         push_u16(&mut out, CTI_LOG_ABI_VERSION);
         push_u16(&mut out, self.header.capability_abi);
         push_u32(&mut out, self.header.flags);
@@ -360,6 +372,20 @@ impl ContainerTaskImage {
             return Err(error("CTI contains trailing bytes"));
         }
         validate_section_set(&sections)?;
+        let graph_section = sections
+            .iter()
+            .find(|section| section.kind == CtiSectionKind::Graph.code())
+            .ok_or_else(|| error("CTI has no GRAPH section"))?;
+        let graph_payload_abi = graph_section
+            .data
+            .get(..2)
+            .map(|bytes| u16::from_be_bytes([bytes[0], bytes[1]]))
+            .ok_or_else(|| error("CTI GRAPH section is truncated"))?;
+        if graph_payload_abi != graph_abi {
+            return Err(error(format!(
+                "CTI header GRAPH ABI {graph_abi} does not match GRAPH payload ABI {graph_payload_abi}"
+            )));
+        }
 
         Ok(Self {
             header: CtiHeaderV1 {
