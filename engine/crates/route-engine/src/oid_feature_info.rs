@@ -284,6 +284,8 @@ mod tests {
             .unwrap();
         cache.persist_index().unwrap();
         assert!(!snapshot.matches_index(cache.index()));
+        let automatically_refreshed = read_feature_info(&cache).unwrap();
+        assert!(automatically_refreshed.matches_index(cache.index()));
         let refreshed = write_feature_info(&cache).unwrap();
         assert!(refreshed.matches_index(cache.index()));
         assert_eq!(refreshed.linked_rel_oids.allocated, 1);
