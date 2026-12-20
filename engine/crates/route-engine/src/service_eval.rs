@@ -1004,76 +1004,70 @@ mod tests {
             modules_for_test("quick-db-ipc"),
             ServiceMemory::default(),
         );
-        let call = |operation: &str, args: Vec<JsonValue>| {
+        let call = |execution_id: &str, operation: &str, args: Vec<JsonValue>| {
             block_on_ready(ServiceExecutor::quick_db_call(
                 &executor,
-                "cti-test-1",
+                execution_id,
                 1,
                 operation,
                 args,
             ))
         };
-        call(
-            "create",
-            vec![
-                serde_json::json!("users"),
-                serde_json::json!({ "capacity": 1000 }),
-            ],
-        )
-        .expect("QuickDB create failed");
-        call(
-            "add",
-            vec![serde_json::json!("users"), serde_json::json!("kate")],
-        )
-        .expect("QuickDB add failed");
-        call("seal", vec![serde_json::json!("users")]).expect("QuickDB seal failed");
+        let create = |execution_id: &str, value: &str| {
+            call(
+                execution_id,
+                "create",
+                vec![
+                    serde_json::json!("users"),
+                    serde_json::json!({ "capacity": 1000 }),
+                ],
+            )
+            .and_then(|_| {
+                call(
+                    execution_id,
+                    "add",
+                    vec![serde_json::json!("users"), serde_json::json!(value)],
+                )
+            })
+            .and_then(|_| call(execution_id, "seal", vec![serde_json::json!("users")]))
+        };
 
-        let result = call(
+        create("cti-test-1", "kate").expect("first QuickDB scope setup failed");
+        create("cti-test-2", "other").expect("second QuickDB scope setup failed");
+        let first_result = call(
+            "cti-test-1",
             "mightContain",
             vec![serde_json::json!("users"), serde_json::json!("kate")],
         )
-        .expect("Service-local QuickDB IPC adapter failed");
-        assert_eq!(result, serde_json::json!(true));
+        .expect("first Service-local QuickDB lookup failed");
+        let second_result = call(
+            "cti-test-2",
+            "mightContain",
+            vec![serde_json::json!("users"), serde_json::json!("other")],
+        )
+        .expect("second Service-local QuickDB lookup failed");
+        assert_eq!(first_result, serde_json::json!(true));
+        assert_eq!(second_result, serde_json::json!(true));
+
         block_on_ready(ServiceExecutor::cleanup_scope(&executor, "cti-test-1", 1))
-            .expect("QuickDB cleanup scope failed");
+            .expect("first QuickDB cleanup scope failed");
         assert!(call(
+            "cti-test-1",
             "mightContain",
             vec![serde_json::json!("users"), serde_json::json!("kate")],
         )
         .is_err());
-
-        let call_second = |operation: &str, args: Vec<JsonValue>| {
-            block_on_ready(ServiceExecutor::quick_db_call(
-                &executor,
+        assert_eq!(
+            call(
                 "cti-test-2",
-                1,
-                operation,
-                args,
-            ))
-        };
-        call_second(
-            "create",
-            vec![
-                serde_json::json!("users"),
-                serde_json::json!({ "capacity": 1000 }),
-            ],
-        )
-        .expect("second execution QuickDB create failed");
-        call_second(
-            "add",
-            vec![serde_json::json!("users"), serde_json::json!("other")],
-        )
-        .expect("second execution QuickDB add failed");
-        call_second("seal", vec![serde_json::json!("users")])
-            .expect("second execution QuickDB seal failed");
-        let second_result = call_second(
-            "mightContain",
-            vec![serde_json::json!("users"), serde_json::json!("other")],
-        )
-        .expect("second execution QuickDB lookup failed");
-        assert_eq!(second_result, serde_json::json!(true));
+                "mightContain",
+                vec![serde_json::json!("users"), serde_json::json!("other")],
+            )
+            .expect("second execution must survive first scope cleanup"),
+            serde_json::json!(true)
+        );
         block_on_ready(ServiceExecutor::cleanup_scope(&executor, "cti-test-2", 1))
-            .expect("second execution cleanup failed");
+            .expect("second QuickDB cleanup scope failed");
     }
 
     #[test]
