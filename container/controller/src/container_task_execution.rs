@@ -1452,7 +1452,9 @@ impl TaskExecution {
                         return false;
                     };
                     let multi_input = node.dependencies.len() >= 2;
-                    if (multi_input && binding.input_slot != CTI_NO_SLOT)
+                    if (multi_input
+                        && (binding.input_slot != CTI_NO_SLOT
+                            || node.kind != CtiNodeKind::WasmBlock))
                         || (!multi_input && binding.input_slot == CTI_NO_SLOT)
                         || binding.output_slot == CTI_NO_SLOT
                         || (node.kind != CtiNodeKind::QuickDb
