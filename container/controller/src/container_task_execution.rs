@@ -631,9 +631,246 @@ impl TaskExecution {
         self.capabilities.slots()
     }
 
+    fn input_for_node(&self, node: &TaskGraphNode) -> Result<Vec<u8>, String> {
+        match self.graph.bindings.get(&node.id) {
+            Some(binding) if binding.input_slot == CTI_NO_SLOT => {
+                if node.dependencies.len() < 2 {
+                    return Err(format!(
+                        "CTI node {} uses multi-input binding with fewer than two dependencies",
+                        node.id
+                    ));
+                }
+                let mut entries = Vec::with_capacity(node.dependencies.len());
+                for source_node in &node.dependencies {
+                    let source_binding = self.graph.bindings.get(source_node).ok_or_else(|| {
+                        format!("CTI multi-input source node {source_node} has no binding")
+                    })?;
+                    if source_binding.output_slot == CTI_NO_SLOT {
+                        return Err(format!(
+                            "CTI multi-input source node {source_node} has no output Slot"
+                        ));
+                    }
+                    let source_slot = self
+                        .slots
+                        .get(source_binding.output_slot as usize)
+                        .map_err(|error| error.to_string())?;
+                    let bytes = read_slot_bytes(
+                        &self.slots,
+                        &self.arena,
+                        source_binding.output_slot,
+                    )?;
+                    entries.push(CtiMultiInputEntry {
+                        source_node: *source_node,
+                        slot_type: source_slot.tag,
+                        bytes,
+                    });
+                }
+                CtiMultiInput { entries }
+                    .encode()
+                    .map_err(|error| error.to_string())
+            }
+            Some(binding) => read_slot_bytes(&self.slots, &self.arena, binding.input_slot),
+            None => Ok(self.output.clone()),
+        }
+    }
+
     /// Execute the compiler DAG. A caller-provided trusted node adapter
     /// performs the actual WASM/Service/QuickDB/capability work. The graph
     /// runner never resolves host services or grants capabilities itself.
+    /// Execute independent ready nodes concurrently. Dependencies are still
+    /// released only after a node's result is committed, and output writes are
+    /// committed in deterministic node-ID order after each parallel batch.
+    pub fn run_parallel(
+        &mut self,
+        cancelled: &AtomicBool,
+        max_parallelism: usize,
+        dispatch: impl Fn(&TaskGraphNode, &LoadedTaskImage, &[u8]) -> Result<Vec<u8>, String>
+            + Sync,
+    ) -> Result<Vec<u8>, String> {
+        if max_parallelism == 0 {
+            return Err("CTI parallelism must be at least one".into());
+        }
+        while !self.ready.is_empty() {
+            let mut batch = Vec::new();
+            while batch.len() < max_parallelism {
+                let Some(id) = self.ready.pop_front() else {
+                    break;
+                };
+                if self.node_states.get(&id) != Some(&TaskNodeState::Ready) {
+                    return Err(format!("compiled CTI node {id} was scheduled twice"));
+                }
+                let node = self
+                    .graph
+                    .nodes
+                    .get(&id)
+                    .ok_or_else(|| format!("CTI node {id} disappeared"))?
+                    .clone();
+                if self.remaining_dependencies.get(&id).copied() != Some(0) {
+                    return Err(format!(
+                        "CTI scheduler queued node {id} before its dependencies completed"
+                    ));
+                }
+                if matches!(node.kind, CtiNodeKind::Return | CtiNodeKind::Fail) {
+                    if !batch.is_empty() {
+                        self.ready.push_front(id);
+                        break;
+                    }
+                    self.node_states.insert(id, TaskNodeState::Running);
+                    match node.kind {
+                        CtiNodeKind::Return => {
+                            if let Some(error) = self.failure.take() {
+                                self.finish_node(id, TaskNodeState::Failed)?;
+                                return Err(error);
+                            }
+                            let output = match self.graph.bindings.get(&id) {
+                                Some(binding) => read_slot_bytes(
+                                    &self.slots,
+                                    &self.arena,
+                                    binding.input_slot,
+                                )?,
+                                None => self.output.clone(),
+                            };
+                            self.finish_node(id, TaskNodeState::Returned)?;
+                            return Ok(output);
+                        }
+                        CtiNodeKind::Fail => {
+                            self.finish_node(id, TaskNodeState::Failed)?;
+                            return Err(self
+                                .failure
+                                .take()
+                                .unwrap_or_else(|| "compiled CTI FAIL node reached".into()));
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+
+                if !self.interruption_routed {
+                    if let Some(interruption) = detect_interruption(
+                        cancelled.load(Ordering::Acquire),
+                        Instant::now() >= self.deadline,
+                    ) {
+                        self.interruption_routed = true;
+                        if let Some(target) = interruption.edge(&node) {
+                            self.failure
+                                .get_or_insert_with(|| interruption.message().to_string());
+                            self.node_states.insert(id, TaskNodeState::Running);
+                            self.finish_node(id, TaskNodeState::Interrupted)?;
+                            self.release_dependents(id)?;
+                            self.arm(target);
+                            continue;
+                        }
+                        return Err(interruption.message().to_string());
+                    }
+                }
+                self.node_states.insert(id, TaskNodeState::Running);
+                let input = self.input_for_node(&node)?;
+                batch.push((id, node, input));
+            }
+
+            if batch.is_empty() {
+                continue;
+            }
+            let task = self.task.as_ref();
+            let outputs = std::thread::scope(|scope| {
+                let handles = batch
+                    .iter()
+                    .map(|(_, node, input)| {
+                        let dispatch = &dispatch;
+                        scope.spawn(move || dispatch(node, task, input))
+                    })
+                    .collect::<Vec<_>>();
+                handles
+                    .into_iter()
+                    .map(|handle| {
+                        handle
+                            .join()
+                            .map_err(|_| "CTI parallel node adapter panicked".to_string())?
+                    })
+                    .collect::<Result<Vec<_>, String>>()
+            })?;
+
+            let interrupted_id = if !self.interruption_routed {
+                detect_interruption(
+                    cancelled.load(Ordering::Acquire),
+                    Instant::now() >= self.deadline,
+                )
+                .map(|interruption| (interruption, batch[0].0))
+            } else {
+                None
+            };
+            if let Some((interruption, id)) = interrupted_id {
+                self.interruption_routed = true;
+                let node = &self.graph.nodes[&id];
+                self.failure
+                    .get_or_insert_with(|| interruption.message().to_string());
+                self.finish_node(id, TaskNodeState::Interrupted)?;
+                self.release_dependents(id)?;
+                if let Some(target) = interruption.edge(node) {
+                    self.arm(target);
+                } else {
+                    return Err(self
+                        .failure
+                        .take()
+                        .unwrap_or_else(|| interruption.message().to_string()));
+                }
+            }
+
+            for (index, (id, node, _input)) in batch.iter().enumerate() {
+                if interrupted_id.is_some_and(|(_, interrupted)| interrupted == *id) {
+                    continue;
+                }
+                match &outputs[index] {
+                    Ok(output) => {
+                        if output.len() > container_ipc::MAX_EXECUTION_OUTPUT_BYTES {
+                            return Err("Task output exceeds Controller IPC limit".into());
+                        }
+                        let output_slot = match self.graph.bindings.get(id) {
+                            Some(binding) if binding.output_slot == CTI_NO_SLOT => {
+                                if !output.is_empty() {
+                                    return Err(
+                                        "CTI node produced bytes without an output Slot".into()
+                                    );
+                                }
+                                None
+                            }
+                            Some(binding) => Some(binding.output_slot),
+                            None => Some(1),
+                        };
+                        if let Some(slot_index) = output_slot {
+                            let location =
+                                self.arena.push(output).map_err(|error| error.to_string())?;
+                            let slot = Slot::arena(SlotType::Bytes, location)
+                                .map_err(|error| error.to_string())?;
+                            self.slots
+                                .set(slot_index as usize, slot)
+                                .map_err(|error| error.to_string())?;
+                        }
+                        self.output = output.clone();
+                        self.finish_node(*id, TaskNodeState::Completed)?;
+                        self.release_dependents(*id)?;
+                        if let Some(next) = node.success {
+                            self.arm(next);
+                        }
+                    }
+                    Err(error) => {
+                        self.failure = Some(error.clone());
+                        self.finish_node(*id, TaskNodeState::Failed)?;
+                        self.release_dependents(*id)?;
+                        if let Some(target) = node.failure {
+                            self.arm(target);
+                        } else {
+                            return Err(error.clone());
+                        }
+                    }
+                }
+            }
+        }
+        Err(self
+            .failure
+            .take()
+            .unwrap_or_else(|| "compiled CTI graph became unschedulable".into()))
+    }
+
     pub fn run(
         &mut self,
         cancelled: &AtomicBool,
@@ -707,47 +944,7 @@ impl TaskExecution {
                         .unwrap_or_else(|| "compiled CTI FAIL node reached".into()));
                 }
                 _kind => {
-                    let input = match self.graph.bindings.get(&id) {
-                        Some(binding) if binding.input_slot == CTI_NO_SLOT => {
-                            if node.dependencies.len() < 2 {
-                                return Err(format!(
-                                    "CTI node {id} uses multi-input binding with fewer than two dependencies"
-                                ));
-                            }
-                            let mut entries = Vec::with_capacity(node.dependencies.len());
-                            for source_node in &node.dependencies {
-                                let source_binding = self.graph.bindings.get(source_node).ok_or_else(|| {
-                                    format!("CTI multi-input source node {source_node} has no binding")
-                                })?;
-                                if source_binding.output_slot == CTI_NO_SLOT {
-                                    return Err(format!(
-                                        "CTI multi-input source node {source_node} has no output Slot"
-                                    ));
-                                }
-                                let source_slot = self
-                                    .slots
-                                    .get(source_binding.output_slot as usize)
-                                    .map_err(|error| error.to_string())?;
-                                let bytes = read_slot_bytes(
-                                    &self.slots,
-                                    &self.arena,
-                                    source_binding.output_slot,
-                                )?;
-                                entries.push(CtiMultiInputEntry {
-                                    source_node: *source_node,
-                                    slot_type: source_slot.tag,
-                                    bytes,
-                                });
-                            }
-                            CtiMultiInput { entries }
-                                .encode()
-                                .map_err(|error| error.to_string())?
-                        }
-                        Some(binding) => {
-                            read_slot_bytes(&self.slots, &self.arena, binding.input_slot)?
-                        }
-                        None => self.output.clone(),
-                    };
+                    let input = self.input_for_node(&node)?;
                     let result = dispatch(&node, &self.task, &input).and_then(|output| {
                         if output.len() > container_ipc::MAX_EXECUTION_OUTPUT_BYTES {
                             Err("Task output exceeds Controller IPC limit".into())
