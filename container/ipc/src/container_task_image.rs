@@ -818,6 +818,66 @@ impl CtiNodeBinding {
         }
     }
 
+    pub const fn service_oid(entry_oid: u16, input_slot: u16, output_slot: u16) -> Self {
+        Self {
+            artifact_index: CTI_NO_ARTIFACT,
+            entry_oid,
+            capability_slot: CTI_NO_SLOT,
+            input_slot,
+            output_slot,
+            cleanup_scope: CTI_NO_CLEANUP_SCOPE,
+        }
+    }
+
+    pub const fn service_capability(
+        capability_slot: u16,
+        input_slot: u16,
+        output_slot: u16,
+    ) -> Self {
+        Self {
+            artifact_index: CTI_NO_ARTIFACT,
+            entry_oid: 0,
+            capability_slot,
+            input_slot,
+            output_slot,
+            cleanup_scope: CTI_NO_CLEANUP_SCOPE,
+        }
+    }
+
+    pub const fn quick_db(input_slot: u16, output_slot: u16) -> Self {
+        Self {
+            artifact_index: CTI_NO_ARTIFACT,
+            entry_oid: 0,
+            capability_slot: CTI_NO_SLOT,
+            input_slot,
+            output_slot,
+            cleanup_scope: CTI_NO_CLEANUP_SCOPE,
+        }
+    }
+
+    pub const fn capability_call(
+        capability_slot: u16,
+        input_slot: u16,
+        output_slot: u16,
+    ) -> Self {
+        Self::service_capability(capability_slot, input_slot, output_slot)
+    }
+
+    pub const fn cleanup(
+        cleanup_scope: u32,
+        input_slot: u16,
+        output_slot: u16,
+    ) -> Self {
+        Self {
+            artifact_index: CTI_NO_ARTIFACT,
+            entry_oid: 0,
+            capability_slot: CTI_NO_SLOT,
+            input_slot,
+            output_slot,
+            cleanup_scope,
+        }
+    }
+
     pub const fn return_from(input_slot: u16) -> Self {
         Self {
             artifact_index: CTI_NO_ARTIFACT,
