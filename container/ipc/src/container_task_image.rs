@@ -9,7 +9,8 @@ use std::fmt;
 pub const CTI_MAGIC: [u8; 8] = *b"RBECTI01";
 pub const CTI_FORMAT_VERSION: u16 = 1;
 pub const CTI_SLOT_ABI_VERSION: u16 = 1;
-pub const CTI_GRAPH_ABI_VERSION: u16 = 1;
+pub const CTI_GRAPH_ABI_VERSION_V1: u16 = 1;
+pub const CTI_GRAPH_ABI_VERSION: u16 = 2;
 pub const CTI_LOG_ABI_VERSION: u16 = 1;
 pub const CTI_HEADER_BYTES: usize = 132;
 pub const CTI_SECTION_HEADER_BYTES: usize = 44;
@@ -273,7 +274,10 @@ impl ContainerTaskImage {
             return Err(error(format!("unsupported CTI header size {header_bytes}")));
         }
         expect_version("slot ABI", reader.u16()?, CTI_SLOT_ABI_VERSION)?;
-        expect_version("graph ABI", reader.u16()?, CTI_GRAPH_ABI_VERSION)?;
+        let graph_abi = reader.u16()?;
+        if !matches!(graph_abi, CTI_GRAPH_ABI_VERSION_V1 | CTI_GRAPH_ABI_VERSION) {
+            return Err(error(format!("unsupported graph ABI version {graph_abi}")));
+        }
         expect_version("log ABI", reader.u16()?, CTI_LOG_ABI_VERSION)?;
         let capability_abi = reader.u16()?;
         let header_flags = reader.u32()?;
@@ -759,9 +763,6 @@ impl TaskArena {
             .ok_or_else(|| error("Task Arena reference is out of bounds"))
     }
 }
-
-pub const CTI_GRAPH_ABI_VERSION_V1: u16 = 1;
-pub const CTI_GRAPH_ABI_VERSION: u16 = 2;
 
 pub const CTI_NO_ARTIFACT: u16 = u16::MAX;
 pub const CTI_NO_SLOT: u16 = u16::MAX;
