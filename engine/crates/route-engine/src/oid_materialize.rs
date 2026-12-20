@@ -251,12 +251,12 @@ fn validate_linked_binding(
         required_symbols: binding.required_symbols.clone(),
         capabilities: binding.capabilities.clone(),
     };
-    let expected_identity = spec.identity_sha256().map_err(|error| {
-        OidMaterializeError::StaleRelBinding {
-            canonical_id: canonical_id.to_string(),
-            reason: format!("linked symbol identity is invalid: {error}"),
-        }
-    })?;
+    let expected_identity =
+        spec.identity_sha256()
+            .map_err(|error| OidMaterializeError::StaleRelBinding {
+                canonical_id: canonical_id.to_string(),
+                reason: format!("linked symbol identity is invalid: {error}"),
+            })?;
     if expected_identity != binding.identity_sha256 {
         return Err(OidMaterializeError::StaleRelBinding {
             canonical_id: canonical_id.to_string(),
