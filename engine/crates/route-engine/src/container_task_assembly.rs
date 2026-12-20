@@ -572,6 +572,14 @@ fn encode_graph(
         match node.binding {
             Some(mut binding) => {
                 if let Some(symbol) = node.entry_oid_symbol.as_deref() {
+                    if node.kind != engine_core::CtiNodeKind::ServiceCall
+                        || !task.required_oid_symbols.contains(symbol)
+                    {
+                        return Err(ContainerTaskAssemblyError::InvalidTask(format!(
+                            "Task {:?} node {} has an invalid symbolic Service OID binding {:?}",
+                            task.canonical_id, node.id, symbol
+                        )));
+                    }
                     binding.entry_oid = oid_bindings.get(symbol).copied().ok_or_else(|| {
                         ContainerTaskAssemblyError::InvalidTask(format!(
                             "Task {:?} node {} references unbound Service OID symbol {:?}",
