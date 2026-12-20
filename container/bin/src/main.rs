@@ -2299,6 +2299,34 @@ mod cti_graph_execution_tests {
     use super::*;
 
     #[test]
+    fn multi_input_wasm_adapter_preserves_source_ids_and_slot_types() {
+        let bundle = container_ipc::CtiMultiInput {
+            entries: vec![
+                container_ipc::CtiMultiInputEntry {
+                    source_node: 2,
+                    slot_type: container_ipc::SlotType::Utf8,
+                    bytes: b"hello".to_vec(),
+                },
+                container_ipc::CtiMultiInputEntry {
+                    source_node: 5,
+                    slot_type: container_ipc::SlotType::Object,
+                    bytes: br#"{"ready":true}"#.to_vec(),
+                },
+            ],
+        };
+        let encoded = bundle.encode().unwrap();
+        let lowered = lower_cti_multi_input_for_wasm(&encoded).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&lowered).unwrap();
+        assert_eq!(value["cti_multi_input"], container_ipc::CTI_MULTI_INPUT_VERSION);
+        assert_eq!(value["sources"][0]["source_node"], 2);
+        assert_eq!(value["sources"][0]["slot_type"], "utf8");
+        assert_eq!(value["sources"][0]["value"], "hello");
+        assert_eq!(value["sources"][1]["source_node"], 5);
+        assert_eq!(value["sources"][1]["slot_type"], "object");
+        assert_eq!(value["sources"][1]["value"]["ready"], true);
+    }
+
+    #[test]
     fn cti_capability_slots_lower_to_exact_grouped_controller_grants() {
         let slots = vec![
             CompiledCapabilitySlot {
