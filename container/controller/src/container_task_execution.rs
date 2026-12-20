@@ -67,6 +67,7 @@ pub struct TaskGraphNode {
 #[derive(Debug, Clone)]
 pub struct CompiledTaskGraph {
     pub entry: u32,
+    pub graph_abi_version: u16,
     pub nodes: BTreeMap<u32, TaskGraphNode>,
     pub bindings: BTreeMap<u32, CtiNodeBinding>,
 }
@@ -291,7 +292,7 @@ impl CompiledTaskGraph {
             ));
         }
 
-        Ok(Self { entry, nodes, bindings })
+        Ok(Self { entry, graph_abi_version: graph_version, nodes, bindings })
     }
 
     /// Validate the fixed slot/arena contract before a Task enters the
@@ -424,6 +425,7 @@ impl TaskExecution {
             }
         }
 
+        validate_graph_bindings(&graph, slot_count, capabilities.slots().len())?;
         let mut slots = SlotTable::new(slot_count).map_err(|e| e.to_string())?;
         let mut arena = TaskArena::with_limit(resource_arena_limit).map_err(|e| e.to_string())?;
         let input_ref = arena.push(input).map_err(|e| e.to_string())?;
@@ -533,8 +535,16 @@ impl TaskExecution {
                         self.finish_node(id, TaskNodeState::Failed)?;
                         return Err(error);
                     }
+                    let output = match self.graph.bindings.get(&id) {
+                        Some(binding) => read_slot_bytes(
+                            &self.slots,
+                            &self.arena,
+                            binding.input_slot,
+                        )?,
+                        None => self.output.clone(),
+                    };
                     self.finish_node(id, TaskNodeState::Returned)?;
-                    return Ok(self.output.clone());
+                    return Ok(output);
                 }
                 CtiNodeKind::Fail => {
                     self.finish_node(id, TaskNodeState::Failed)?;
@@ -544,7 +554,15 @@ impl TaskExecution {
                         .unwrap_or_else(|| "compiled CTI FAIL node reached".into()));
                 }
                 _kind => {
-                    let result = dispatch(&node, &self.task, &self.output).and_then(|output| {
+                    let input = match self.graph.bindings.get(&id) {
+                        Some(binding) => read_slot_bytes(
+                            &self.slots,
+                            &self.arena,
+                            binding.input_slot,
+                        )?,
+                        None => self.output.clone(),
+                    };
+                    let result = dispatch(&node, &self.task, &input).and_then(|output| {
                         if output.len() > container_ipc::MAX_EXECUTION_OUTPUT_BYTES {
                             Err("Task output exceeds Controller IPC limit".into())
                         } else {
@@ -588,7 +606,16 @@ impl TaskExecution {
                                     self.arena.push(&output).map_err(|e| e.to_string())?;
                                 let output_slot = Slot::arena(SlotType::Bytes, location)
                                     .map_err(|e| e.to_string())?;
-                                self.slots.set(1, output_slot).map_err(|e| e.to_string())?;
+                                let slot_index = self
+                                    .graph
+                                    .bindings
+                                    .get(&id)
+                                    .map(|binding| binding.output_slot)
+                                    .filter(|slot| *slot != CTI_NO_SLOT)
+                                    .unwrap_or(1);
+                                self.slots
+                                    .set(slot_index as usize, output_slot)
+                                    .map_err(|e| e.to_string())?;
                                 Ok::<(), String>(())
                             })();
                             match staged {
@@ -691,6 +718,58 @@ impl TaskExecution {
             self.node_states.insert(id, TaskNodeState::Ready);
             self.ready.push_back(id);
         }
+    }
+
+    /// A GRAPH v2 WASM DAG is executable when every work node explicitly
+    /// binds the shared embedded artifact and its own input/output slots. This
+    /// path does not infer Service, QuickDB, or capability authority.
+    pub fn is_supported_wasm_graph(&self) -> bool {
+        if self.graph.graph_abi_version != CTI_GRAPH_PAYLOAD_VERSION_V2
+            || !self.capabilities.is_empty()
+        {
+            return false;
+        }
+        let mut wasm_nodes = 0usize;
+        for node in self.graph.nodes.values() {
+            match node.kind {
+                CtiNodeKind::WasmBlock => {
+                    let Some(binding) = self.graph.bindings.get(&node.id) else {
+                        return false;
+                    };
+                    if binding.artifact_index != 0
+                        || binding.entry_oid != 0
+                        || binding.capability_slot != CTI_NO_SLOT
+                        || binding.input_slot == CTI_NO_SLOT
+                        || binding.output_slot == CTI_NO_SLOT
+                        || binding.cleanup_scope != CTI_NO_CLEANUP_SCOPE
+                    {
+                        return false;
+                    }
+                    wasm_nodes += 1;
+                }
+                CtiNodeKind::Return => {
+                    let Some(binding) = self.graph.bindings.get(&node.id) else {
+                        return false;
+                    };
+                    if binding.artifact_index != CTI_NO_ARTIFACT
+                        || binding.entry_oid != 0
+                        || binding.capability_slot != CTI_NO_SLOT
+                        || binding.input_slot == CTI_NO_SLOT
+                        || binding.output_slot != CTI_NO_SLOT
+                        || binding.cleanup_scope != CTI_NO_CLEANUP_SCOPE
+                    {
+                        return false;
+                    }
+                }
+                CtiNodeKind::Fail => {
+                    if self.graph.bindings.contains_key(&node.id) {
+                        return false;
+                    }
+                }
+                _ => return false,
+            }
+        }
+        wasm_nodes > 0
     }
 
     /// Conservative standalone WASM path: exactly one WASM_BLOCK, one
