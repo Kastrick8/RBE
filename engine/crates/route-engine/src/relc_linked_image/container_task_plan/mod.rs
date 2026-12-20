@@ -651,7 +651,8 @@ mod tests {
 
     #[test]
     fn service_quickdb_capability_pair_binds_operation_and_cleanup() {
-        let source = SourceId::physical(crate::source_registry::RelSourceKind::Service, "quickdb");
+        let source =
+            SourceId::physical(crate::source_registry::RelSourceKind::Service, "quickdb").unwrap();
         let slots = ContainerTaskCapabilitySlot::service_quick_db_pair(
             4,
             "users".into(),
