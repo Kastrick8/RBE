@@ -88,7 +88,13 @@ pub fn lower_linked_rel_function_with_symbols(
 
     let mut fragment = NativeOidFragment::executable(machine_code);
     fragment.symbolic_calls = symbolic_calls;
-    fragment.flags = OID_FLAG_CALLABLE_LEAF | OID_FLAG_BASELINE_CPU | OID_FLAG_RETURNS_BOOL;
+    fragment.flags = OID_FLAG_BASELINE_CPU
+        | OID_FLAG_RETURNS_BOOL
+        | if fragment.symbolic_calls.is_empty() {
+            OID_FLAG_CALLABLE_LEAF
+        } else {
+            0
+        };
     fragment.alignment = match target.arch.as_str() {
         "aarch64" => 4,
         "x86_64" => 16,
