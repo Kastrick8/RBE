@@ -2052,6 +2052,35 @@ mod tests {
     }
 
     #[test]
+    fn generation_overflow_rejects_all_oid_ownership_mutations_atomically() {
+        let mut index = OidIndex::fresh();
+        index
+            .assign_package_exports(
+                "mail",
+                "1.0.0",
+                "a".repeat(64),
+                vec!["lib_mail_send".into()],
+            )
+            .unwrap();
+        index.assign_rel_binding("module.demo.run").unwrap();
+        index.generation = u64::MAX;
+        let before = index.clone();
+
+        assert!(index
+            .assign_package_exports(
+                "archive",
+                "1.0.0",
+                "b".repeat(64),
+                vec!["lib_archive".into()],
+            )
+            .is_err());
+        assert!(index.assign_rel_binding("module.archive.run").is_err());
+        assert!(index.remove_package("mail").is_err());
+        assert!(index.remove_rel_binding("module.demo.run").is_err());
+        assert_eq!(index, before);
+    }
+
+    #[test]
     fn invalid_rel_binding_does_not_mutate_the_index() {
         let mut index = OidIndex::fresh();
         let before = index.clone();
