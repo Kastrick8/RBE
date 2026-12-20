@@ -429,7 +429,9 @@ fn validate_graph_bindings(
                 ));
             };
             let capability_kind_matches = match node.kind {
-                CtiNodeKind::ServiceCall => capability.kind == CompiledCapabilityKind::Service,
+                CtiNodeKind::ServiceCall | CtiNodeKind::QuickDb | CtiNodeKind::Cleanup => {
+                    capability.kind == CompiledCapabilityKind::Service
+                }
                 CtiNodeKind::CapabilityCall => capability.kind != CompiledCapabilityKind::Service,
                 _ => false,
             };
