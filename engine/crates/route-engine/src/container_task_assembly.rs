@@ -1007,6 +1007,19 @@ class Route { get(req) { return response.json(package_registry.npmMetadata("mail
         )
         .expect("evaluator module calls must not require nonexistent native records");
         assert_eq!(report.artifacts.len(), 1);
+        let encoded = std::fs::read(&report.artifacts[0].path).unwrap();
+        let image = container_ipc::ContainerTaskImage::decode(&encoded).unwrap();
+        let graph = image
+            .sections
+            .iter()
+            .find(|section| section.kind == CtiSectionKind::Graph.code())
+            .unwrap();
+        assert_eq!(u16::from_be_bytes([graph.data[0], graph.data[1]]), 2);
+        // GRAPH v2 binds its root WASM node to artifact 0 and Slots 0 -> 1.
+        assert_eq!(graph.data[36], 1);
+        assert_eq!(u16::from_be_bytes([graph.data[38], graph.data[39]]), 0);
+        assert_eq!(u16::from_be_bytes([graph.data[44], graph.data[45]]), 0);
+        assert_eq!(u16::from_be_bytes([graph.data[46], graph.data[47]]), 1);
         assert!(compiled.container_tasks.all_oids_bound());
         assert!(!cache
             .index()
