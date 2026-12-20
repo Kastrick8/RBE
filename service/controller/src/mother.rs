@@ -530,12 +530,12 @@ async fn handle_connection(
             Ok(value) => ServiceMotherResponse::Value { value },
             Err(error) => wire_service_error(error),
         },
-        ServiceMotherRequest::CallOid { service, oid, args, .. } => {
-            match manager.call_oid(&service, oid, args).await {
-                Ok(value) => ServiceMotherResponse::Value { value },
-                Err(error) => wire_service_error(error),
-            }
-        }
+        ServiceMotherRequest::CallOid {
+            service, oid, args, ..
+        } => match manager.call_oid(&service, oid, args).await {
+            Ok(value) => ServiceMotherResponse::Value { value },
+            Err(error) => wire_service_error(error),
+        },
         ServiceMotherRequest::QuickDb {
             service,
             execution_id,
