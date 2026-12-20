@@ -1733,7 +1733,6 @@ impl TaskExecution {
     }
 }
 
-
 /// The native Service CTI adapter intentionally accepts only one direct
 /// ServiceCall entry, its bound RETURN, and optional exceptional FAIL nodes.
 /// This is the exact graph shape emitted for a native Service export; more
