@@ -151,6 +151,30 @@ pub struct OidTarget {
 }
 
 impl OidTarget {
+    fn validate(&self, context: &str) -> Result<(), OidError> {
+        for (label, value) in [
+            ("OS", self.os.as_str()),
+            ("architecture", self.arch.as_str()),
+            ("ABI", self.abi.as_str()),
+        ] {
+            if value.trim().is_empty()
+                || value.len() > 64
+                || value.chars().any(char::is_control)
+            {
+                return Err(OidError::InvalidIndex(format!(
+                    "{context} has an invalid target {label} value"
+                )));
+            }
+        }
+        if !matches!(self.pointer_width, 32 | 64) {
+            return Err(OidError::InvalidIndex(format!(
+                "{context} has unsupported target pointer width {}",
+                self.pointer_width
+            )));
+        }
+        Ok(())
+    }
+
     pub fn current() -> Self {
         let abi = if cfg!(target_env = "msvc") {
             "msvc"
@@ -391,6 +415,12 @@ impl OidIndex {
                 self.compiler_abi, OID_COMPILER_ABI
             )));
         }
+        if self.generation == 0 {
+            return Err(OidError::InvalidIndex(
+                "index generation must be non-zero".into(),
+            ));
+        }
+        self.target.validate("OID index")?;
         if self.slots.len() != SLOT_COUNT {
             return Err(OidError::InvalidIndex(format!(
                 "slot map contains {} entries instead of {SLOT_COUNT}",
@@ -418,11 +448,35 @@ impl OidIndex {
                     owner.name
                 )));
             }
-            if owner.version.trim().is_empty() {
+            if owner.name.trim().is_empty()
+                || owner.name.len() > 192
+                || owner.name.chars().any(char::is_control)
+            {
                 return Err(OidError::InvalidIndex(format!(
-                    "package {key:?} has an empty version"
+                    "package {key:?} has an invalid owner name"
                 )));
             }
+            if owner.version.trim().is_empty()
+                || owner.version.len() > 128
+                || owner.version.chars().any(char::is_control)
+            {
+                return Err(OidError::InvalidIndex(format!(
+                    "package {key:?} has an invalid version"
+                )));
+            }
+            if owner.artifact_sha256.len() != 64
+                || !owner.artifact_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err(OidError::InvalidIndex(format!(
+                    "package {key:?} has an invalid SHA-256 artifact identity"
+                )));
+            }
+            if owner.exports.is_empty() || owner.owned_oids.is_empty() {
+                return Err(OidError::InvalidIndex(format!(
+                    "package {key:?} must own at least one exported OID"
+                )));
+            }
+            let mut exported_oids = BTreeSet::new();
             for oid in &owner.owned_oids {
                 if !(OID_PACKAGE_START..=OID_PACKAGE_END).contains(oid) {
                     return Err(OidError::InvalidIndex(format!(
@@ -446,6 +500,16 @@ impl OidIndex {
                         "package {key:?} export {export_id:?} points at unowned OID {oid}"
                     )));
                 }
+                if !exported_oids.insert(*oid) {
+                    return Err(OidError::InvalidIndex(format!(
+                        "package {key:?} maps more than one export to OID {oid}"
+                    )));
+                }
+            }
+            if exported_oids != owner.owned_oids {
+                return Err(OidError::InvalidIndex(format!(
+                    "package {key:?} owned OIDs and export bindings are not a one-to-one mapping"
+                )));
             }
         }
 
@@ -752,10 +816,28 @@ impl OidRecord {
                 self.native_abi_version, OID_NATIVE_ABI_VERSION
             )));
         }
-        if self.name.trim().is_empty() {
+        if self.name.trim().is_empty()
+            || self.name.len() > 512
+            || self.name.chars().any(char::is_control)
+        {
             return Err(OidError::InvalidRecord(format!(
-                "OID {} has an empty name",
+                "OID {} has an invalid record name",
                 self.oid
+            )));
+        }
+        self.target.validate("OID record").map_err(|error| {
+            OidError::InvalidRecord(error.to_string())
+        })?;
+        let known_flags = OID_FLAG_CALLABLE_LEAF
+            | OID_FLAG_CORE
+            | OID_FLAG_SENTINEL
+            | OID_FLAG_BASELINE_CPU
+            | OID_FLAG_RETURNS_BOOL;
+        if self.flags & !known_flags != 0 {
+            return Err(OidError::InvalidRecord(format!(
+                "OID {} contains unknown flag bits {:#x}",
+                self.oid,
+                self.flags & !known_flags
             )));
         }
         if self.alignment == 0 || !self.alignment.is_power_of_two() {
@@ -826,6 +908,18 @@ impl OidRecord {
             if !dependencies.insert(*dependency) {
                 return Err(OidError::InvalidRecord(format!(
                     "OID {} repeats required dependency {dependency}",
+                    self.oid
+                )));
+            }
+        }
+
+        for diagnostic in &self.diagnostics {
+            if diagnostic.code.trim().is_empty()
+                || diagnostic.code.len() > 32
+                || diagnostic.code.chars().any(char::is_control)
+            {
+                return Err(OidError::InvalidRecord(format!(
+                    "OID {} contains an invalid diagnostic code",
                     self.oid
                 )));
             }
