@@ -694,7 +694,10 @@ mod tests {
     #[test]
     fn service_capability_quickdb_operation_is_explicit_and_nonempty() {
         assert_eq!(service_quick_db_operation("quickdb-add"), Ok(Some("add")));
-        assert_eq!(service_quick_db_operation("quickdb-stats"), Ok(Some("stats")));
+        assert_eq!(
+            service_quick_db_operation("quickdb-stats"),
+            Ok(Some("stats"))
+        );
         assert_eq!(service_quick_db_operation("quickdb-"), Err(()));
         assert_eq!(service_quick_db_operation("login"), Ok(None));
     }
