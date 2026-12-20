@@ -927,10 +927,7 @@ mod tests {
         expected_payload[export_offset] = 0xC3;
         expected_payload[lifecycle_offset] = 0xC3;
         assert_eq!(verified.payload(), expected_payload);
-        assert_eq!(
-            verified.export("run").unwrap().entry_offset,
-            export_offset
-        );
+        assert_eq!(verified.export("run").unwrap().entry_offset, export_offset);
         assert_eq!(
             verified.lifecycle("start").unwrap().entry_offset,
             lifecycle_offset
