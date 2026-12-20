@@ -243,6 +243,7 @@ mod tests {
                 .as_nanos()
         ));
         let mut cache = OidCache::open_or_rebuild(&root).unwrap();
+        assert!(cache.root().join(OID_FEATURE_INFO_FILE).is_file());
         let snapshot = write_feature_info(&cache).unwrap();
         assert_eq!(snapshot.oid_width_bits, 16);
         assert_eq!(snapshot.package_oids.total, 10_371);
