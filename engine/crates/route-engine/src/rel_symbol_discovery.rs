@@ -242,38 +242,6 @@ pub fn discover_linked_rel_symbols(
                     .iter()
                     .map(|function| function.name.as_str())
                     .collect::<BTreeSet<_>>();
-                for function in &file.functions {
-                    if file.exports.contains(&function.name) {
-                        continue;
-                    }
-                    let canonical = canonical_symbol_id(&[
-                        "service",
-                        &logical_name,
-                        "function",
-                        &function.name,
-                    ])?;
-                    let node = meta
-                        .function_nodes
-                        .get(&function.name)
-                        .expect("declared private Service helper exists")
-                        .clone();
-                    insert_candidate(
-                        &mut candidates,
-                        &mut candidate_by_node,
-                        OidCandidate {
-                            canonical_id: canonical.clone(),
-                            kind: LinkedRelKind::Function,
-                            source_sha256: unit.source_sha256.clone(),
-                            node: Some(node),
-                            descriptor_members: BTreeSet::new(),
-                        },
-                    )?;
-                    service_function_candidates
-                        .entry(logical_name.clone())
-                        .or_default()
-                        .insert(function.name.clone(), canonical);
-                }
-
                 for export in &file.exports {
                     if !declared.contains(export.as_str()) {
                         return Err(LinkedRelDiscoveryError::MissingExportBody {
@@ -379,6 +347,37 @@ pub fn discover_linked_rel_symbols(
                     .iter()
                     .map(|function| function.name.as_str())
                     .collect::<BTreeSet<_>>();
+                for function in &file.functions {
+                    if file.exports.contains(&function.name) {
+                        continue;
+                    }
+                    let canonical = canonical_symbol_id(&[
+                        "service",
+                        &logical_name,
+                        "function",
+                        &function.name,
+                    ])?;
+                    let node = meta
+                        .function_nodes
+                        .get(&function.name)
+                        .expect("declared private Service helper exists")
+                        .clone();
+                    insert_candidate(
+                        &mut candidates,
+                        &mut candidate_by_node,
+                        OidCandidate {
+                            canonical_id: canonical.clone(),
+                            kind: LinkedRelKind::Function,
+                            source_sha256: unit.source_sha256.clone(),
+                            node: Some(node),
+                            descriptor_members: BTreeSet::new(),
+                        },
+                    )?;
+                    service_function_candidates
+                        .entry(logical_name.clone())
+                        .or_default()
+                        .insert(function.name.clone(), canonical);
+                }
                 for export in &file.exports {
                     if !declared.contains(export.as_str()) {
                         return Err(LinkedRelDiscoveryError::MissingExportBody {
