@@ -1598,6 +1598,15 @@ mod interruption_tests {
         assert!(!invalid_return_slot.is_supported_native_service_graph());
     }
 
+    #[test]
+    fn host_graph_adapter_accepts_only_supported_wasm_chain_without_capabilities() {
+        let task = task_with_bound_wasm_chain();
+        let execution =
+            TaskExecution::new(task, b"", Duration::from_secs(1)).expect("valid test CTI");
+        assert!(execution.is_supported_host_graph());
+        assert!(execution.is_supported_wasm_graph());
+    }
+
     fn task_with_bound_wasm_chain() -> Arc<LoadedTaskImage> {
         let mut graph = Vec::new();
         graph.extend_from_slice(&CTI_GRAPH_ABI_VERSION.to_be_bytes());
