@@ -205,7 +205,7 @@ fn tls_config() -> Arc<ClientConfig> {
             roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
             Arc::new(
                 ClientConfig::builder_with_provider(Arc::new(
-                    tokio_rustls::rustls::crypto::ring::default_provider(),
+                    tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
                 ))
                 .with_safe_default_protocol_versions()
                 .expect("the ring provider supports the configured TLS protocol versions")
