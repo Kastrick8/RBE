@@ -943,6 +943,7 @@ fn submit_compiled_task(
         .insert(execution_id.clone(), Arc::clone(&state));
 
     let thread_execution_id = execution_id.clone();
+    let worker_execution_id = thread_execution_id.clone();
     let graph_bindings = compiled.graph.bindings.clone();
     let capability_slots = compiled.capability_slots().to_vec();
     let thread_provenance = provenance.clone();
@@ -1021,7 +1022,7 @@ fn submit_compiled_task(
                             };
                             environment_processes.dispatch_graph_capability(
                                 &thread_provenance,
-                                &thread_execution_id,
+                                &worker_execution_id,
                                 call,
                             )
                         }
