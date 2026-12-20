@@ -1055,7 +1055,6 @@ class Route { get(req) { return response.json(package_registry.npmMetadata("mail
     }
 
     #[test]
-    #[test]
     fn service_export_graph_serializes_the_reconciled_service_oid() {
         let mut compiled = crate::relc_linked_image::compile_runtime_image_with_linked_rel(
             "server Main {}",
