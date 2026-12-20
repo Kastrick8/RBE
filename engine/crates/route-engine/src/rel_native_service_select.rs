@@ -612,13 +612,15 @@ mod tests {
             params: Vec::new(),
             body: vec![Statement::Return(Expr::Call(
                 Box::new(Expr::Ident("helper".into())),
-                Vec::new(),
+                vec![Expr::Bool(true)],
             ))],
         };
-        let programs = services(program(
-            vec![caller_function, bool_fn("helper", true)],
-            &["run"],
-        ));
+        let helper_function = FunctionDef {
+            name: "helper".into(),
+            params: vec!["enabled".into()],
+            body: vec![Statement::Return(Expr::Ident("enabled".into()))],
+        };
+        let programs = services(program(vec![caller_function, helper_function], &["run"]));
 
         let selected = select_programs(&linked, &programs, &OidTarget::current()).unwrap();
         if native_worker_supports_target(&OidTarget::current()) {
