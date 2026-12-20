@@ -1446,7 +1446,10 @@ impl TaskExecution {
             .iter()
             .map(|slot| slot.slot)
             .collect::<BTreeSet<_>>();
-        if referenced_capabilities != all_capabilities {
+        let has_wasm_adapter = work_nodes
+            .iter()
+            .any(|id| self.graph.nodes[id].kind == CtiNodeKind::WasmBlock);
+        if !has_wasm_adapter && referenced_capabilities != all_capabilities {
             return false;
         }
         let Some(return_id) = return_node else {
