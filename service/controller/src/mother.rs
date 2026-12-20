@@ -37,6 +37,12 @@ enum ServiceMotherRequest {
         function: String,
         args: Vec<Value>,
     },
+    CallOid {
+        token: String,
+        service: String,
+        oid: u16,
+        args: Vec<Value>,
+    },
     Event {
         token: String,
         service: String,
@@ -54,6 +60,7 @@ impl ServiceMotherRequest {
     fn token(&self) -> &str {
         match self {
             Self::Call { token, .. }
+            | Self::CallOid { token, .. }
             | Self::Event { token, .. }
             | Self::Snapshot { token }
             | Self::Shutdown { token } => token,
@@ -126,6 +133,35 @@ impl ServiceMotherClient {
                 token: endpoint.token.to_string(),
                 service: service.to_string(),
                 function: function.to_string(),
+                args,
+            },
+        )
+        .await
+        .map_err(|error| ServiceCallError::Ipc {
+            service: service.to_string(),
+            message: format!("Service Mother IPC failed: {error}"),
+        })?;
+        map_value_response(service, response)
+    }
+
+    pub(crate) async fn call_oid(
+        &self,
+        service: &str,
+        oid: u16,
+        args: Vec<Value>,
+    ) -> Result<Value, ServiceCallError> {
+        let endpoint = self
+            .current()
+            .await
+            .ok_or_else(|| ServiceCallError::Unavailable {
+                service: service.to_string(),
+            })?;
+        let response = mother_rpc(
+            endpoint.address,
+            ServiceMotherRequest::CallOid {
+                token: endpoint.token.to_string(),
+                service: service.to_string(),
+                oid,
                 args,
             },
         )
@@ -416,6 +452,12 @@ async fn handle_connection(
             Ok(value) => ServiceMotherResponse::Value { value },
             Err(error) => wire_service_error(error),
         },
+        ServiceMotherRequest::CallOid { service, oid, args, .. } => {
+            match manager.call_oid(&service, oid, args).await {
+                Ok(value) => ServiceMotherResponse::Value { value },
+                Err(error) => wire_service_error(error),
+            }
+        }
         ServiceMotherRequest::Event { service, event, .. } => {
             match manager.event(&service, event).await {
                 Ok(value) => ServiceMotherResponse::Value { value },
