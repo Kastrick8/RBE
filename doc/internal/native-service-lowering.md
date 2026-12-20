@@ -29,8 +29,8 @@ The worker executes x86_64 Unix/Windows and AArch64 Unix payloads. AArch64 Windo
 
 Native Service exports can be invoked through the authoritative REL OID rather than resolving a function name at the call site:
 
-1. RELC keeps the export's canonical symbol in the ServiceExport Task plan.
-2. OID assembly resolves that symbol against the reconciled OID index and serializes the resulting `oid-<n>` operation into the Service capability slot.
+1. For a whole-Service native selection, RELC keeps the export's canonical symbol in the ServiceExport Task plan. Evaluator-backed Services keep the exported function name instead.
+2. OID assembly resolves a native-selected symbol against the reconciled OID index and serializes the resulting `oid-<n>` operation into the Service capability slot.
 3. The Container dispatches the ServiceCall through CapabilityBroker authorization and the trusted host capability bridge.
 4. ServiceManager routes `CallOid` through Service IPC (or Service Mother). The native Service host passes the OID to `NativeServiceExecutor::call_oid`.
 5. The executor resolves the OID only against verified public exports in the native worker bootstrap. Lifecycle entries and unknown OIDs are rejected.
