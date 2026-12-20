@@ -44,7 +44,12 @@ struct ServiceProcess {
 enum ServiceOperation {
     Call { function: String, args: Vec<Value> },
     CallOid { oid: u16, args: Vec<Value> },
-    QuickDb { operation: String, args: Vec<Value> },
+    QuickDb {
+        scope_id: u32,
+        operation: String,
+        args: Vec<Value>,
+    },
+    CleanupScope { scope_id: u32 },
     Event { event: Value },
 }
 
@@ -67,6 +72,7 @@ impl ServiceOperation {
             }
             Self::CallOid { oid, .. } => format!("call_oid:{oid}"),
             Self::QuickDb { operation, .. } => format!("quickdb:{operation}"),
+            Self::CleanupScope { scope_id } => format!("cleanup_scope:{scope_id}"),
             Self::Event { .. } => "event".into(),
         }
     }
@@ -79,8 +85,11 @@ impl ServiceOperation {
                 args,
             },
             Self::CallOid { oid, args } => ServiceRequest::CallOid { token, oid, args },
-            Self::QuickDb { operation, args } => {
-                ServiceRequest::QuickDb { token, operation, args }
+            Self::QuickDb { scope_id, operation, args } => {
+                ServiceRequest::QuickDb { token, scope_id, operation, args }
+            }
+            Self::CleanupScope { scope_id } => {
+                ServiceRequest::CleanupScope { token, scope_id }
             }
             Self::Event { event } => ServiceRequest::Event { token, event },
         }
@@ -773,15 +782,29 @@ impl ServiceManager {
     pub async fn quick_db_call(
         &self,
         service_name: &str,
+        scope_id: u32,
         operation: &str,
         args: Vec<Value>,
     ) -> Result<Value, ServiceCallError> {
         self.invoke(
             service_name,
             ServiceOperation::QuickDb {
+                scope_id,
                 operation: operation.to_string(),
                 args,
             },
+        )
+        .await
+    }
+
+    pub async fn cleanup_scope(
+        &self,
+        service_name: &str,
+        scope_id: u32,
+    ) -> Result<Value, ServiceCallError> {
+        self.invoke(
+            service_name,
+            ServiceOperation::CleanupScope { scope_id },
         )
         .await
     }
@@ -809,8 +832,15 @@ impl ServiceManager {
                 ServiceOperation::CallOid { oid, args } => {
                     mother.call_oid(service_name, oid, args).await
                 }
-                ServiceOperation::QuickDb { operation, args } => {
-                    mother.quick_db_call(service_name, &operation, args).await
+                ServiceOperation::QuickDb {
+                    scope_id,
+                    operation,
+                    args,
+                } => mother
+                    .quick_db_call(service_name, scope_id, &operation, args)
+                    .await,
+                ServiceOperation::CleanupScope { scope_id } => {
+                    mother.cleanup_scope(service_name, scope_id).await
                 }
                 ServiceOperation::Event { event } => mother.event(service_name, event).await,
             };
