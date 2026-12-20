@@ -463,7 +463,7 @@ mod tests {
                     artifact_sha256: Some("a".repeat(64)),
                     interpreter_fallback: None,
                 },
-                &TaskEventDictionary::default(),
+                &TaskEventDictionary::new(Vec::new()).unwrap(),
                 &[],
                 &[],
                 &BTreeMap::new(),
