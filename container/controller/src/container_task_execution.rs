@@ -690,6 +690,18 @@ impl TaskExecution {
         if max_parallelism == 0 {
             return Err("CTI parallelism must be at least one".into());
         }
+        let max_parallelism = max_parallelism.min(64);
+        let mut output_slots = BTreeSet::new();
+        for node in self.graph.nodes.values() {
+            if let Some(binding) = self.graph.bindings.get(&node.id) {
+                if binding.output_slot != CTI_NO_SLOT && !output_slots.insert(binding.output_slot) {
+                    return Err(format!(
+                        "parallel CTI graph reuses output Slot {}",
+                        binding.output_slot
+                    ));
+                }
+            }
+        }
         while !self.ready.is_empty() {
             let mut batch = Vec::new();
             while batch.len() < max_parallelism {
@@ -781,12 +793,11 @@ impl TaskExecution {
                     .collect::<Vec<_>>();
                 handles
                     .into_iter()
-                    .map(|handle| {
-                        handle
-                            .join()
-                            .map_err(|_| "CTI parallel node adapter panicked".to_string())?
+                    .map(|handle| match handle.join() {
+                        Ok(result) => result,
+                        Err(_) => Err("CTI parallel node adapter panicked".into()),
                     })
-                    .collect::<Result<Vec<_>, String>>()
+                    .collect::<Vec<_>>()
             })?;
 
             let interrupted_id = if !self.interruption_routed {
