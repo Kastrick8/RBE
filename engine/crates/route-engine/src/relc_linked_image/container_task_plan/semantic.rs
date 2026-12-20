@@ -174,6 +174,13 @@ pub(super) fn task_semantic_hash(
     for node in &graph.nodes {
         feed(&mut hash, &node.id.to_be_bytes());
         feed(&mut hash, &(node.kind as u16).to_be_bytes());
+        match node.entry_oid_symbol.as_deref() {
+            Some(symbol) => {
+                feed(&mut hash, &[1]);
+                feed(&mut hash, symbol.as_bytes());
+            }
+            None => feed(&mut hash, &[0]),
+        }
         match node.binding {
             Some(binding) => {
                 feed(&mut hash, &[1]);
