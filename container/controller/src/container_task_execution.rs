@@ -1948,7 +1948,7 @@ mod interruption_tests {
         let mut execution =
             TaskExecution::new(task, b"", Duration::from_secs(1)).expect("valid join CTI");
         let output = execution
-            .run(&AtomicBool::new(false), |node, _, input| match node.id {
+            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| match node.id {
                 0 => Ok(b"root".to_vec()),
                 1 => Ok(b"left".to_vec()),
                 2 => Ok(b"right".to_vec()),
