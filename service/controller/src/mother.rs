@@ -46,8 +46,14 @@ enum ServiceMotherRequest {
     QuickDb {
         token: String,
         service: String,
+        scope_id: u32,
         operation: String,
         args: Vec<Value>,
+    },
+    CleanupScope {
+        token: String,
+        service: String,
+        scope_id: u32,
     },
     Event {
         token: String,
@@ -68,6 +74,7 @@ impl ServiceMotherRequest {
             Self::Call { token, .. }
             | Self::CallOid { token, .. }
             | Self::QuickDb { token, .. }
+            | Self::CleanupScope { token, .. }
             | Self::Event { token, .. }
             | Self::Snapshot { token }
             | Self::Shutdown { token } => token,
@@ -183,6 +190,7 @@ impl ServiceMotherClient {
     pub(crate) async fn quick_db_call(
         &self,
         service: &str,
+        scope_id: u32,
         operation: &str,
         args: Vec<Value>,
     ) -> Result<Value, ServiceCallError> {
@@ -197,8 +205,36 @@ impl ServiceMotherClient {
             ServiceMotherRequest::QuickDb {
                 token: endpoint.token.to_string(),
                 service: service.to_string(),
+                scope_id,
                 operation: operation.to_string(),
                 args,
+            },
+        )
+        .await
+        .map_err(|error| ServiceCallError::Ipc {
+            service: service.to_string(),
+            message: format!("Service Mother IPC failed: {error}"),
+        })?;
+        map_value_response(service, response)
+    }
+
+    pub(crate) async fn cleanup_scope(
+        &self,
+        service: &str,
+        scope_id: u32,
+    ) -> Result<Value, ServiceCallError> {
+        let endpoint = self
+            .current()
+            .await
+            .ok_or_else(|| ServiceCallError::Unavailable {
+                service: service.to_string(),
+            })?;
+        let response = mother_rpc(
+            endpoint.address,
+            ServiceMotherRequest::CleanupScope {
+                token: endpoint.token.to_string(),
+                service: service.to_string(),
+                scope_id,
             },
         )
         .await
@@ -494,12 +530,27 @@ async fn handle_connection(
                 Err(error) => wire_service_error(error),
             }
         }
-        ServiceMotherRequest::QuickDb { service, operation, args, .. } => {
-            match manager.quick_db_call(&service, &operation, args).await {
+        ServiceMotherRequest::QuickDb {
+            service,
+            scope_id,
+            operation,
+            args,
+            ..
+        } => {
+            match manager
+                .quick_db_call(&service, scope_id, &operation, args)
+                .await
+            {
                 Ok(value) => ServiceMotherResponse::Value { value },
                 Err(error) => wire_service_error(error),
             }
         }
+        ServiceMotherRequest::CleanupScope {
+            service, scope_id, ..
+        } => match manager.cleanup_scope(&service, scope_id).await {
+            Ok(value) => ServiceMotherResponse::Value { value },
+            Err(error) => wire_service_error(error),
+        },
         ServiceMotherRequest::Event { service, event, .. } => {
             match manager.event(&service, event).await {
                 Ok(value) => ServiceMotherResponse::Value { value },
