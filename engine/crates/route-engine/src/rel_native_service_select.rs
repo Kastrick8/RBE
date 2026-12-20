@@ -14,8 +14,8 @@ use crate::oid_link::LinkedRelKind;
 use crate::oid_link::LinkedRelSymbolSpec;
 use crate::oid_materialize::NativeOidFragment;
 use crate::rel_native_lowering::{
-    lower_linked_rel_function_with_signatures,
-    lower_linked_rel_lifecycle_function_with_signatures, NativeRelLowering,
+    lower_linked_rel_function_with_signatures, lower_linked_rel_lifecycle_function_with_signatures,
+    NativeRelLowering,
 };
 use crate::rel_symbol_discovery::LinkedRelDiscovery;
 use crate::runtime_image::RuntimeImage;
@@ -597,9 +597,10 @@ mod tests {
             &[("run", "service_demo_run")],
             vec![symbol(helper_id, LinkedRelKind::Function)],
         );
-        linked
-            .service_functions
-            .insert("demo".into(), BTreeMap::from([("helper".into(), helper_id.into())]));
+        linked.service_functions.insert(
+            "demo".into(),
+            BTreeMap::from([("helper".into(), helper_id.into())]),
+        );
         let caller = linked
             .symbols
             .iter_mut()
@@ -743,9 +744,10 @@ mod tests {
             .get_mut("demo")
             .unwrap()
             .insert(lifecycle.clone());
-        linked
-            .service_lifecycle
-            .insert("demo".into(), BTreeMap::from([("start".into(), lifecycle.clone())]));
+        linked.service_lifecycle.insert(
+            "demo".into(),
+            BTreeMap::from([("start".into(), lifecycle.clone())]),
+        );
 
         let mut service = program(vec![bool_fn("ready", true)], &["ready"]);
         service.lifecycle.push(MethodDef {
