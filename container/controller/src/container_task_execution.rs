@@ -1341,6 +1341,7 @@ impl TaskExecution {
 
         let mut work_nodes = BTreeSet::new();
         let mut fail_nodes = BTreeSet::new();
+        let mut cleanup_scopes = BTreeSet::new();
         let mut referenced_capabilities = BTreeSet::new();
         let mut output_slots = BTreeSet::new();
         let mut return_node = None;
@@ -1458,6 +1459,39 @@ impl TaskExecution {
                         return false;
                     }
                     fail_nodes.insert(node.id);
+                }
+                CtiNodeKind::Cleanup => {
+                    let Some(binding) = self.graph.bindings.get(&node.id) else {
+                        return false;
+                    };
+                    if !node.dependencies.is_empty()
+                        || node.success.is_some()
+                        || node.failure.is_some()
+                        || node.timeout.is_some()
+                        || node.cancelled.is_some()
+                        || binding.artifact_index != CTI_NO_ARTIFACT
+                        || binding.entry_oid != 0
+                        || binding.capability_slot == CTI_NO_SLOT
+                        || binding.input_slot != CTI_NO_SLOT
+                        || binding.output_slot != CTI_NO_SLOT
+                        || binding.cleanup_scope == CTI_NO_CLEANUP_SCOPE
+                        || !cleanup_scopes.insert(binding.cleanup_scope)
+                    {
+                        return false;
+                    }
+                    let Some(capability) = self
+                        .capabilities
+                        .slots()
+                        .get(binding.capability_slot as usize)
+                    else {
+                        return false;
+                    };
+                    if capability.kind != CompiledCapabilityKind::Service
+                        || capability.operation != "cleanup"
+                    {
+                        return false;
+                    }
+                    referenced_capabilities.insert(binding.capability_slot);
                 }
                 _ => return false,
             }
