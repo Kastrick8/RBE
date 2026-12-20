@@ -1140,6 +1140,12 @@ impl OidCache {
         &mut self.index
     }
 
+    fn refresh_feature_info(&self) {
+        // Telemetry is best-effort and must never change the result of an
+        // authoritative index/record transaction.
+        let _ = crate::oid_feature_info::write_feature_info(self);
+    }
+
     pub fn persist_index(&self) -> Result<(), OidError> {
         self.index.validate_structure()?;
         let bytes = self.index.to_bytes()?;
@@ -1148,6 +1154,7 @@ impl OidCache {
         } else {
             self.io.write_atomic(&self.root.join("index"), &bytes)?;
         }
+        self.refresh_feature_info();
         Ok(())
     }
 
@@ -1166,6 +1173,7 @@ impl OidCache {
             self.io.write_atomic(&self.root.join("index"), &bytes)?;
         }
         self.index = next;
+        self.refresh_feature_info();
 
         Ok(())
     }
@@ -1238,6 +1246,7 @@ impl OidCache {
             }
             self.io.write_atomic(&path, &bytes)?;
         }
+        self.refresh_feature_info();
         Ok(true)
     }
 
@@ -1251,7 +1260,10 @@ impl OidCache {
         }
         let path = self.record_path(oid);
         match fs::remove_file(path) {
-            Ok(()) => Ok(true),
+            Ok(()) => {
+                self.refresh_feature_info();
+                Ok(true)
+            },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(error) => Err(error.into()),
         }
