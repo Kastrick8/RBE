@@ -1966,10 +1966,7 @@ mod interruption_tests {
                 (0, node(CtiNodeKind::ServiceCall, 0, BTreeSet::new())),
                 (1, node(CtiNodeKind::Return, 1, BTreeSet::from([0]))),
             ]),
-            bindings: BTreeMap::from([
-                (0, binding),
-                (1, CtiNodeBinding::return_from(1)),
-            ]),
+            bindings: BTreeMap::from([(0, binding), (1, CtiNodeBinding::return_from(1))]),
         };
 
         let service_slot = CompiledCapabilitySlot {
@@ -1980,15 +1977,19 @@ mod interruption_tests {
             sources: vec!["service:auth".into()],
         };
         let capability = graph(CtiNodeBinding::service_capability(0, 0, 1));
-        assert!(validate_graph_bindings(&capability, 2, std::slice::from_ref(&service_slot)).is_ok());
+        assert!(
+            validate_graph_bindings(&capability, 2, std::slice::from_ref(&service_slot)).is_ok()
+        );
 
         let native_oid = graph(CtiNodeBinding::service_oid(30_458, 0, 1));
         assert!(validate_graph_bindings(&native_oid, 2, &[]).is_ok());
 
         let missing_capability = graph(CtiNodeBinding::service_capability(1, 0, 1));
-        assert!(validate_graph_bindings(&missing_capability, 2, &[service_slot])
-            .unwrap_err()
-            .contains("missing capability slot"));
+        assert!(
+            validate_graph_bindings(&missing_capability, 2, &[service_slot])
+                .unwrap_err()
+                .contains("missing capability slot")
+        );
     }
 
     #[test]
