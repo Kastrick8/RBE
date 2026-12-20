@@ -70,7 +70,10 @@ fn validate_acyclic(
     successors: impl Fn(&TaskGraphNode) -> Vec<u32>,
     label: &str,
 ) -> Result<(), String> {
-    let mut indegree = nodes.keys().map(|id| (*id, 0usize)).collect::<BTreeMap<_, _>>();
+    let mut indegree = nodes
+        .keys()
+        .map(|id| (*id, 0usize))
+        .collect::<BTreeMap<_, _>>();
     for node in nodes.values() {
         for target in successors(node) {
             let degree = indegree
