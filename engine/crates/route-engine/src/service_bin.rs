@@ -494,8 +494,7 @@ fn apply_relocation(
                     instruction,
                 });
             }
-            let patched = (instruction & 0xFC00_0000)
-                | ((immediate as i64 as u32) & 0x03FF_FFFF);
+            let patched = (instruction & 0xFC00_0000) | ((immediate as i64 as u32) & 0x03FF_FFFF);
             payload[patch..patch + 4].copy_from_slice(&patched.to_le_bytes());
         }
         OidRelocationKind::Abs64ToOid { target_oid, addend } => {
@@ -772,7 +771,11 @@ pub enum AssemblyError {
         code: String,
     },
     RelocationTargetMissing(u16),
-    InvalidCallEncoding { target_oid: u16, offset: u32, instruction: u32 },
+    InvalidCallEncoding {
+        target_oid: u16,
+        offset: u32,
+        instruction: u32,
+    },
     RelocationOverflow,
     Rel32OutOfRange {
         target_oid: u16,
@@ -1009,7 +1012,10 @@ mod tests {
         });
         let records = BTreeMap::from([
             (caller, caller_record),
-            (callee, record(callee, AssemblyRecordKind::Function, 'b', vec![0xC3])),
+            (
+                callee,
+                record(callee, AssemblyRecordKind::Function, 'b', vec![0xC3]),
+            ),
         ]);
         let mut plan = plan(
             vec![
