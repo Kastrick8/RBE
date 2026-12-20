@@ -387,7 +387,7 @@ impl OidIndex {
         let mut next = self.clone();
         let oid = next.first_free_rel_oid()?;
         next.rel_bindings.insert(symbol, oid);
-        next.generation = next.generation.saturating_add(1);
+        next.generation = next_generation(next.generation)?;
         next.validate_structure()?;
         *self = next;
         Ok(oid)
