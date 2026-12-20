@@ -132,6 +132,7 @@ pub mod cache;
 pub mod container_task_assembly;
 pub mod middleware_plan;
 pub mod oid_cache_bootstrap;
+pub mod oid_feature_info;
 pub mod oid_index_bridge;
 pub mod oid_link;
 pub mod oid_materialize;
