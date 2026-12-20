@@ -712,7 +712,6 @@ mod tests {
         assert_eq!(service_oid_operation("login"), Ok(None));
     }
 
-
     use super::*;
 
     #[test]
