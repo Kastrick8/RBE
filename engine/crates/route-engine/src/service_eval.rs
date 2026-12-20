@@ -1015,13 +1015,14 @@ mod tests {
 
         let result = block_on_ready(ServiceExecutor::quick_db_call(
             &executor,
+            "cti-test-1",
             1,
             "mightContain",
             vec![serde_json::json!("users"), serde_json::json!("kate")],
         ))
         .expect("Service-local QuickDB IPC adapter failed");
         assert_eq!(result, serde_json::json!(true));
-        block_on_ready(ServiceExecutor::cleanup_scope(&executor, 1))
+        block_on_ready(ServiceExecutor::cleanup_scope(&executor, "cti-test-1", 1))
             .expect("QuickDB cleanup scope failed");
         let after_cleanup = block_on_ready(ServiceExecutor::quick_db_call(
             &executor,
