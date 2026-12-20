@@ -229,7 +229,7 @@ mod tests {
         assert!(lowered
             .fallback_reason()
             .expect("dependent function must fallback")
-            .contains("relocation"));
+            .contains("dependencies"));
 
         let mut with_capability = symbol(LinkedRelKind::ServiceExport);
         with_capability.capabilities.insert("network:public".into());
@@ -239,6 +239,36 @@ mod tests {
             .fallback_reason()
             .expect("capability function must fallback")
             .contains("capability"));
+    }
+
+    #[test]
+    fn zero_argument_linked_export_call_emits_symbolic_call_relocation() {
+        let target = OidTarget::current();
+        if target.arch != "x86_64" || !matches!(target.abi.as_str(), "msvc" | "gnu" | "musl") {
+            return;
+        }
+        let mut caller = symbol(LinkedRelKind::ServiceExport);
+        caller.canonical_id = "service_demo_caller".into();
+        caller.required_symbols.insert("service_demo_helper".into());
+        let function = FunctionDef {
+            name: "caller".into(),
+            params: Vec::new(),
+            body: vec![Statement::Return(Expr::Call(
+                Box::new(Expr::Ident("helper".into())),
+                Vec::new(),
+            ))],
+        };
+        let namespace = BTreeMap::from([("helper".into(), "service_demo_helper".into())]);
+        let lowered = lower_linked_rel_function_with_symbols(&caller, &function, &target, &namespace)
+            .expect("lower linked call");
+        let NativeRelLowering::Native(fragment) = lowered else {
+            panic!("verified zero-argument call should lower natively");
+        };
+        assert_eq!(fragment.symbolic_calls.len(), 1);
+        assert_eq!(fragment.symbolic_calls[0].offset, 5);
+        assert_eq!(fragment.symbolic_calls[0].target_symbol, "service_demo_helper");
+        assert_eq!(fragment.machine_code[4], 0xE8);
+        assert_eq!(fragment.machine_code.last(), Some(&0xC3));
     }
 
     #[test]
