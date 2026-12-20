@@ -1035,11 +1035,7 @@ mod tests {
             .into_iter()
             .map(|kind| {
                 let data = if kind == CtiSectionKind::Graph {
-                    [
-                        CTI_GRAPH_ABI_VERSION_V1.to_be_bytes(),
-                        0u16.to_be_bytes(),
-                    ]
-                    .concat()
+                    [CTI_GRAPH_ABI_VERSION_V1.to_be_bytes(), 0u16.to_be_bytes()].concat()
                 } else {
                     Vec::new()
                 };
@@ -1092,7 +1088,10 @@ mod tests {
             u16::from_be_bytes([bytes[14], bytes[15]]),
             CTI_GRAPH_ABI_VERSION
         );
-        assert_eq!(ContainerTaskImage::decode(&bytes).unwrap().sections[1].data[..2], CTI_GRAPH_ABI_VERSION.to_be_bytes());
+        assert_eq!(
+            ContainerTaskImage::decode(&bytes).unwrap().sections[1].data[..2],
+            CTI_GRAPH_ABI_VERSION.to_be_bytes()
+        );
 
         let mut corrupt = bytes;
         // Header graph ABI is at byte offset 14; leave the GRAPH payload at v2.
