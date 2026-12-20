@@ -472,7 +472,7 @@ fn validate_graph_bindings(
                     && service_capability
                     && has_input
                     && binding.output_slot != CTI_NO_SLOT
-                    && no_cleanup
+                    && !no_cleanup
             }
             CtiNodeKind::CapabilityCall => {
                 no_artifact
