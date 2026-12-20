@@ -47,7 +47,7 @@ const MONITOR_LOG_KEEP_BYTES: u64 = 4 * 1024 * 1024;
 static EVENT_LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 type ActiveTaskPinMap = std::collections::HashMap<String, (Arc<LoadedTaskImage>, WorkCost, usize)>;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct CtiGraphOutcome {
     output: Vec<u8>,
     error: Option<String>,
@@ -871,7 +871,8 @@ fn submit_compiled_task(
         .name(format!("rbe-cti-graph-{}", task.task_oid()))
         .spawn(move || {
             let started = Instant::now();
-            let result = compiled.run(&cancelled, |node, _image, input| {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                compiled.run(&cancelled, |node, _image, input| {
                 if node.kind != container_ipc::CtiNodeKind::WasmBlock {
                     return Err(format!("unsupported CTI node kind {:?}", node.kind));
                 }
@@ -914,8 +915,9 @@ fn submit_compiled_task(
                         runtime.cancel(&inner_id);
                         return Err("CTI WASM node exceeded its 60-second dispatch limit".into());
                     }
-                }
-            });
+                })
+            }))
+            .unwrap_or_else(|_| Err("CTI graph execution worker panicked".into()));
             let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
             let was_cancelled = state.cancelled.load(Ordering::Acquire);
             let outcome = CtiGraphOutcome {
@@ -2068,3 +2070,43 @@ mod execute_task_phase4_tests {
         let _ = fs::remove_dir_all(root);
     }
 }
+
+#[cfg(test)]
+mod cti_graph_execution_tests {
+    use super::*;
+
+    #[test]
+    fn graph_result_wait_handles_pending_and_completed_states() {
+        let execution = CtiGraphExecution {
+            cancelled: Arc::new(AtomicBool::new(false)),
+            result: Mutex::new(None),
+            started: Instant::now(),
+        };
+        assert!(wait_for_graph_result(&execution, Duration::from_millis(1)).is_none());
+
+        let expected = CtiGraphOutcome {
+            output: b"done".to_vec(),
+            error: None,
+            elapsed_ms: 7,
+            cancelled: false,
+        };
+        *execution.result.lock().unwrap() = Some(expected.clone());
+        assert_eq!(
+            wait_for_graph_result(&execution, Duration::from_millis(1)),
+            Some(expected)
+        );
+    }
+
+    #[test]
+    fn graph_cancellation_flag_is_shared_with_worker_state() {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let execution = CtiGraphExecution {
+            cancelled: Arc::clone(&cancelled),
+            result: Mutex::new(None),
+            started: Instant::now(),
+        };
+        execution.cancelled.store(true, Ordering::Release);
+        assert!(cancelled.load(Ordering::Acquire));
+    }
+}
+
