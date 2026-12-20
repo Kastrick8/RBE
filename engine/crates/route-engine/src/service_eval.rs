@@ -988,6 +988,7 @@ mod tests {
 
         let result = block_on_ready(ServiceExecutor::quick_db_call(
             &executor,
+            1,
             "mightContain",
             vec![serde_json::json!("users"), serde_json::json!("kate")],
         ))
