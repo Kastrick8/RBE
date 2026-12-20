@@ -13,7 +13,9 @@ use atomic_io::AtomicIo;
 use serde::{Deserialize, Serialize};
 
 use crate::service_oid::{
-    OidCache, OidIndex, OID_PACKAGE_END, OID_PACKAGE_START, OID_REL_END, OID_REL_START,
+    OidCache, OidIndex, OID_DONE, OID_END_PACKAGE, OID_PACKAGE_END, OID_PACKAGE_START,
+    OID_REL_END, OID_REL_START, OID_RBE_CORE_END, OID_RBE_CORE_START,
+    OID_RBE_RESERVED_END, OID_RBE_RESERVED_START,
 };
 
 pub const OID_FEATURE_INFO_SCHEMA_VERSION: u16 = 1;
@@ -43,6 +45,7 @@ pub struct OidCacheUsage {
     pub index_bytes: u64,
     pub record_bytes: u64,
     pub materialized_records: u64,
+    pub unreadable_records: u64,
     pub records_by_kind: BTreeMap<String, u64>,
     /// None until the Service artifact store exposes a stable accounting API.
     pub assembled_service_artifact_bytes: Option<u64>,
@@ -62,6 +65,7 @@ pub struct OidFeatureInfo {
     pub writer_version: String,
     /// UTC Unix epoch milliseconds; monotonic clocks are intentionally not persisted.
     pub last_observed_at_unix_ms: u64,
+    pub fixed_slot_classes: BTreeMap<String, u64>,
     pub package_oids: OidClassCapacity,
     pub linked_rel_oids: OidClassCapacity,
     /// These are unavailable until the Runtime Image/worker lease registry is exposed.
@@ -131,6 +135,7 @@ pub fn write_feature_info(cache: &OidCache) -> Result<OidFeatureInfo, OidFeature
     let index = cache.index();
     let mut records_by_kind = BTreeMap::new();
     let mut materialized_records = 0u64;
+    let mut unreadable_records = 0u64;
     let mut record_bytes = 0u64;
     for entry in fs::read_dir(cache.root())? {
         let entry = entry?;
@@ -141,18 +146,21 @@ pub fn write_feature_info(cache: &OidCache) -> Result<OidFeatureInfo, OidFeature
         let Some(name) = name.to_str() else {
             continue;
         };
-        if name.parse::<u16>().is_err() {
+        let Ok(oid) = name.parse::<u16>() else {
             continue;
-        }
-        let record = match cache.read_record(name.parse().expect("numeric OID name was parsed")) {
+        };
+        record_bytes = record_bytes.saturating_add(entry.metadata()?.len());
+        let record = match cache.read_record(oid) {
             Ok(record) => record,
-            Err(_) => continue,
+            Err(_) => {
+                unreadable_records = unreadable_records.saturating_add(1);
+                continue;
+            }
         };
         materialized_records = materialized_records.saturating_add(1);
         *records_by_kind
             .entry(format!("{:?}", record.kind))
             .or_insert(0) += 1;
-        record_bytes = record_bytes.saturating_add(entry.metadata()?.len());
     }
 
     let allocated_package = index
@@ -192,6 +200,16 @@ pub fn write_feature_info(cache: &OidCache) -> Result<OidFeatureInfo, OidFeature
         target,
         writer_version: env!("CARGO_PKG_VERSION").to_string(),
         last_observed_at_unix_ms: observed,
+        fixed_slot_classes: BTreeMap::from([
+            ("Done".into(), 1),
+            ("RbeCore".into(), u64::from(OID_RBE_CORE_END - OID_RBE_CORE_START) + 1),
+            (
+                "RbeReserved".into(),
+                u64::from(OID_RBE_RESERVED_END - OID_RBE_RESERVED_START) + 1,
+            ),
+            ("EndPackage".into(), 1),
+            ("DoneSentinel".into(), u64::from(OID_DONE == 0)),
+        ]),
         package_oids: OidClassCapacity {
             total: package_total,
             allocated: allocated_package,
@@ -210,6 +228,7 @@ pub fn write_feature_info(cache: &OidCache) -> Result<OidFeatureInfo, OidFeature
                 .unwrap_or(0),
             record_bytes,
             materialized_records,
+            unreadable_records,
             records_by_kind,
             assembled_service_artifact_bytes: None,
         },
@@ -247,8 +266,16 @@ mod tests {
         let snapshot = write_feature_info(&cache).unwrap();
         assert_eq!(snapshot.oid_width_bits, 16);
         assert_eq!(snapshot.package_oids.total, 10_371);
+        assert_eq!(snapshot.fixed_slot_classes["RbeCore"], 5_026);
+        assert_eq!(snapshot.fixed_slot_classes["RbeReserved"], 15_059);
+        assert_eq!(snapshot.cache_usage.unreadable_records, 0);
         assert!(snapshot.matches_index(cache.index()));
         assert_eq!(read_feature_info(&cache).unwrap(), snapshot);
+
+        fs::write(cache.root().join("65000"), b"broken").unwrap();
+        let with_corrupt_record = write_feature_info(&cache).unwrap();
+        assert_eq!(with_corrupt_record.cache_usage.unreadable_records, 1);
+        assert_eq!(with_corrupt_record.cache_usage.record_bytes, 6);
 
         cache
             .index_mut()
