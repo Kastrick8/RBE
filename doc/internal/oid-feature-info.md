@@ -46,4 +46,4 @@ A crash between index commit and sidecar replacement is expected and safe. The n
 
 ## Scope
 
-This work keeps the existing 16-bit OID format unchanged. OID-width migration is not part of this change.
+This sidecar records the current 16-bit OID format; it does not alter the authoritative index or native ABI.
