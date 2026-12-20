@@ -1276,6 +1276,46 @@ mod tests {
     }
 
     #[test]
+    fn reachable_private_service_helpers_get_oids_but_dead_helpers_do_not() {
+        let service = ServiceProgram {
+            imports: Vec::new(),
+            functions: vec![
+                function("run", vec![Statement::Return(call_ident("helper"))]),
+                function("helper", vec![Statement::Return(Expr::Bool(true))]),
+                function("unused", vec![Statement::Return(Expr::Bool(false))]),
+            ],
+            exports: vec!["run".into()],
+            class_name: None,
+            lifecycle: Vec::new(),
+            classes: Vec::new(),
+        };
+        let discovery = discover_linked_rel_symbols(&[LinkedRelSourceUnit::service(
+            "worker",
+            "service-src",
+            &service,
+        )])
+        .unwrap();
+        let by_id = discovery
+            .symbols
+            .iter()
+            .map(|symbol| (symbol.canonical_id.as_str(), symbol))
+            .collect::<BTreeMap<_, _>>();
+
+        assert!(by_id.contains_key("service_worker_run"));
+        assert!(by_id.contains_key("service_worker_function_helper"));
+        assert!(!by_id.contains_key("service_worker_function_unused"));
+        assert_eq!(
+            by_id["service_worker_run"].required_symbols,
+            BTreeSet::from(["service_worker_function_helper".into()])
+        );
+        assert_eq!(
+            discovery.service_functions["worker"]["helper"],
+            "service_worker_function_helper"
+        );
+        assert!(!discovery.service_functions["worker"].contains_key("unused"));
+    }
+
+    #[test]
     fn constant_dead_branch_does_not_retain_oid_dependency() {
         let module = ModuleFile {
             imports: Vec::new(),
