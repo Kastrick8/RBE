@@ -249,9 +249,9 @@ pub struct PackageOidOwner {
 }
 
 fn next_generation(current: u64) -> Result<u64, OidError> {
-    current.checked_add(1).ok_or_else(|| {
-        OidError::InvalidIndex("OID index generation is exhausted".into())
-    })
+    current
+        .checked_add(1)
+        .ok_or_else(|| OidError::InvalidIndex("OID index generation is exhausted".into()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -364,10 +364,7 @@ impl OidIndex {
         Ok(owner)
     }
 
-    pub fn remove_package(
-        &mut self,
-        name: &str,
-    ) -> Result<Option<PackageOidOwner>, OidError> {
+    pub fn remove_package(&mut self, name: &str) -> Result<Option<PackageOidOwner>, OidError> {
         let Some(removed) = self.packages.get(name).cloned() else {
             return Ok(None);
         };
