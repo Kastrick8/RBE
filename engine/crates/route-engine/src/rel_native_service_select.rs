@@ -329,9 +329,9 @@ fn select_programs(
     })
 }
 
-/// The lowerer can emit more than one architecture, but the current worker
-/// executable mapper only supports this process's native x86_64-compatible
-/// target. Never select a frame that the worker cannot actually execute.
+/// The lowerer can emit x86_64 and AArch64 call sites. The worker maps x86_64
+/// Unix/Windows and AArch64 Unix payloads; never select a frame that the current
+/// process cannot actually execute.
 fn native_worker_supports_target(target: &OidTarget) -> bool {
     let host = OidTarget::current();
     NativeServiceExecutor::platform_supported() && target == &host
