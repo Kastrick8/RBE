@@ -1964,7 +1964,7 @@ mod tests {
                 severity: OidDiagnosticSeverity::Warning,
                 code: "RELC2000".into(),
             }],
-            machine_code: vec![0x90, 0xC3],
+            machine_code: vec![0xE8, 0x00, 0x00, 0x00, 0x00, 0xC3],
         };
         let bytes = record.to_bytes().unwrap();
         let decoded = OidRecord::from_bytes(&bytes).unwrap();
