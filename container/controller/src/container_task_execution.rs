@@ -701,15 +701,13 @@ impl TaskExecution {
             .map_err(|error| error.to_string())?;
         self.output = output.to_vec();
         self.finish_node(node.id, TaskNodeState::Completed)?;
-        self.release_dependents(node.id)?;
         let target = if condition {
             node.success
         } else {
             node.failure
         }
         .ok_or_else(|| format!("CTI CONDITION node {} has no selected branch", node.id))?;
-        self.arm(target);
-        Ok(())
+        self.release_condition_target(node.id, target)
     }
 
     pub fn run_parallel(
@@ -1250,6 +1248,39 @@ impl TaskExecution {
             }
         }
         self.queue_if_ready(id);
+    }
+
+    fn release_condition_target(
+        &mut self,
+        condition_id: u32,
+        selected_target: u32,
+    ) -> Result<(), String> {
+        // A CONDITION has two control-flow edges but only one selected branch.
+        // Release the condition dependency for that branch alone; releasing
+        // every dependency successor would accidentally schedule both arms.
+        if self
+            .dependency_successors
+            .get(&condition_id)
+            .is_some_and(|dependents| dependents.contains(&selected_target))
+        {
+            let remaining = self
+                .remaining_dependencies
+                .get_mut(&selected_target)
+                .ok_or_else(|| format!("CTI node {selected_target} has no dependency counter"))?;
+            if *remaining == 0 {
+                return Err(format!(
+                    "CTI dependency counter underflow for node {selected_target}"
+                ));
+            }
+            *remaining -= 1;
+            if let Some(state) = self.node_states.get_mut(&selected_target) {
+                if *state == TaskNodeState::Pending {
+                    *state = TaskNodeState::Armed;
+                }
+            }
+        }
+        self.arm(selected_target);
+        Ok(())
     }
 
     fn release_dependents(&mut self, completed_id: u32) -> Result<(), String> {
