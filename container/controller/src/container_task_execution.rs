@@ -13,10 +13,9 @@ use container_ipc::container_task_image::{
 };
 use container_ipc::{CtiNodeKind, CtiSectionKind, Slot, SlotTable, SlotType, TaskArena};
 
-use crate::container_task_capabilities::{
-    CompiledCapabilityKind, CompiledCapabilitySlot, CompiledCapabilityTable,
+use crate::{
+    CompiledCapabilityKind, CompiledCapabilitySlot, CompiledCapabilityTable, LoadedTaskImage,
 };
-use crate::LoadedTaskImage;
 
 const CTI_PAYLOAD_VERSION: u16 = 1;
 const NO_EDGE: u32 = u32::MAX;
