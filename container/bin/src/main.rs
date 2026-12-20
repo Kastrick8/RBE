@@ -758,10 +758,6 @@ fn resolve_container_task(
     task_registry.lookup_or_install(task_loader, runtime_image, task_oid)
 }
 
-/// Admit the conservative compiler-emitted single-WASM Task through the
-/// existing isolated Environment/Swamp worker lifecycle. No CTI-declared
-/// capability becomes trusted merely because it appeared in a .bin.
-
 /// Convert the compiler-owned CTI capability table into the exact manifest
 /// consumed by the existing Controller broker. This grants only logical
 /// operations declared by RELC; the worker still has to pass broker
@@ -814,6 +810,9 @@ fn lower_cti_capability_grants(
         .collect()
 }
 
+/// Admit the compiler-emitted single-WASM Task through the existing isolated
+/// Environment/Swamp worker lifecycle. CTI capabilities are translated into
+/// exact broker grants and remain subject to per-call authorization.
 fn submit_compiled_task(
     task: Arc<LoadedTaskImage>,
     request: &container_ipc::ExecuteTaskRequest,
