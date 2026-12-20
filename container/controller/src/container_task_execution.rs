@@ -944,6 +944,7 @@ impl TaskExecution {
             if batch.is_empty() {
                 continue;
             }
+            batch.sort_by_key(|(id, _, _)| *id);
             let task = self.task.as_ref();
             let outputs = std::thread::scope(|scope| {
                 let handles = batch
