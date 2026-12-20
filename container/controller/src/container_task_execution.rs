@@ -1425,6 +1425,38 @@ mod interruption_tests {
     }
 
     #[test]
+    fn rejects_activation_cycles_before_execution() {
+        let task = task_with_nodes(vec![
+            TaskGraphNode {
+                id: 0,
+                kind: CtiNodeKind::WasmBlock,
+                dependencies: BTreeSet::new(),
+                success: Some(1),
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 1,
+                kind: CtiNodeKind::ServiceCall,
+                dependencies: BTreeSet::new(),
+                success: Some(0),
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        ]);
+        let error = match CompiledTaskGraph::from_task(&task) {
+            Ok(_) => panic!("activation cycle must be rejected during graph loading"),
+            Err(error) => error,
+        };
+        assert!(
+            error.contains("CTI GRAPH contains a cycle"),
+            "unexpected graph validation error: {error}"
+        );
+    }
+
+    #[test]
     fn rejects_dependency_cycles_before_execution() {
         let task = task_with_edges(None, None, None, CtiNodeKind::Return, true);
         let error = match TaskExecution::new(task, b"input", Duration::from_secs(60)) {
