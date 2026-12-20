@@ -1273,24 +1273,28 @@ impl TaskExecution {
         let mut work_nodes = BTreeSet::new();
         let mut fail_nodes = BTreeSet::new();
         let mut referenced_capabilities = BTreeSet::new();
+        let mut output_slots = BTreeSet::new();
         let mut return_node = None;
+
         for node in self.graph.nodes.values() {
             match node.kind {
                 CtiNodeKind::WasmBlock
                 | CtiNodeKind::CapabilityCall
-                | CtiNodeKind::ServiceCall => {
-                    if node.dependencies.len() > 1 {
-                        return false;
-                    }
+                | CtiNodeKind::ServiceCall
+                | CtiNodeKind::Condition => {
                     let Some(binding) = self.graph.bindings.get(&node.id) else {
                         return false;
                     };
-                    if binding.input_slot == CTI_NO_SLOT
+                    let multi_input = node.dependencies.len() >= 2;
+                    if (multi_input && binding.input_slot != CTI_NO_SLOT)
+                        || (!multi_input && binding.input_slot == CTI_NO_SLOT)
                         || binding.output_slot == CTI_NO_SLOT
                         || binding.cleanup_scope != CTI_NO_CLEANUP_SCOPE
+                        || !output_slots.insert(binding.output_slot)
                     {
                         return false;
                     }
+
                     match node.kind {
                         CtiNodeKind::WasmBlock => {
                             if binding.artifact_index != 0
@@ -1328,6 +1332,16 @@ impl TaskExecution {
                                 return false;
                             }
                             referenced_capabilities.insert(binding.capability_slot);
+                        }
+                        CtiNodeKind::Condition => {
+                            if binding.artifact_index != CTI_NO_ARTIFACT
+                                || binding.entry_oid != 0
+                                || binding.capability_slot != CTI_NO_SLOT
+                                || node.success.is_none()
+                                || node.failure.is_none()
+                            {
+                                return false;
+                            }
                         }
                         _ => unreachable!(),
                     }
@@ -1384,70 +1398,50 @@ impl TaskExecution {
         let Some(return_id) = return_node else {
             return false;
         };
-        let Some(mut current) = self.graph.nodes[&return_id]
-            .dependencies
-            .iter()
-            .next()
-            .copied()
-        else {
+        let Some(return_parent) = self.graph.nodes[&return_id].dependencies.iter().next() else {
             return false;
         };
-        let mut reverse_chain = Vec::with_capacity(work_nodes.len());
-        let mut visited = BTreeSet::new();
-        loop {
-            let Some(node) = self.graph.nodes.get(&current) else {
-                return false;
-            };
-            if !work_nodes.contains(&current) || !visited.insert(current) {
-                return false;
-            }
-            reverse_chain.push(current);
-            match node.dependencies.len() {
-                0 => break,
-                1 => {
-                    let Some(parent) = node.dependencies.iter().next().copied() else {
-                        return false;
-                    };
-                    current = parent;
-                }
-                _ => return false,
-            }
-        }
-        if visited != work_nodes {
+        let Some(parent_binding) = self.graph.bindings.get(return_parent) else {
             return false;
-        }
-        reverse_chain.reverse();
-        if reverse_chain.first().copied() != Some(self.graph.entry)
-            || reverse_chain.len() != work_nodes.len()
-            || self.graph.nodes.len() != work_nodes.len() + fail_nodes.len() + 1
+        };
+        if self.graph.bindings[&return_id].input_slot != parent_binding.output_slot
+            || !work_nodes.contains(&self.graph.entry)
+            || !self.graph.nodes[&self.graph.entry].dependencies.is_empty()
         {
             return false;
         }
-        let Some(last_node) = reverse_chain.last().and_then(|id| self.graph.bindings.get(id)) else {
-            return false;
-        };
-        if self.graph.bindings[&return_id].input_slot != last_node.output_slot {
-            return false;
-        }
 
-        let mut referenced_fail_nodes = BTreeSet::new();
-        for (index, node_id) in reverse_chain.iter().enumerate() {
-            let node = &self.graph.nodes[node_id];
-            let expected_success = reverse_chain.get(index + 1).copied().unwrap_or(return_id);
-            if node.success != Some(expected_success) {
-                return false;
-            }
-            for target in [node.failure, node.timeout, node.cancelled]
+        // Every executable node must have a path to a Return or Fail terminal.
+        // This rejects graphs that are reachable from entry but can strand the
+        // scheduler after a branch or dependency completes.
+        let mut reverse = self
+            .graph
+            .nodes
+            .keys()
+            .copied()
+            .map(|id| (id, BTreeSet::new()))
+            .collect::<BTreeMap<_, _>>();
+        for node in self.graph.nodes.values() {
+            for target in [node.success, node.failure, node.timeout, node.cancelled]
                 .into_iter()
                 .flatten()
             {
-                if !fail_nodes.contains(&target) {
-                    return false;
-                }
-                referenced_fail_nodes.insert(target);
+                reverse.get_mut(&target).unwrap().insert(node.id);
+            }
+            for dependency in &node.dependencies {
+                reverse.get_mut(&node.id).unwrap().insert(*dependency);
             }
         }
-        referenced_fail_nodes == fail_nodes
+        let mut can_finish = BTreeSet::new();
+        let mut pending = VecDeque::from_iter(
+            std::iter::once(return_id).chain(fail_nodes.iter().copied()),
+        );
+        while let Some(id) = pending.pop_front() {
+            if can_finish.insert(id) {
+                pending.extend(reverse[&id].iter().copied());
+            }
+        }
+        work_nodes.iter().all(|id| can_finish.contains(id))
     }
 
     /// Conservative standalone WASM path: exactly one WASM_BLOCK, one
