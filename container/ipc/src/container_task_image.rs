@@ -484,6 +484,7 @@ impl CtiMultiInput {
             return Err(error("CTI multi-input bundle requires 2..=CTI_MAX_SLOTS entries"));
         }
         let mut seen = std::collections::BTreeSet::new();
+        let mut previous_source = None;
         let mut out = Vec::new();
         out.extend_from_slice(&CTI_MULTI_INPUT_MAGIC);
         push_u16(&mut out, CTI_MULTI_INPUT_VERSION);
@@ -493,9 +494,14 @@ impl CtiMultiInput {
                 .map_err(|_| error("CTI multi-input entry count does not fit u16"))?,
         );
         for entry in &self.entries {
-            if !seen.insert(entry.source_node) {
-                return Err(error("CTI multi-input bundle repeats a source node"));
+            if !seen.insert(entry.source_node)
+                || previous_source.is_some_and(|previous| previous >= entry.source_node)
+            {
+                return Err(error(
+                    "CTI multi-input source nodes must be unique and ascending",
+                ));
             }
+            previous_source = Some(entry.source_node);
             if !entry.slot_type.arena_backed() {
                 return Err(error("CTI multi-input entries must use arena-backed Slot types"));
             }
@@ -533,6 +539,7 @@ impl CtiMultiInput {
         }
         let mut offset = 12usize;
         let mut seen = std::collections::BTreeSet::new();
+        let mut previous_source = None;
         let mut entries = Vec::with_capacity(count);
         for _ in 0..count {
             let header_end = offset
@@ -550,9 +557,14 @@ impl CtiMultiInput {
             if !slot_type.arena_backed() {
                 return Err(error("CTI multi-input entry uses a non-arena Slot type"));
             }
-            if !seen.insert(source_node) {
-                return Err(error("CTI multi-input bundle repeats a source node"));
+            if !seen.insert(source_node)
+                || previous_source.is_some_and(|previous| previous >= source_node)
+            {
+                return Err(error(
+                    "CTI multi-input source nodes must be unique and ascending",
+                ));
             }
+            previous_source = Some(source_node);
             let length = u32::from_be_bytes(bytes[offset + 8..offset + 12].try_into().unwrap())
                 as usize;
             offset = header_end;
