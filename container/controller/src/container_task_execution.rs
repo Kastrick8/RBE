@@ -8,11 +8,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use container_ipc::{CtiNodeKind, CtiSectionKind, Slot, SlotTable, SlotType, TaskArena};
+use container_ipc::container_task_image::{
+    CtiNodeBinding, CTI_NO_ARTIFACT, CTI_NO_CLEANUP_SCOPE, CTI_NO_SLOT,
+};
 
 use crate::CompiledCapabilityTable;
 use crate::LoadedTaskImage;
 
 const CTI_PAYLOAD_VERSION: u16 = 1;
+const CTI_GRAPH_PAYLOAD_VERSION_V1: u16 = 1;
+const CTI_GRAPH_PAYLOAD_VERSION_V2: u16 = 2;
 const NO_EDGE: u32 = u32::MAX;
 const MAX_GRAPH_NODES: usize = 16_384;
 
@@ -52,6 +57,7 @@ fn detect_interruption(cancelled: bool, deadline_elapsed: bool) -> Option<TaskIn
 pub struct TaskGraphNode {
     pub id: u32,
     pub kind: CtiNodeKind,
+    pub binding: Option<CtiNodeBinding>,
     pub dependencies: BTreeSet<u32>,
     pub success: Option<u32>,
     pub failure: Option<u32>,
@@ -119,7 +125,12 @@ impl CompiledTaskGraph {
             .find(|section| section.kind == CtiSectionKind::Graph.code())
             .ok_or("CTI has no required GRAPH section")?;
         let mut reader = Reader::new(&bytes.data);
-        if reader.u16()? != CTI_PAYLOAD_VERSION || reader.u16()? != 0 {
+        let graph_version = reader.u16()?;
+        if !matches!(
+            graph_version,
+            CTI_GRAPH_PAYLOAD_VERSION_V1 | CTI_GRAPH_PAYLOAD_VERSION_V2
+        ) || reader.u16()? != 0
+        {
             return Err("unsupported CTI GRAPH ABI".into());
         }
         let entry = reader.u32()?;
@@ -150,12 +161,47 @@ impl CompiledTaskGraph {
                     return Err(format!("node {id} has invalid/duplicate dependencies"));
                 }
             }
+            let binding = if graph_version == CTI_GRAPH_PAYLOAD_VERSION_V2 {
+                let present = reader.u8()?;
+                let reserved = reader.u8()?;
+                let artifact_index = reader.u16()?;
+                let entry_oid = reader.u16()?;
+                let capability_slot = reader.u16()?;
+                let input_slot = reader.u16()?;
+                let output_slot = reader.u16()?;
+                let reserved_word = reader.u16()?;
+                let cleanup_scope = reader.u32()?;
+                if reserved != 0 || reserved_word != 0 {
+                    return Err(format!("node {id} binding reserved fields are non-zero"));
+                }
+                match present {
+                    0 if artifact_index == 0
+                        && entry_oid == 0
+                        && capability_slot == 0
+                        && input_slot == 0
+                        && output_slot == 0
+                        && cleanup_scope == 0 => None,
+                    0 => return Err(format!("node {id} absent binding has non-zero fields")),
+                    1 => Some(CtiNodeBinding {
+                        artifact_index,
+                        entry_oid,
+                        capability_slot,
+                        input_slot,
+                        output_slot,
+                        cleanup_scope,
+                    }),
+                    other => return Err(format!("node {id} has invalid binding marker {other}")),
+                }
+            } else {
+                None
+            };
             if nodes
                 .insert(
                     id,
                     TaskGraphNode {
                         id,
                         kind,
+                        binding,
                         dependencies,
                         success,
                         failure,
