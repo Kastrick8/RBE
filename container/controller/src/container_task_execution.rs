@@ -1315,14 +1315,14 @@ mod interruption_tests {
                     _ => Ok(input.to_vec()),
                 }
             })
-            .unwrap();
+            .unwrap_err();
 
-        assert_eq!(error, b"input");
+        assert_eq!(error, "first branch failed");
         assert_eq!(dispatches.get(&3), Some(&1));
         assert_eq!(dispatches.get(&4), Some(&1));
         assert_eq!(dispatches.values().sum::<usize>(), 4);
         assert_eq!(execution.node_states[&3], TaskNodeState::Completed);
-        assert_eq!(execution.node_states[&4], TaskNodeState::Returned);
+        assert_eq!(execution.node_states[&4], TaskNodeState::Failed);
     }
 
     #[test]
