@@ -1544,13 +1544,11 @@ pub(crate) fn lower_native_bool_return(
 
 /// Lower a private helper that returns its single Boolean argument unchanged.
 /// The caller is responsible for proving and materializing a Boolean argument.
-pub(crate) fn lower_native_bool_argument_return(
-    target: &OidTarget,
-) -> Result<Vec<u8>, OidError> {
+pub(crate) fn lower_native_bool_argument_return(target: &OidTarget) -> Result<Vec<u8>, OidError> {
     ensure_supported_native_target(target)?;
     match target.arch.as_str() {
         "x86_64" if target.os == "windows" => Ok(vec![0x89, 0xC8, 0xC3]), // mov eax, ecx; ret
-        "x86_64" => Ok(vec![0x89, 0xF8, 0xC3]), // mov eax, edi; ret
+        "x86_64" => Ok(vec![0x89, 0xF8, 0xC3]),                           // mov eax, edi; ret
         "aarch64" => Ok(0xD65F_03C0u32.to_le_bytes().to_vec()), // x0 already carries the argument/result
         _ => Err(OidError::UnsupportedTarget(target.label())),
     }
