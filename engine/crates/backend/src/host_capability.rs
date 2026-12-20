@@ -382,7 +382,17 @@ async fn dispatch_request(
         }
     };
 
-    let value = match manager.call(service_name, &request.operation, args).await {
+    let service_call = match service_oid_operation(&request.operation) {
+        Ok(Some(oid)) => manager.call_oid(service_name, oid, args).await,
+        Ok(None) => manager.call(service_name, &request.operation, args).await,
+        Err(()) => {
+            return error(
+                "CAPABILITY_HOST_INVALID_OPERATION",
+                "native Service OID operation must be oid- followed by a valid REL OID",
+            )
+        }
+    };
+    let value = match service_call {
         Ok(value) => value,
         Err(call_error) => {
             tracing::warn!(
@@ -427,6 +437,17 @@ async fn dispatch_request(
         call_id: request.call_id,
         payload,
     }
+}
+
+fn service_oid_operation(operation: &str) -> Result<Option<u16>, ()> {
+    let Some(value) = operation.strip_prefix("oid-") else {
+        return Ok(None);
+    };
+    let oid = value.parse::<u16>().map_err(|_| ())?;
+    if !(30_458..=u16::MAX).contains(&oid) {
+        return Err(());
+    }
+    Ok(Some(oid))
 }
 
 fn valid_runtime_image(value: &str) -> bool {
@@ -575,6 +596,17 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn service_capability_oid_operation_is_strictly_bounded() {
+        assert_eq!(service_oid_operation("oid-30458"), Ok(Some(30_458)));
+        assert_eq!(service_oid_operation("oid-65535"), Ok(Some(u16::MAX)));
+        assert_eq!(service_oid_operation("oid-30457"), Err(()));
+        assert_eq!(service_oid_operation("oid-65536"), Err(()));
+        assert_eq!(service_oid_operation("oid-not-an-oid"), Err(()));
+        assert_eq!(service_oid_operation("login"), Ok(None));
+    }
+
+
     use super::*;
 
     #[test]
