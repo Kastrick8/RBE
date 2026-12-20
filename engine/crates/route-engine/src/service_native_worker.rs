@@ -795,6 +795,7 @@ mod tests {
     }
 
     fn fixture() -> Fixture {
+        let entry_alignment = if cfg!(target_arch = "aarch64") { 4 } else { 1 };
         let source_id = SourceId::physical(RelSourceKind::Service, "worker").unwrap();
         let target = OidTarget::current().label();
         let export_oid = REL_OID_START;
@@ -835,7 +836,7 @@ mod tests {
                     record_hash: export_hash,
                     kind: AssemblyRecordKind::ServiceExport,
                     target_fingerprint: target.clone(),
-                    alignment: 1,
+                    alignment: entry_alignment,
                     entry_offset: 0,
                     frame_terminator: Some(DONE_OID),
                     diagnostics: Vec::new(),
