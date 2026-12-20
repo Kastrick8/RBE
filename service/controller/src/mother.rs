@@ -46,6 +46,7 @@ enum ServiceMotherRequest {
     QuickDb {
         token: String,
         service: String,
+        execution_id: String,
         scope_id: u32,
         operation: String,
         args: Vec<Value>,
@@ -53,6 +54,7 @@ enum ServiceMotherRequest {
     CleanupScope {
         token: String,
         service: String,
+        execution_id: String,
         scope_id: u32,
     },
     Event {
@@ -190,6 +192,7 @@ impl ServiceMotherClient {
     pub(crate) async fn quick_db_call(
         &self,
         service: &str,
+        execution_id: &str,
         scope_id: u32,
         operation: &str,
         args: Vec<Value>,
@@ -205,6 +208,7 @@ impl ServiceMotherClient {
             ServiceMotherRequest::QuickDb {
                 token: endpoint.token.to_string(),
                 service: service.to_string(),
+                execution_id: execution_id.to_string(),
                 scope_id,
                 operation: operation.to_string(),
                 args,
@@ -221,6 +225,7 @@ impl ServiceMotherClient {
     pub(crate) async fn cleanup_scope(
         &self,
         service: &str,
+        execution_id: &str,
         scope_id: u32,
     ) -> Result<Value, ServiceCallError> {
         let endpoint = self
@@ -234,6 +239,7 @@ impl ServiceMotherClient {
             ServiceMotherRequest::CleanupScope {
                 token: endpoint.token.to_string(),
                 service: service.to_string(),
+                execution_id: execution_id.to_string(),
                 scope_id,
             },
         )
@@ -532,13 +538,14 @@ async fn handle_connection(
         }
         ServiceMotherRequest::QuickDb {
             service,
+            execution_id,
             scope_id,
             operation,
             args,
             ..
         } => {
             match manager
-                .quick_db_call(&service, scope_id, &operation, args)
+                .quick_db_call(&service, &execution_id, scope_id, &operation, args)
                 .await
             {
                 Ok(value) => ServiceMotherResponse::Value { value },
@@ -546,8 +553,14 @@ async fn handle_connection(
             }
         }
         ServiceMotherRequest::CleanupScope {
-            service, scope_id, ..
-        } => match manager.cleanup_scope(&service, scope_id).await {
+            service,
+            execution_id,
+            scope_id,
+            ..
+        } => match manager
+            .cleanup_scope(&service, &execution_id, scope_id)
+            .await
+        {
             Ok(value) => ServiceMotherResponse::Value { value },
             Err(error) => wire_service_error(error),
         },
