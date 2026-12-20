@@ -1,25 +1,10 @@
-//! Phase 2 native lowering for the first executable linked-REL leaf subset.
-//!
-//! This module is intentionally strict. A native fragment is emitted only when
-//! RELC can preserve the complete observable semantics with the current OID
-//! native ABI. Everything else stays an explicit evaluator fallback; no
-//! placeholder `ret` fragments are ever manufactured.
-//!
-//! The initial executable subset is:
-//! - callable linked REL function/export identities;
-//! - zero parameters;
-//! - no linked-symbol dependencies;
-//! - no host capabilities;
-//! - a body that Phase-6 scalar optimization proves equivalent to exactly one
-//!   `return true;` or `return false;` statement.
-//!
-//! OID native ABI v1 returns that Boolean as canonical integer 0/1 in the
-//! platform integer result register. `OID_FLAG_RETURNS_BOOL` makes the result
-//! shape explicit for the future Service worker native-call bridge.
+//! Phase 2 native lowering for linked REL callables. Unsupported semantics remain evaluator-backed.
+
+use std::collections::BTreeMap;
 
 use crate::ast::{Expr, FunctionDef, Statement};
 use crate::oid_link::{LinkedRelKind, LinkedRelSymbolSpec};
-use crate::oid_materialize::NativeOidFragment;
+use crate::oid_materialize::{NativeOidFragment, NativeSymbolicCall};
 use crate::rel_optimizer::optimize_function;
 use crate::service_oid::{
     lower_native_bool_return, OidError, OidTarget, OID_FLAG_BASELINE_CPU, OID_FLAG_CALLABLE_LEAF,
@@ -41,15 +26,21 @@ impl NativeRelLowering {
     }
 }
 
-/// Lower one already-linked REL callable into a target-native OID fragment.
-///
-/// The caller supplies the exact `LinkedRelSymbolSpec` chosen by RELC discovery
-/// and its parsed function body. This function never allocates an OID and never
-/// writes cache state; Phase 3/4 keeps ownership/publication transactional.
 pub fn lower_linked_rel_function(
     symbol: &LinkedRelSymbolSpec,
     function: &FunctionDef,
     target: &OidTarget,
+) -> Result<NativeRelLowering, OidError> {
+    lower_linked_rel_function_with_symbols(symbol, function, target, &BTreeMap::new())
+}
+
+/// The name map only resolves a local spelling. The linked symbol dependency
+/// set must independently contain the canonical target before code is emitted.
+pub fn lower_linked_rel_function_with_symbols(
+    symbol: &LinkedRelSymbolSpec,
+    function: &FunctionDef,
+    target: &OidTarget,
+    callable_symbols: &BTreeMap<String, String>,
 ) -> Result<NativeRelLowering, OidError> {
     if !matches!(
         symbol.kind,
@@ -58,55 +49,56 @@ pub fn lower_linked_rel_function(
             | LinkedRelKind::ModuleExport
             | LinkedRelKind::ServiceExport
     ) {
-        return Ok(fallback(format!(
-            "linked REL kind {:?} is not in the Phase-2 executable leaf subset",
-            symbol.kind
-        )));
+        return Ok(fallback(format!("linked REL kind {:?} is not in the native callable subset", symbol.kind)));
     }
-    if !symbol.required_symbols.is_empty() {
-        return Ok(fallback(
-            "linked REL callable has OID dependencies; call relocation lowering is not implemented yet",
-        ));
+    if symbol.required_symbols.iter().any(|dependency| {
+        !callable_symbols.values().any(|canonical| canonical == dependency)
+    }) {
+        return Ok(fallback("linked REL dependencies are outside the resolved same-Service export namespace"));
     }
     if !symbol.capabilities.is_empty() {
-        return Ok(fallback(
-            "linked REL callable crosses a host capability; native capability stubs are not implemented yet",
-        ));
+        return Ok(fallback("linked REL callable crosses a host capability; native capability stubs are not implemented"));
     }
     if !function.params.is_empty() {
-        return Ok(fallback(
-            "linked REL callable has parameters; REL value argument marshalling is not implemented yet",
-        ));
+        return Ok(fallback("linked REL callable has parameters; argument marshalling is not implemented"));
     }
 
-    // Phase 6 deliberately optimizes a clone. The parsed Runtime Image function
-    // remains untouched for evaluator fallback and diagnostics, while native
-    // lowering gets the smallest provably-equivalent body we currently know how
-    // to emit.
     let (optimized, _) = optimize_function(function);
-    let value = match optimized.body.as_slice() {
-        [Statement::Return(Expr::Bool(value))] => *value,
-        _ => {
-            return Ok(fallback(
-                "callable remains outside the constant-Boolean leaf subset after Phase-6 scalar optimization",
-            ))
+    let (machine_code, symbolic_calls) = match optimized.body.as_slice() {
+        [Statement::Return(Expr::Bool(value))] => (lower_native_bool_return(*value, target)?, Vec::new()),
+        [Statement::Return(Expr::Call(callee, args))] if args.is_empty() => {
+            let Expr::Ident(name) = callee.as_ref() else {
+                return Ok(fallback("native Service call target must be a statically named export"));
+            };
+            let Some(target_symbol) = callable_symbols.get(name) else {
+                return Ok(fallback(format!("native Service call target {name:?} is not in the resolved export namespace")));
+            };
+            if !symbol.required_symbols.contains(target_symbol) {
+                return Ok(fallback(format!("native Service call target {name:?} is not in the linked dependency set")));
+            }
+            let (code, offset) = match (target.arch.as_str(), target.abi.as_str()) {
+                ("x86_64", "msvc") => (vec![0x48, 0x83, 0xEC, 0x28, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x28, 0xC3], 5),
+                ("x86_64", "gnu" | "musl") => (vec![0x48, 0x83, 0xEC, 0x08, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x08, 0xC3], 5),
+                _ => return Ok(fallback(format!("native linked calls are unsupported for target {}", target.label()))),
+            };
+            (code, vec![NativeSymbolicCall { offset, target_symbol: target_symbol.clone(), addend: 0 }])
         }
+        _ => return Ok(fallback("callable is outside the constant-Boolean or zero-argument linked-call subset after optimization")),
     };
 
-    let mut fragment = NativeOidFragment::executable(lower_native_bool_return(value, target)?);
+    let mut fragment = NativeOidFragment::executable(machine_code);
+    fragment.symbolic_calls = symbolic_calls;
     fragment.flags = OID_FLAG_CALLABLE_LEAF | OID_FLAG_BASELINE_CPU | OID_FLAG_RETURNS_BOOL;
     fragment.alignment = match target.arch.as_str() {
         "aarch64" => 4,
         "x86_64" => 16,
-        _ => unreachable!("native Boolean lowering validates the target before alignment"),
+        _ => return Ok(fallback(format!("unsupported native target {}", target.label()))),
     };
     Ok(NativeRelLowering::Native(fragment))
 }
 
 fn fallback(reason: impl Into<String>) -> NativeRelLowering {
-    NativeRelLowering::EvaluatorFallback {
-        reason: reason.into(),
-    }
+    NativeRelLowering::EvaluatorFallback { reason: reason.into() }
 }
 
 #[cfg(test)]
