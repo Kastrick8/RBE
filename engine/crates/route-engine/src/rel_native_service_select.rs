@@ -14,8 +14,8 @@ use crate::oid_link::LinkedRelKind;
 use crate::oid_link::LinkedRelSymbolSpec;
 use crate::oid_materialize::NativeOidFragment;
 use crate::rel_native_lowering::{
-    lower_linked_rel_function_with_symbols, lower_linked_rel_lifecycle_function_with_symbols,
-    NativeRelLowering,
+    lower_linked_rel_function_with_signatures,
+    lower_linked_rel_lifecycle_function_with_signatures, NativeRelLowering,
 };
 use crate::rel_symbol_discovery::LinkedRelDiscovery;
 use crate::runtime_image::RuntimeImage;
@@ -196,6 +196,14 @@ fn select_programs(
             .iter()
             .map(|function| (function.name.as_str(), function))
             .collect::<BTreeMap<_, _>>();
+        let callable_arities = callable_symbols
+            .keys()
+            .filter_map(|name| {
+                functions
+                    .get(name.as_str())
+                    .map(|function| (name.clone(), function.params.len()))
+            })
+            .collect::<BTreeMap<_, _>>();
         let mut local_fragments = BTreeMap::new();
         let mut local_ids = BTreeSet::new();
         let mut fallback = None;
@@ -222,11 +230,12 @@ fn select_programs(
                 }
             })?;
 
-            match lower_linked_rel_function_with_symbols(
+            match lower_linked_rel_function_with_signatures(
                 symbol,
                 function,
                 target,
                 &callable_symbols,
+                &callable_arities,
             ) {
                 Ok(NativeRelLowering::Native(fragment)) => {
                     local_fragments.insert(canonical_id.clone(), fragment);
@@ -268,11 +277,12 @@ fn select_programs(
                     ));
                     break;
                 };
-                match lower_linked_rel_function_with_symbols(
+                match lower_linked_rel_function_with_signatures(
                     symbol,
                     function,
                     target,
                     &callable_symbols,
+                    &callable_arities,
                 ) {
                     Ok(NativeRelLowering::Native(fragment)) => {
                         local_fragments.insert(canonical_id.clone(), fragment);
@@ -323,11 +333,12 @@ fn select_programs(
                     params: method.param_name.clone().into_iter().collect(),
                     body: method.body.clone(),
                 };
-                match lower_linked_rel_lifecycle_function_with_symbols(
+                match lower_linked_rel_lifecycle_function_with_signatures(
                     symbol,
                     &function,
                     target,
                     &callable_symbols,
+                    &callable_arities,
                 ) {
                     Ok(NativeRelLowering::Native(fragment)) => {
                         local_fragments.insert(canonical_id.clone(), fragment);
