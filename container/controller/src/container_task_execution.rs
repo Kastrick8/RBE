@@ -1598,7 +1598,6 @@ impl TaskExecution {
                     }
                     referenced_capabilities.insert(binding.capability_slot);
                 }
-                _ => return false,
             }
         }
 
