@@ -161,7 +161,7 @@ impl ContainerTaskGraph {
                 ContainerTaskNode {
                     id: 0,
                     kind: CtiNodeKind::QuickDb,
-                    binding: Some(CtiNodeBinding::quick_db(
+                    binding: Some(CtiNodeBinding::quick_db_with_capability(
                         capability_slot,
                         0,
                         1,
@@ -199,7 +199,7 @@ impl ContainerTaskGraph {
                 ContainerTaskNode {
                     id: 3,
                     kind: CtiNodeKind::Cleanup,
-                    binding: Some(CtiNodeBinding::cleanup(
+                    binding: Some(CtiNodeBinding::cleanup_with_capability(
                         cleanup_capability_slot,
                         cleanup_scope,
                     )),
@@ -686,10 +686,10 @@ mod tests {
         assert_eq!(graph.nodes[0].kind, CtiNodeKind::QuickDb);
         assert_eq!(
             graph.nodes[0].binding,
-            Some(CtiNodeBinding::quick_db(2, 0, 1, 17))
+            Some(CtiNodeBinding::quick_db_with_capability(2, 0, 1, 17))
         );
         assert_eq!(graph.nodes[3].kind, CtiNodeKind::Cleanup);
-        assert_eq!(graph.nodes[3].binding, Some(CtiNodeBinding::cleanup(3, 17)));
+        assert_eq!(graph.nodes[3].binding, Some(CtiNodeBinding::cleanup_with_capability(3, 17)));
     }
 
     #[test]
