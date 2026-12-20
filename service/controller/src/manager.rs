@@ -43,6 +43,7 @@ struct ServiceProcess {
 
 enum ServiceOperation {
     Call { function: String, args: Vec<Value> },
+    CallOid { oid: u16, args: Vec<Value> },
     Event { event: Value },
 }
 
@@ -63,6 +64,7 @@ impl ServiceOperation {
                     format!("call:{function}")
                 }
             }
+            Self::CallOid { oid, .. } => format!("call_oid:{oid}"),
             Self::Event { .. } => "event".into(),
         }
     }
@@ -74,6 +76,7 @@ impl ServiceOperation {
                 function,
                 args,
             },
+            Self::CallOid { oid, args } => ServiceRequest::CallOid { token, oid, args },
             Self::Event { event } => ServiceRequest::Event { token, event },
         }
     }
@@ -747,6 +750,19 @@ impl ServiceManager {
         .await
     }
 
+    /// Invoke a public native Service export by its authoritative REL OID.
+    /// The target Service process validates that the OID is a public export
+    /// in its verified native bootstrap before entering executable memory.
+    pub async fn call_oid(
+        &self,
+        service_name: &str,
+        oid: u16,
+        args: Vec<Value>,
+    ) -> Result<Value, ServiceCallError> {
+        self.invoke(service_name, ServiceOperation::CallOid { oid, args })
+            .await
+    }
+
     pub async fn event(&self, service_name: &str, event: Value) -> Result<Value, ServiceCallError> {
         self.invoke(service_name, ServiceOperation::Event { event })
             .await
@@ -766,6 +782,9 @@ impl ServiceManager {
             return match operation {
                 ServiceOperation::Call { function, args } => {
                     mother.call(service_name, &function, args).await
+                }
+                ServiceOperation::CallOid { oid, args } => {
+                    mother.call_oid(service_name, oid, args).await
                 }
                 ServiceOperation::Event { event } => mother.event(service_name, event).await,
             };
