@@ -13,7 +13,7 @@ use crate::oid_link::LinkedRelKind;
 #[cfg(test)]
 use crate::oid_link::LinkedRelSymbolSpec;
 use crate::oid_materialize::NativeOidFragment;
-use crate::rel_native_lowering::{lower_linked_rel_function, NativeRelLowering};
+use crate::rel_native_lowering::{lower_linked_rel_function_with_symbols, NativeRelLowering};
 use crate::rel_symbol_discovery::LinkedRelDiscovery;
 use crate::runtime_image::RuntimeImage;
 use crate::service_native_worker::NativeServiceExecutor;
@@ -178,6 +178,8 @@ fn select_programs(
             continue;
         }
 
+        let callable_symbols = exports.clone();
+
         let functions = runtime
             .program
             .functions
@@ -210,7 +212,7 @@ fn select_programs(
                 }
             })?;
 
-            match lower_linked_rel_function(symbol, function, target) {
+            match lower_linked_rel_function_with_symbols(symbol, function, target, &callable_symbols) {
                 Ok(NativeRelLowering::Native(fragment)) => {
                     local_fragments.insert(canonical_id.clone(), fragment);
                     local_ids.insert(canonical_id.clone());
@@ -259,7 +261,7 @@ fn select_programs(
                     params: method.param_name.clone().into_iter().collect(),
                     body: method.body.clone(),
                 };
-                match lower_linked_rel_function(symbol, &function, target) {
+                match lower_linked_rel_function_with_symbols(symbol, &function, target, &callable_symbols) {
                     Ok(NativeRelLowering::Native(fragment)) => {
                         local_fragments.insert(canonical_id.clone(), fragment);
                         local_ids.insert(canonical_id.clone());
