@@ -30,7 +30,7 @@ struct ServiceHostCapabilities {
     quick_db: QuickDb,
     quick_db_classes: HashSet<String>,
     quick_db_init_errors: Vec<(String, String)>,
-    quick_db_scopes: Arc<Mutex<BTreeMap<u32, BTreeSet<String>>>>,
+    quick_db_scopes: Arc<Mutex<BTreeMap<(String, u32), BTreeSet<String>>>>,
     runtime_env: Option<Arc<RuntimeEnv>>,
 }
 
@@ -182,17 +182,35 @@ impl ServiceHostCapabilities {
 
     fn call_quick_db_scoped(
         &self,
+        execution_id: &str,
         scope_id: u32,
         function: &str,
         args: &[Value],
     ) -> Result<Value, ModuleEvalError> {
-        let value = self.call_quick_db(None, function, args)?;
+        let execution_tag = execution_id
+            .chars()
+            .map(|character| {
+                if character.is_ascii_alphanumeric() {
+                    character
+                } else {
+                    '_'
+                }
+            })
+            .take(64)
+            .collect::<String>();
+        let mut scoped_args = args.to_vec();
+        if let Some(Value::String(name)) = args.first() {
+            scoped_args[0] = Value::String(format!(
+                "__cti_{execution_tag}_{scope_id}_{name}"
+            ));
+        }
+        let value = self.call_quick_db(None, function, &scoped_args)?;
         if function == "create" {
-            if let Some(Value::String(name)) = args.first() {
+            if let Some(Value::String(name)) = scoped_args.first() {
                 self.quick_db_scopes
                     .lock()
                     .map_err(|_| eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned"))?
-                    .entry(scope_id)
+                    .entry((execution_id.to_string(), scope_id))
                     .or_default()
                     .insert(name.clone());
             }
@@ -200,12 +218,16 @@ impl ServiceHostCapabilities {
         Ok(value)
     }
 
-    fn cleanup_scope(&self, scope_id: u32) -> Result<(), ModuleEvalError> {
+    fn cleanup_scope(
+        &self,
+        execution_id: &str,
+        scope_id: u32,
+    ) -> Result<(), ModuleEvalError> {
         let names = self
             .quick_db_scopes
             .lock()
             .map_err(|_| eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned"))?
-            .remove(&scope_id)
+            .remove(&(execution_id.to_string(), scope_id))
             .unwrap_or_default();
         for name in names {
             self.quick_db
@@ -519,6 +541,7 @@ impl ServiceExecutor for ServiceProgramExecutor {
 
     fn quick_db_call<'a>(
         &'a self,
+        execution_id: &'a str,
         scope_id: u32,
         operation: &'a str,
         args: Vec<JsonValue>,
@@ -534,16 +557,20 @@ impl ServiceExecutor for ServiceProgramExecutor {
                 .map_err(service_error)?;
             let value = self
                 .host_capabilities
-                .call_quick_db_scoped(scope_id, operation, &args)
+                .call_quick_db_scoped(execution_id, scope_id, operation, &args)
                 .map_err(service_error)?;
             value_to_json(value).map_err(service_error)
         })
     }
 
-    fn cleanup_scope<'a>(&'a self, scope_id: u32) -> ServiceExecutionFuture<'a> {
+    fn cleanup_scope<'a>(
+        &'a self,
+        execution_id: &'a str,
+        scope_id: u32,
+    ) -> ServiceExecutionFuture<'a> {
         Box::pin(async move {
             self.host_capabilities
-                .cleanup_scope(scope_id)
+                .cleanup_scope(execution_id, scope_id)
                 .map_err(service_error)?;
             Ok(JsonValue::Bool(true))
         })
