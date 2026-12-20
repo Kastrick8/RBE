@@ -991,6 +991,87 @@ mod tests {
     }
 
     #[test]
+    fn assembler_applies_backward_rel32_to_pinned_oid_entry() {
+        let caller = 30_458;
+        let callee = 30_459;
+        let mut caller_record = record(
+            caller,
+            AssemblyRecordKind::Function,
+            'a',
+            vec![0xE8, 0, 0, 0, 0],
+        );
+        caller_record.relocations.push(OidRelocation {
+            offset: 1,
+            kind: OidRelocationKind::Rel32ToOid {
+                target_oid: callee,
+                addend: 0,
+            },
+        });
+        let records = BTreeMap::from([
+            (caller, caller_record),
+            (callee, record(callee, AssemblyRecordKind::Function, 'b', vec![0xC3])),
+        ]);
+        let mut plan = plan(
+            vec![
+                required(caller, AssemblyRecordKind::Function, 'a'),
+                required(callee, AssemblyRecordKind::Function, 'b'),
+            ],
+            vec![callee, caller],
+        );
+        plan.entry_oids = vec![caller];
+
+        let bin = assemble_service_bin(&plan, &records).unwrap();
+        assert_eq!(&bin.payload[2..6], &(-6i32).to_le_bytes());
+        assert_eq!(bin.placements[&callee].entry, 0);
+        assert_eq!(bin.placements[&caller].entry, 1);
+    }
+
+    #[test]
+    fn assembler_patches_backward_aarch64_bl_to_pinned_oid_entry() {
+        let caller = 30_458;
+        let callee = 30_459;
+        let mut caller_record = record(
+            caller,
+            AssemblyRecordKind::Function,
+            'a',
+            0x9400_0000u32.to_le_bytes().to_vec(),
+        );
+        caller_record.target_fingerprint = "linux-aarch64-gnu-64le".into();
+        caller_record.alignment = 4;
+        caller_record.relocations.push(OidRelocation {
+            offset: 0,
+            kind: OidRelocationKind::Aarch64Call26ToOid {
+                target_oid: callee,
+                addend: 0,
+            },
+        });
+        let mut callee_record = record(
+            callee,
+            AssemblyRecordKind::Function,
+            'b',
+            0xD65F_03C0u32.to_le_bytes().to_vec(),
+        );
+        callee_record.target_fingerprint = "linux-aarch64-gnu-64le".into();
+        callee_record.alignment = 4;
+        let records = BTreeMap::from([(caller, caller_record), (callee, callee_record)]);
+        let mut plan = plan(
+            vec![
+                required(caller, AssemblyRecordKind::Function, 'a'),
+                required(callee, AssemblyRecordKind::Function, 'b'),
+            ],
+            vec![callee, caller],
+        );
+        plan.entry_oids = vec![caller];
+        plan.target_fingerprint = "linux-aarch64-gnu-64le".into();
+
+        let bin = assemble_service_bin(&plan, &records).unwrap();
+        let patched = u32::from_le_bytes(bin.payload[4..8].try_into().unwrap());
+        assert_eq!(patched, 0x97FF_FFFF);
+        assert_eq!(bin.placements[&callee].entry, 0);
+        assert_eq!(bin.placements[&caller].entry, 4);
+    }
+
+    #[test]
     fn package_frame_must_end_with_30457() {
         let oid = 20_086;
         let mut bad = record(oid, AssemblyRecordKind::PackageOperation, 'a', vec![0xC3]);
