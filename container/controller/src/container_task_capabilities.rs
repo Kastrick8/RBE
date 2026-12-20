@@ -84,16 +84,18 @@ impl CompiledCapabilityTable {
             let node_kind = CtiNodeKind::from_code(reader.u16()?)
                 .ok_or_else(|| format!("CTI capability slot {slot} has an unknown node kind"))?;
             let kind = CompiledCapabilityKind::from_code(reader.u16()?)?;
-            if node_kind != kind.node_kind() {
-                return Err(format!(
-                    "CTI capability slot {slot} kind {:?} requires node kind {:?}, observed {:?}",
-                    kind,
-                    kind.node_kind(),
-                    node_kind
-                ));
-            }
             let owner = reader.string(MAX_CAPABILITY_TEXT_BYTES, "capability owner")?;
             let operation = reader.string(MAX_CAPABILITY_TEXT_BYTES, "capability operation")?;
+            let valid_node_kind = node_kind == kind.node_kind()
+                || (kind == CompiledCapabilityKind::Service
+                    && node_kind == CtiNodeKind::QuickDb
+                    && operation.starts_with("quickdb-"));
+            if !valid_node_kind {
+                return Err(format!(
+                    "CTI capability slot {slot} kind {:?} does not support node kind {:?}",
+                    kind, node_kind
+                ));
+            }
             validate_identity(&owner, MAX_CAPABILITY_TEXT_BYTES, "capability owner")?;
             validate_identity(
                 &operation,
