@@ -7,8 +7,8 @@ use crate::oid_link::{LinkedRelKind, LinkedRelSymbolSpec};
 use crate::oid_materialize::{NativeOidFragment, NativeSymbolicCall};
 use crate::rel_optimizer::optimize_function;
 use crate::service_oid::{
-    lower_native_bool_return, OidError, OidTarget, OID_FLAG_BASELINE_CPU, OID_FLAG_CALLABLE_LEAF,
-    OID_FLAG_RETURNS_BOOL,
+    lower_native_bool_argument_return, lower_native_bool_return, OidError, OidTarget,
+    OID_FLAG_BASELINE_CPU, OID_FLAG_CALLABLE_LEAF, OID_FLAG_RETURNS_BOOL,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,26 +31,204 @@ pub fn lower_linked_rel_function(
     function: &FunctionDef,
     target: &OidTarget,
 ) -> Result<NativeRelLowering, OidError> {
-    lower_linked_rel_function_with_symbols(symbol, function, target, &BTreeMap::new())
+    lower_linked_rel_function_with_signatures(
+        symbol,
+        function,
+        target,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+    )
 }
 
 /// The name map only resolves a local spelling. The linked symbol dependency
 /// set must independently contain the canonical target before code is emitted.
+pub fn lower_linked_rel_function_with_symbols(
+    symbol: &LinkedRelSymbolSpec,
+    function: &FunctionDef,
+    target: &OidTarget,
+    callable_symbols: &BTreeMap<String, String>,
+) -> Result<NativeRelLowering, OidError> {
+    lower_linked_rel_function_with_signatures(
+        symbol,
+        function,
+        target,
+        callable_symbols,
+        &BTreeMap::new(),
+    )
+}
+
+/// Like `lower_linked_rel_function_with_symbols`, but also receives the
+/// compiler-authored parameter count for each callable name. Only a single
+/// Boolean literal argument is currently marshalled.
+pub fn lower_linked_rel_function_with_signatures(
+    symbol: &LinkedRelSymbolSpec,
+    function: &FunctionDef,
+    target: &OidTarget,
+    callable_symbols: &BTreeMap<String, String>,
+    callable_arities: &BTreeMap<String, usize>,
+) -> Result<NativeRelLowering, OidError> {
+    if !matches!(
+        symbol.kind,
+        LinkedRelKind::Function
+            | LinkedRelKind::FirstClassFunction
+            | LinkedRelKind::ModuleExport
+            | LinkedRelKind::ServiceExport
+    ) {
+        return Ok(fallback(format!(
+            "linked REL kind {:?} is not in the native callable subset",
+            symbol.kind
+        )));
+    }
+    if symbol.required_symbols.iter().any(|dependency| {
+        !callable_symbols
+            .values()
+            .any(|canonical| canonical == dependency)
+    }) {
+        return Ok(fallback(
+            "linked REL dependencies are outside the resolved same-Service callable namespace",
+        ));
+    }
+    if !symbol.capabilities.is_empty() {
+        return Ok(fallback(
+            "linked REL callable crosses a host capability; native capability stubs are not implemented",
+        ));
+    }
+
+    let (mut optimized, _) = optimize_function(function);
+    let returns_boolean_parameter = function.params.len() == 1
+        && symbol.kind == LinkedRelKind::Function
+        && matches!(
+            optimized.body.as_slice(),
+            [Statement::Return(Expr::Ident(name))] if name == &function.params[0]
+        );
+    if !function.params.is_empty() {
+        if symbol.kind != LinkedRelKind::Function || function.params.len() != 1 {
+            return Ok(fallback(
+                "native callable supports only one private Boolean helper parameter",
+            ));
+        }
+        if !returns_boolean_parameter
+            && statements_reference_identifier(&optimized.body, &function.params[0])
+        {
+            return Ok(fallback(
+                "native helper parameter is used outside the supported Boolean identity return",
+            ));
+        }
+        // An unused helper parameter is semantically inert; public exports are
+        // never allowed through this path because their kind is ServiceExport.
+        optimized.params.clear();
+    }
+
+    let (machine_code, symbolic_calls) = if returns_boolean_parameter {
+        (lower_native_bool_argument_return(target)?, Vec::new())
+    } else {
+        match optimized.body.as_slice() {
+            [Statement::Return(Expr::Bool(value))] => {
+                (lower_native_bool_return(*value, target)?, Vec::new())
+            }
+            [Statement::Return(Expr::Call(callee, args))] => {
+                let Expr::Ident(name) = callee.as_ref() else {
+                    return Ok(fallback(
+                        "native Service call target must be a statically named local callable",
+                    ));
+                };
+                let Some(target_symbol) = callable_symbols.get(name) else {
+                    return Ok(fallback(format!(
+                        "native Service call target {name:?} is not in the resolved callable namespace"
+                    )));
+                };
+                if !symbol.required_symbols.contains(target_symbol) {
+                    return Ok(fallback(format!(
+                        "native Service call target {name:?} is not in the linked dependency set"
+                    )));
+                }
+                let expected_arity = callable_arities.get(name).copied().unwrap_or(0);
+                if args.len() != expected_arity {
+                    return Ok(fallback(format!(
+                        "native Service call target {name:?} expects {expected_arity} arguments, observed {}",
+                        args.len()
+                    )));
+                }
+                let boolean_argument = match args.as_slice() {
+                    [] => None,
+                    [Expr::Bool(value)] if expected_arity == 1 => Some(*value),
+                    _ => {
+                        return Ok(fallback(
+                            "native Service calls currently marshal one Boolean literal argument only",
+                        ))
+                    }
+                };
+                let (code, offset) = emit_linked_call(target, boolean_argument)?;
+                (
+                    code,
+                    vec![NativeSymbolicCall {
+                        offset,
+                        target_symbol: target_symbol.clone(),
+                        addend: 0,
+                    }],
+                )
+            }
+            _ => {
+                return Ok(fallback(
+                    "callable is outside the constant-Boolean or statically linked Boolean-call subset after optimization",
+                ))
+            }
+        }
+    };
+
+    let mut fragment = NativeOidFragment::executable(machine_code);
+    fragment.symbolic_calls = symbolic_calls;
+    fragment.flags = OID_FLAG_BASELINE_CPU
+        | OID_FLAG_RETURNS_BOOL
+        | if fragment.symbolic_calls.is_empty() {
+            OID_FLAG_CALLABLE_LEAF
+        } else {
+            0
+        };
+    fragment.alignment = match target.arch.as_str() {
+        "aarch64" => 4,
+        "x86_64" => 16,
+        _ => {
+            return Ok(fallback(format!(
+                "unsupported native target {}",
+                target.label()
+            )))
+        }
+    };
+    Ok(NativeRelLowering::Native(fragment))
+}
+
 /// Lifecycle adapter for hooks whose optional context parameter is provably
-/// unused. The worker may omit that argument only after this syntactic proof;
-/// any reference keeps the whole Service on the evaluator path.
+/// unused. Used context values remain evaluator-backed.
 pub fn lower_linked_rel_lifecycle_function_with_symbols(
     symbol: &LinkedRelSymbolSpec,
     function: &FunctionDef,
     target: &OidTarget,
     callable_symbols: &BTreeMap<String, String>,
 ) -> Result<NativeRelLowering, OidError> {
+    lower_linked_rel_lifecycle_function_with_signatures(
+        symbol,
+        function,
+        target,
+        callable_symbols,
+        &BTreeMap::new(),
+    )
+}
+
+pub fn lower_linked_rel_lifecycle_function_with_signatures(
+    symbol: &LinkedRelSymbolSpec,
+    function: &FunctionDef,
+    target: &OidTarget,
+    callable_symbols: &BTreeMap<String, String>,
+    callable_arities: &BTreeMap<String, usize>,
+) -> Result<NativeRelLowering, OidError> {
     if function.params.is_empty() {
-        return lower_linked_rel_function_with_symbols(
+        return lower_linked_rel_function_with_signatures(
             symbol,
             function,
             target,
             callable_symbols,
+            callable_arities,
         );
     }
     if function.params.len() != 1 {
@@ -58,20 +236,70 @@ pub fn lower_linked_rel_lifecycle_function_with_symbols(
             "lifecycle hooks may declare at most one context parameter",
         ));
     }
-    let parameter = &function.params[0];
-    if statements_reference_identifier(&function.body, parameter) {
+    if statements_reference_identifier(&function.body, &function.params[0]) {
         return Ok(fallback(format!(
-            "lifecycle context parameter {parameter:?} is used; native argument marshalling is not implemented"
+            "lifecycle context parameter {:?} is used; native context marshalling is not implemented",
+            function.params[0]
         )));
     }
     let mut parameter_free = function.clone();
     parameter_free.params.clear();
-    lower_linked_rel_function_with_symbols(
+    lower_linked_rel_function_with_signatures(
         symbol,
         &parameter_free,
         target,
         callable_symbols,
+        callable_arities,
     )
+}
+
+fn emit_linked_call(
+    target: &OidTarget,
+    boolean_argument: Option<bool>,
+) -> Result<(Vec<u8>, u32), OidError> {
+    let mut code = Vec::new();
+    match (target.arch.as_str(), target.abi.as_str()) {
+        ("x86_64", "msvc" | "gnu" | "musl") => {
+            if let Some(value) = boolean_argument {
+                code.push(if target.abi == "msvc" { 0xB9 } else { 0xBF });
+                code.extend_from_slice(&(u32::from(value)).to_le_bytes());
+            }
+            if target.abi == "msvc" {
+                code.extend_from_slice(&[0x48, 0x83, 0xEC, 0x28]);
+            } else {
+                code.extend_from_slice(&[0x48, 0x83, 0xEC, 0x08]);
+            }
+            code.push(0xE8);
+            let offset = code.len() as u32;
+            code.extend_from_slice(&[0, 0, 0, 0]);
+            if target.abi == "msvc" {
+                code.extend_from_slice(&[0x48, 0x83, 0xC4, 0x28]);
+            } else {
+                code.extend_from_slice(&[0x48, 0x83, 0xC4, 0x08]);
+            }
+            code.push(0xC3);
+            Ok((code, offset))
+        }
+        ("aarch64", "gnu" | "musl" | "native") if target.os != "windows" => {
+            let mut instructions = vec![0xA9BF_7BFDu32]; // stp x29, x30, [sp, #-16]!
+            if let Some(value) = boolean_argument {
+                instructions.push(if value {
+                    0xD280_0020 // mov x0, #1
+                } else {
+                    0xD280_0000 // mov x0, #0
+                });
+            }
+            let offset = (instructions.len() * 4) as u32;
+            instructions.push(0x9400_0000); // bl <pinned OID>
+            instructions.push(0xA8C1_7BFD); // ldp x29, x30, [sp], #16
+            instructions.push(0xD65F_03C0); // ret
+            for instruction in instructions {
+                code.extend_from_slice(&instruction.to_le_bytes());
+            }
+            Ok((code, offset))
+        }
+        _ => Err(OidError::UnsupportedTarget(target.label())),
+    }
 }
 
 fn statements_reference_identifier(statements: &[Statement], name: &str) -> bool {
@@ -115,103 +343,6 @@ fn expression_references_identifier(expression: &Expr, name: &str) -> bool {
         }
         Expr::String(_) | Expr::Number(_) | Expr::Bool(_) | Expr::Null => false,
     }
-}
-
-pub fn lower_linked_rel_function_with_symbols(
-    symbol: &LinkedRelSymbolSpec,
-    function: &FunctionDef,
-    target: &OidTarget,
-    callable_symbols: &BTreeMap<String, String>,
-) -> Result<NativeRelLowering, OidError> {
-    if !matches!(
-        symbol.kind,
-        LinkedRelKind::Function
-            | LinkedRelKind::FirstClassFunction
-            | LinkedRelKind::ModuleExport
-            | LinkedRelKind::ServiceExport
-    ) {
-        return Ok(fallback(format!(
-            "linked REL kind {:?} is not in the native callable subset",
-            symbol.kind
-        )));
-    }
-    if symbol.required_symbols.iter().any(|dependency| {
-        !callable_symbols
-            .values()
-            .any(|canonical| canonical == dependency)
-    }) {
-        return Ok(fallback(
-            "linked REL dependencies are outside the resolved same-Service export namespace",
-        ));
-    }
-    if !symbol.capabilities.is_empty() {
-        return Ok(fallback(
-            "linked REL callable crosses a host capability; native capability stubs are not implemented",
-        ));
-    }
-    if !function.params.is_empty() {
-        return Ok(fallback(
-            "linked REL callable has parameters; argument marshalling is not implemented",
-        ));
-    }
-
-    let (optimized, _) = optimize_function(function);
-    let (machine_code, symbolic_calls) = match optimized.body.as_slice() {
-        [Statement::Return(Expr::Bool(value))] => (lower_native_bool_return(*value, target)?, Vec::new()),
-        [Statement::Return(Expr::Call(callee, args))] if args.is_empty() => {
-            let Expr::Ident(name) = callee.as_ref() else {
-                return Ok(fallback("native Service call target must be a statically named export"));
-            };
-            let Some(target_symbol) = callable_symbols.get(name) else {
-                return Ok(fallback(format!("native Service call target {name:?} is not in the resolved export namespace")));
-            };
-            if !symbol.required_symbols.contains(target_symbol) {
-                return Ok(fallback(format!("native Service call target {name:?} is not in the linked dependency set")));
-            }
-            let (code, offset) = match (target.arch.as_str(), target.abi.as_str()) {
-                ("x86_64", "msvc") => (vec![0x48, 0x83, 0xEC, 0x28, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x28, 0xC3], 5),
-                ("x86_64", "gnu" | "musl") => (vec![0x48, 0x83, 0xEC, 0x08, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x08, 0xC3], 5),
-                ("aarch64", "gnu" | "musl" | "native") if target.os != "windows" => {
-                    let mut code = Vec::with_capacity(16);
-                    // Preserve the caller's frame pointer and link register.
-                    // AAPCS64 keeps SP 16-byte aligned across BL calls.
-                    for instruction in [
-                        0xA9BF_7BFDu32, // stp x29, x30, [sp, #-16]!
-                        0x9400_0000u32, // bl <pinned OID>
-                        0xA8C1_7BFDu32, // ldp x29, x30, [sp], #16
-                        0xD65F_03C0u32, // ret
-                    ] {
-                        code.extend_from_slice(&instruction.to_le_bytes());
-                    }
-                    (code, 4)
-                }
-                _ => return Ok(fallback(format!("native linked calls are unsupported for target {}", target.label()))),
-            };
-            (code, vec![NativeSymbolicCall { offset, target_symbol: target_symbol.clone(), addend: 0 }])
-        }
-        _ => return Ok(fallback("callable is outside the constant-Boolean or zero-argument linked-call subset after optimization")),
-    };
-
-    let mut fragment = NativeOidFragment::executable(machine_code);
-    fragment.symbolic_calls = symbolic_calls;
-    fragment.flags = OID_FLAG_BASELINE_CPU
-        | OID_FLAG_RETURNS_BOOL
-        | if fragment.symbolic_calls.is_empty() {
-            OID_FLAG_CALLABLE_LEAF
-        } else {
-            0
-        };
-    fragment.alignment = match target.arch.as_str() {
-        "aarch64" => 4,
-        "x86_64" => 16,
-        _ => {
-            return Ok(fallback(format!(
-                "unsupported native target {}",
-                target.label()
-            )))
-        }
-    };
-    Ok(NativeRelLowering::Native(fragment))
 }
 
 fn fallback(reason: impl Into<String>) -> NativeRelLowering {
