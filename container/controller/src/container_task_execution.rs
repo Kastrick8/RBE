@@ -868,10 +868,13 @@ impl TaskExecution {
     /// binds the shared embedded artifact and its own input/output slots. This
     /// path does not infer Service, QuickDB, or capability authority.
     pub fn is_supported_wasm_graph(&self) -> bool {
-        if self.graph.graph_abi_version != CTI_GRAPH_PAYLOAD_VERSION_V2 {
+        if self.graph.graph_abi_version != CTI_GRAPH_ABI_VERSION {
             return false;
         }
-        let mut wasm_nodes = 0usize;
+
+        let mut wasm_nodes = BTreeSet::new();
+        let mut fail_nodes = BTreeSet::new();
+        let mut return_node = None;
         for node in self.graph.nodes.values() {
             match node.kind {
                 CtiNodeKind::WasmBlock => {
@@ -890,10 +893,16 @@ impl TaskExecution {
                     {
                         return false;
                     }
-                    wasm_nodes += 1;
+                    wasm_nodes.insert(node.id);
                 }
                 CtiNodeKind::Return => {
-                    if node.dependencies.len() != 1 {
+                    if node.dependencies.len() != 1
+                        || node.success.is_some()
+                        || node.failure.is_some()
+                        || node.timeout.is_some()
+                        || node.cancelled.is_some()
+                        || return_node.replace(node.id).is_some()
+                    {
                         return false;
                     }
                     let Some(binding) = self.graph.bindings.get(&node.id) else {
@@ -910,14 +919,76 @@ impl TaskExecution {
                     }
                 }
                 CtiNodeKind::Fail => {
-                    if self.graph.bindings.contains_key(&node.id) {
+                    if self.graph.bindings.contains_key(&node.id)
+                        || !node.dependencies.is_empty()
+                        || node.success.is_some()
+                        || node.failure.is_some()
+                        || node.timeout.is_some()
+                        || node.cancelled.is_some()
+                    {
                         return false;
                     }
+                    fail_nodes.insert(node.id);
                 }
                 _ => return false,
             }
         }
-        wasm_nodes > 0
+
+        let Some(return_id) = return_node else {
+            return false;
+        };
+        let Some(mut current) = self.graph.nodes[&return_id].dependencies.iter().next().copied()
+        else {
+            return false;
+        };
+        let mut reverse_chain = Vec::with_capacity(wasm_nodes.len());
+        let mut visited = BTreeSet::new();
+        loop {
+            let Some(node) = self.graph.nodes.get(&current) else {
+                return false;
+            };
+            if node.kind != CtiNodeKind::WasmBlock || !visited.insert(current) {
+                return false;
+            }
+            reverse_chain.push(current);
+            match node.dependencies.len() {
+                0 => break,
+                1 => current = *node.dependencies.iter().next().unwrap(),
+                _ => return false,
+            }
+        }
+        if visited != wasm_nodes {
+            return false;
+        }
+        reverse_chain.reverse();
+        if reverse_chain.first().copied() != Some(self.graph.entry)
+            || reverse_chain.len() != wasm_nodes.len()
+            || self.graph.nodes.len() != wasm_nodes.len() + fail_nodes.len() + 1
+        {
+            return false;
+        }
+
+        let mut referenced_fail_nodes = BTreeSet::new();
+        for (index, node_id) in reverse_chain.iter().enumerate() {
+            let node = &self.graph.nodes[node_id];
+            let expected_success = reverse_chain
+                .get(index + 1)
+                .copied()
+                .unwrap_or(return_id);
+            if node.success != Some(expected_success) {
+                return false;
+            }
+            for target in [node.failure, node.timeout, node.cancelled]
+                .into_iter()
+                .flatten()
+            {
+                if !fail_nodes.contains(&target) {
+                    return false;
+                }
+                referenced_fail_nodes.insert(target);
+            }
+        }
+        referenced_fail_nodes == fail_nodes
     }
 
     /// Conservative standalone WASM path: exactly one WASM_BLOCK, one
