@@ -220,7 +220,10 @@ pub fn write_feature_info(cache: &OidCache) -> Result<OidFeatureInfo, OidFeature
         last_cache_rebuild_at_unix_ms: None,
     };
     let bytes = serde_json::to_vec_pretty(&snapshot)?;
-    AtomicIo::new().write_atomic(&PathBuf::from(cache.root()).join(OID_FEATURE_INFO_FILE), &bytes)?;
+    AtomicIo::new().write_atomic(
+        &PathBuf::from(cache.root()).join(OID_FEATURE_INFO_FILE),
+        &bytes,
+    )?;
     Ok(snapshot)
 }
 
@@ -234,7 +237,10 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "rbe-oid-feature-info-{}-{}",
             std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let mut cache = OidCache::open_or_rebuild(&root).unwrap();
         let snapshot = write_feature_info(&cache).unwrap();
