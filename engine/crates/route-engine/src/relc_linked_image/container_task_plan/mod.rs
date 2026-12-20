@@ -103,9 +103,9 @@ impl ContainerTaskGraph {
         }
     }
 
-    /// A Service export is an OID call, not a synthetic WASM block. Keep the
-    /// canonical symbol here until Phase 3 has reconciled the authoritative OID
-    /// index; assembly then writes the numeric OID into the GRAPH binding.
+    /// A Service export is a brokered ServiceCall, not a synthetic WASM
+    /// block. Whole-Service native selection resolves its symbolic OID during
+    /// assembly; evaluator-backed Services retain their exported function name.
     fn service_export(capability_slot: u16) -> Self {
         Self {
             entry_node: 0,
