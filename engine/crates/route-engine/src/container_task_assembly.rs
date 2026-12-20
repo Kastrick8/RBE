@@ -456,7 +456,10 @@ fn lower_sections(
         ),
         CtiSection::required(CtiSectionKind::Graph, encode_graph(task, oid_bindings)?),
         CtiSection::required(CtiSectionKind::SlotLayout, encode_slot_layout()),
-        CtiSection::required(CtiSectionKind::Capabilities, encode_capabilities(task)?),
+        CtiSection::required(
+            CtiSectionKind::Capabilities,
+            encode_capabilities(task, oid_bindings)?,
+        ),
         CtiSection::required(CtiSectionKind::Code, encode_code(task, image)?),
         CtiSection::required(CtiSectionKind::ResourcePolicy, encode_resource_policy()),
         CtiSection::required(CtiSectionKind::LogEvents, encode_log_events(task)?),
@@ -626,7 +629,10 @@ fn encode_slot_layout() -> Vec<u8> {
     out
 }
 
-fn encode_capabilities(task: &ContainerTaskPlan) -> Result<Vec<u8>, ContainerTaskAssemblyError> {
+fn encode_capabilities(
+    task: &ContainerTaskPlan,
+    oid_bindings: &BTreeMap<String, u16>,
+) -> Result<Vec<u8>, ContainerTaskAssemblyError> {
     let mut slots = task.capability_slots.clone();
     slots.sort_by_key(|slot| slot.slot);
     if slots.windows(2).any(|pair| pair[0].slot == pair[1].slot) {
@@ -666,7 +672,30 @@ fn encode_capabilities(task: &ContainerTaskPlan) -> Result<Vec<u8>, ContainerTas
             RuntimeCapabilityRequirement::Service { service, operation } => {
                 push_u16(&mut out, 4);
                 push_string(&mut out, service)?;
-                push_string(&mut out, operation)?;
+                let resolved_operation = if let Some(symbol) = operation.strip_prefix("oid-symbol:") {
+                    if slot.node_kind != engine_core::CtiNodeKind::ServiceCall {
+                        return Err(ContainerTaskAssemblyError::InvalidTask(format!(
+                            "Task {:?} uses a Service OID operation on a non-ServiceCall slot",
+                            task.canonical_id
+                        )));
+                    }
+                    let oid = oid_bindings.get(symbol).copied().ok_or_else(|| {
+                        ContainerTaskAssemblyError::InvalidTask(format!(
+                            "Task {:?} has no reconciled OID for Service export {:?}",
+                            task.canonical_id, symbol
+                        ))
+                    })?;
+                    if !(30_458..=u16::MAX).contains(&oid) {
+                        return Err(ContainerTaskAssemblyError::InvalidTask(format!(
+                            "Task {:?} Service export OID {oid} is outside the REL range",
+                            task.canonical_id
+                        )));
+                    }
+                    format!("oid-{oid}")
+                } else {
+                    operation.clone()
+                };
+                push_string(&mut out, &resolved_operation)?;
             }
         }
         push_u16(
