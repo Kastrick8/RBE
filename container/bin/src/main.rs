@@ -70,6 +70,7 @@ static CTI_GRAPH_EXECUTIONS: OnceLock<
     Mutex<std::collections::HashMap<String, Arc<CtiGraphExecution>>>,
 > = OnceLock::new();
 static NEXT_CTI_GRAPH_EXECUTION: AtomicU64 = AtomicU64::new(1);
+static NEXT_CTI_CAPABILITY_CALL: AtomicU64 = AtomicU64::new(1);
 static CTI_PROFILES: OnceLock<TaskExecutionProfileStore> = OnceLock::new();
 
 fn graph_executions() -> &'static Mutex<std::collections::HashMap<String, Arc<CtiGraphExecution>>> {
@@ -758,6 +759,26 @@ fn resolve_container_task(
     task_registry.lookup_or_install(task_loader, runtime_image, task_oid)
 }
 
+// Convert compiler capability slots to the broker's frozen logical target names.
+fn compiled_capability_identity(
+    slot: &CompiledCapabilitySlot,
+) -> (CapabilityKind, String) {
+    match slot.kind {
+        CompiledCapabilityKind::PublicHttp => {
+            (CapabilityKind::Network, "public-http".to_string())
+        }
+        CompiledCapabilityKind::Storage => {
+            (CapabilityKind::Storage, format!("storage:{}", slot.owner))
+        }
+        CompiledCapabilityKind::Video => {
+            (CapabilityKind::Video, format!("module:{}", slot.owner))
+        }
+        CompiledCapabilityKind::Service => {
+            (CapabilityKind::Service, format!("service:{}", slot.owner))
+        }
+    }
+}
+
 /// Convert the compiler-owned CTI capability table into the exact manifest
 /// consumed by the existing Controller broker. This grants only logical
 /// operations declared by RELC; the worker still has to pass broker
@@ -767,20 +788,7 @@ fn lower_cti_capability_grants(
 ) -> Result<Vec<CapabilityGrant>, String> {
     let mut grouped = BTreeMap::<(i32, String), BTreeSet<String>>::new();
     for slot in slots {
-        let (kind, target) = match slot.kind {
-            CompiledCapabilityKind::PublicHttp => {
-                (CapabilityKind::Network, "public-http".to_string())
-            }
-            CompiledCapabilityKind::Storage => {
-                (CapabilityKind::Storage, format!("storage:{}", slot.owner))
-            }
-            CompiledCapabilityKind::Video => {
-                (CapabilityKind::Video, format!("module:{}", slot.owner))
-            }
-            CompiledCapabilityKind::Service => {
-                (CapabilityKind::Service, format!("service:{}", slot.owner))
-            }
-        };
+        let (kind, target) = compiled_capability_identity(slot);
         grouped
             .entry((kind.abi_code(), target))
             .or_default()
@@ -818,6 +826,7 @@ fn submit_compiled_task(
     request: &container_ipc::ExecuteTaskRequest,
     runtime: Arc<Runtime>,
     broker: &CapabilityBroker,
+    environment_processes: Arc<environment_process::EnvironmentProcessSupervisor>,
 ) -> Result<String, (&'static str, String)> {
     let fail = |message: String| ("TASK_EXECUTION_INVALID", message);
     let mut compiled =
@@ -825,19 +834,31 @@ fn submit_compiled_task(
             .map_err(fail)?;
     let grants = lower_cti_capability_grants(compiled.capability_slots())
         .map_err(|message| ("TASK_CAPABILITY_INVALID", message))?;
-    if !compiled.is_supported_wasm_graph() {
+    if !compiled.is_supported_host_graph() {
         return Err((
             "TASK_NODE_UNSUPPORTED",
-            "CTI graph contains node kinds or bindings without an installed trusted adapter".into(),
+            "CTI graph contains node kinds, capability classes, or bindings without an installed trusted adapter".into(),
         ));
     }
-    let wasm = CompiledTaskGraph::embedded_wasm(&task)
-        .map_err(fail)?
-        .ok_or((
-            "TASK_CODE_UNAVAILABLE",
-            "CTI does not embed executable WASM".into(),
-        ))?;
-    let artifact_hash = hex::encode(container_ipc::cti_sha256(&wasm));
+    let has_wasm_nodes = compiled
+        .graph
+        .nodes
+        .values()
+        .any(|node| node.kind == container_ipc::CtiNodeKind::WasmBlock);
+    let artifact = match CompiledTaskGraph::embedded_wasm(&task).map_err(fail)? {
+        Some(wasm) => wasm,
+        None if !has_wasm_nodes => task
+            .image()
+            .encode()
+            .map_err(|error| ("TASK_IMAGE_INVALID", error.to_string()))?,
+        None => {
+            return Err((
+                "TASK_CODE_UNAVAILABLE",
+                "CTI WASM nodes have no embedded executable artifact".into(),
+            ));
+        }
+    };
+    let artifact_hash = hex::encode(container_ipc::cti_sha256(&artifact));
     let source_id = CompiledTaskGraph::root_source_id(&task).map_err(fail)?;
     let environment = match request.environment.as_str() {
         "general" => runtime.select_environment_profile(EnvironmentProfile::General),
@@ -852,7 +873,7 @@ fn submit_compiled_task(
     let generation = runtime.environment_generation(environment);
 
     runtime
-        .register_artifact(&artifact_hash, wasm)
+        .register_artifact(&artifact_hash, &artifact)
         .map_err(|e| ("TASK_CODE_INVALID", e))?;
     broker
         .register_artifact_binding(
@@ -922,56 +943,89 @@ fn submit_compiled_task(
         .insert(execution_id.clone(), Arc::clone(&state));
 
     let thread_execution_id = execution_id.clone();
+    let graph_bindings = compiled.graph.bindings.clone();
+    let capability_slots = compiled.capability_slots().to_vec();
+    let thread_provenance = provenance.clone();
     let spawn = thread::Builder::new()
         .name(format!("rbe-cti-graph-{}", task.task_oid()))
         .spawn(move || {
             let started = Instant::now();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 compiled.run(&cancelled, |node, _image, input| {
-                    if node.kind != container_ipc::CtiNodeKind::WasmBlock {
-                        return Err(format!("unsupported CTI node kind {:?}", node.kind));
-                    }
-                    let inner_id = runtime
-                        .submit_with_policy(
-                            environment,
-                            artifact_hash.clone(),
-                            cost,
-                            ResourceLimits::default(),
-                            SandboxPolicy::default(),
-                            Some(provenance.clone()),
-                            0,
-                            input.to_vec(),
-                        )
-                        .to_string();
-                    active_task_pins()
-                        .lock()
-                        .expect("CTI execution pin table poisoned")
-                        .insert(inner_id.clone(), (Arc::clone(&task), cost, input.len()));
+                    match node.kind {
+                        container_ipc::CtiNodeKind::WasmBlock => {
+                            let inner_id = runtime
+                                .submit_with_policy(
+                                    environment,
+                                    artifact_hash.clone(),
+                                    cost,
+                                    ResourceLimits::default(),
+                                    SandboxPolicy::default(),
+                                    Some(provenance.clone()),
+                                    0,
+                                    input.to_vec(),
+                                )
+                                .to_string();
+                            active_task_pins()
+                                .lock()
+                                .expect("CTI execution pin table poisoned")
+                                .insert(inner_id.clone(), (Arc::clone(&task), cost, input.len()));
 
-                    let dispatched_at = Instant::now();
-                    loop {
-                        if cancelled.load(Ordering::Acquire) {
-                            runtime.cancel(&inner_id);
-                        }
-                        if let Some(outcome) =
-                            runtime.wait_for_result(&inner_id, Duration::from_millis(10))
-                        {
-                            if outcome.cancelled {
-                                return Err(outcome
-                                    .error
-                                    .unwrap_or_else(|| "execution cancelled".into()));
+                            let dispatched_at = Instant::now();
+                            loop {
+                                if cancelled.load(Ordering::Acquire) {
+                                    runtime.cancel(&inner_id);
+                                }
+                                if let Some(outcome) =
+                                    runtime.wait_for_result(&inner_id, Duration::from_millis(10))
+                                {
+                                    if outcome.cancelled {
+                                        return Err(outcome
+                                            .error
+                                            .unwrap_or_else(|| "execution cancelled".into()));
+                                    }
+                                    if let Some(error) = outcome.error {
+                                        return Err(error);
+                                    }
+                                    return Ok(outcome.output);
+                                }
+                                if dispatched_at.elapsed() >= Duration::from_secs(60) {
+                                    runtime.cancel(&inner_id);
+                                    return Err(
+                                        "CTI WASM node exceeded its 60-second dispatch limit".into()
+                                    );
+                                }
                             }
-                            if let Some(error) = outcome.error {
-                                return Err(error);
-                            }
-                            return Ok(outcome.output);
                         }
-                        if dispatched_at.elapsed() >= Duration::from_secs(60) {
-                            runtime.cancel(&inner_id);
-                            return Err(
-                                "CTI WASM node exceeded its 60-second dispatch limit".into()
-                            );
+                        container_ipc::CtiNodeKind::CapabilityCall
+                        | container_ipc::CtiNodeKind::ServiceCall => {
+                            let binding = graph_bindings.get(&node.id).ok_or_else(|| {
+                                format!("CTI capability node {} has no binding", node.id)
+                            })?;
+                            let slot = capability_slots
+                                .get(binding.capability_slot as usize)
+                                .filter(|_| {
+                                    binding.capability_slot
+                                        != container_ipc::container_task_image::CTI_NO_SLOT
+                                })
+                                .ok_or_else(|| {
+                                    format!("CTI capability node {} has no capability slot", node.id)
+                                })?;
+                            let (kind, target) = compiled_capability_identity(slot);
+                            let call = WorkerCapabilityCall {
+                                call_id: NEXT_CTI_CAPABILITY_CALL.fetch_add(1, Ordering::Relaxed),
+                                kind,
+                                target,
+                                operation: slot.operation.clone(),
+                                payload: input.to_vec(),
+                            };
+                            environment_processes.dispatch_graph_capability(
+                                &thread_provenance,
+                                &thread_execution_id,
+                                call,
+                            )
                         }
+                        other => Err(format!("unsupported CTI node kind {other:?}")),
                     }
                 })
             }))
@@ -1019,7 +1073,7 @@ fn handle_connection(
     capability_broker: &CapabilityBroker,
     task_loader: &ContainerTaskLoader,
     task_registry: &RuntimeImageTaskRegistry,
-    environment_processes: &environment_process::EnvironmentProcessSupervisor,
+    environment_processes: &Arc<environment_process::EnvironmentProcessSupervisor>,
 ) -> anyhow::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let request = decode_request(&read_frame(&mut reader)?)?;
@@ -1254,6 +1308,7 @@ fn handle_connection(
                             &request,
                             Arc::clone(&runtime),
                             capability_broker,
+                            Arc::clone(environment_processes),
                         ) {
                             Ok(execution_id) => {
                                 emit_event("task_execution_accepted", &execution_id);
