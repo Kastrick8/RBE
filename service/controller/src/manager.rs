@@ -44,6 +44,7 @@ struct ServiceProcess {
 enum ServiceOperation {
     Call { function: String, args: Vec<Value> },
     CallOid { oid: u16, args: Vec<Value> },
+    QuickDb { operation: String, args: Vec<Value> },
     Event { event: Value },
 }
 
@@ -65,6 +66,7 @@ impl ServiceOperation {
                 }
             }
             Self::CallOid { oid, .. } => format!("call_oid:{oid}"),
+            Self::QuickDb { operation, .. } => format!("quickdb:{operation}"),
             Self::Event { .. } => "event".into(),
         }
     }
@@ -77,6 +79,9 @@ impl ServiceOperation {
                 args,
             },
             Self::CallOid { oid, args } => ServiceRequest::CallOid { token, oid, args },
+            Self::QuickDb { operation, args } => {
+                ServiceRequest::QuickDb { token, operation, args }
+            }
             Self::Event { event } => ServiceRequest::Event { token, event },
         }
     }
@@ -763,6 +768,24 @@ impl ServiceManager {
             .await
     }
 
+    /// Invoke QuickDB inside the owning Service process. This does not
+    /// create a Controller-side database or share state across Services.
+    pub async fn quick_db_call(
+        &self,
+        service_name: &str,
+        operation: &str,
+        args: Vec<Value>,
+    ) -> Result<Value, ServiceCallError> {
+        self.invoke(
+            service_name,
+            ServiceOperation::QuickDb {
+                operation: operation.to_string(),
+                args,
+            },
+        )
+        .await
+    }
+
     pub async fn event(&self, service_name: &str, event: Value) -> Result<Value, ServiceCallError> {
         self.invoke(service_name, ServiceOperation::Event { event })
             .await
@@ -785,6 +808,9 @@ impl ServiceManager {
                 }
                 ServiceOperation::CallOid { oid, args } => {
                     mother.call_oid(service_name, oid, args).await
+                }
+                ServiceOperation::QuickDb { operation, args } => {
+                    mother.quick_db_call(service_name, &operation, args).await
                 }
                 ServiceOperation::Event { event } => mother.event(service_name, event).await,
             };
