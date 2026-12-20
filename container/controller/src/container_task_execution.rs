@@ -1390,6 +1390,7 @@ impl TaskExecution {
                             if binding.artifact_index != CTI_NO_ARTIFACT
                                 || binding.entry_oid != 0
                                 || binding.capability_slot != CTI_NO_SLOT
+                                || multi_input
                                 || node.success.is_none()
                                 || node.failure.is_none()
                             {
@@ -1460,8 +1461,21 @@ impl TaskExecution {
         if self.graph.bindings[&return_id].input_slot != parent_binding.output_slot
             || !work_nodes.contains(&self.graph.entry)
             || !self.graph.nodes[&self.graph.entry].dependencies.is_empty()
+            || self.graph.bindings[&self.graph.entry].input_slot != 0
         {
             return false;
+        }
+        for node_id in &work_nodes {
+            let node = &self.graph.nodes[node_id];
+            if node.dependencies.len() == 1 {
+                let parent = node.dependencies.iter().next().unwrap();
+                let Some(parent_binding) = self.graph.bindings.get(parent) else {
+                    return false;
+                };
+                if self.graph.bindings[node_id].input_slot != parent_binding.output_slot {
+                    return false;
+                }
+            }
         }
 
         // Every executable node must have a path to a Return or Fail terminal.
