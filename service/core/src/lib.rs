@@ -848,6 +848,12 @@ pub enum ServiceRequest {
         function: String,
         args: Vec<Value>,
     },
+    /// Invoke a verified public native Service export through its stable REL OID.
+    CallOid {
+        token: String,
+        oid: u16,
+        args: Vec<Value>,
+    },
     Event {
         token: String,
         event: Value,
@@ -878,6 +884,7 @@ impl ServiceRequest {
         match self {
             Self::Health { token }
             | Self::Call { token, .. }
+            | Self::CallOid { token, .. }
             | Self::Event { token, .. }
             | Self::MemoryGet { token, .. }
             | Self::MemorySet { token, .. }
@@ -937,6 +944,17 @@ impl ServiceLifecycle {
 
 pub trait ServiceExecutor: Send + Sync {
     fn call<'a>(&'a self, function: &'a str, args: Vec<Value>) -> ServiceExecutionFuture<'a>;
+
+    /// OID dispatch is opt-in. Interpreted executors remain fail-closed unless
+    /// they have an authoritative OID-to-export mapping of their own.
+    fn call_oid<'a>(&'a self, oid: u16, _args: Vec<Value>) -> ServiceExecutionFuture<'a> {
+        Box::pin(async move {
+            Err(ServiceExecutionError::new(
+                "SVC4101",
+                format!("native Service OID dispatch is unavailable for OID {oid}"),
+            ))
+        })
+    }
 
     fn lifecycle<'a>(
         &'a self,
@@ -1216,6 +1234,10 @@ async fn dispatch(
             )
         }
         ServiceRequest::Call { function, args, .. } => match executor.call(&function, args).await {
+            Ok(value) => ok(value),
+            Err(error) => execution_error_response(error, false),
+        },
+        ServiceRequest::CallOid { oid, args, .. } => match executor.call_oid(oid, args).await {
             Ok(value) => ok(value),
             Err(error) => execution_error_response(error, false),
         },
@@ -1539,6 +1561,22 @@ pub fn pause_for_interactive_exit() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn service_call_oid_request_round_trips_without_a_symbolic_name() {
+        let request = ServiceRequest::CallOid {
+            token: "a".repeat(64),
+            oid: 30_458,
+            args: Vec::new(),
+        };
+        let encoded = serde_json::to_vec(&request).unwrap();
+        let decoded: ServiceRequest = serde_json::from_slice(&encoded).unwrap();
+        assert!(matches!(
+            decoded,
+            ServiceRequest::CallOid { oid: 30_458, args, .. } if args.is_empty()
+        ));
+    }
+
+
     #[test]
     fn malformed_ipc_classifier_identifies_http_probes() {
         assert_eq!(
