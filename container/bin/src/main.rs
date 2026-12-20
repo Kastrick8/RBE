@@ -821,6 +821,48 @@ fn lower_cti_capability_grants(
 /// Admit the compiler-emitted single-WASM Task through the existing isolated
 /// Environment/Swamp worker lifecycle. CTI capabilities are translated into
 /// exact broker grants and remain subject to per-call authorization.
+fn lower_cti_multi_input_for_wasm(input: &[u8]) -> Result<Vec<u8>, String> {
+    let bundle = container_ipc::CtiMultiInput::decode(input)
+        .map_err(|error| format!("invalid CTI multi-input bundle: {error}"))?;
+    let sources = bundle
+        .entries
+        .into_iter()
+        .map(|entry| {
+            let (slot_type, value) = match entry.slot_type {
+                container_ipc::SlotType::Bytes => {
+                    ("bytes", serde_json::Value::String(hex::encode(entry.bytes)))
+                }
+                container_ipc::SlotType::Utf8 => {
+                    let value = String::from_utf8(entry.bytes)
+                        .map_err(|error| format!("CTI UTF-8 input is invalid: {error}"))?;
+                    ("utf8", serde_json::Value::String(value))
+                }
+                container_ipc::SlotType::Object => {
+                    let value = serde_json::from_slice(&entry.bytes).map_err(|error| {
+                        format!("CTI object input is not valid JSON: {error}")
+                    })?;
+                    ("object", value)
+                }
+                other => {
+                    return Err(format!(
+                        "CTI multi-input does not support scalar Slot type {other:?}"
+                    ));
+                }
+            };
+            Ok(serde_json::json!({
+                "source_node": entry.source_node,
+                "slot_type": slot_type,
+                "value": value,
+            }))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    serde_json::to_vec(&serde_json::json!({
+        "cti_multi_input": container_ipc::CTI_MULTI_INPUT_VERSION,
+        "sources": sources,
+    }))
+    .map_err(|error| error.to_string())
+}
+
 fn submit_compiled_task(
     task: Arc<LoadedTaskImage>,
     request: &container_ipc::ExecuteTaskRequest,
@@ -965,6 +1007,12 @@ fn submit_compiled_task(
                 compiled.run_parallel(&cancelled, 4, |node, _image, input| {
                     match node.kind {
                         container_ipc::CtiNodeKind::WasmBlock => {
+                            let wasm_input = if node.dependencies.len() >= 2 {
+                                lower_cti_multi_input_for_wasm(input)?
+                            } else {
+                                input.to_vec()
+                            };
+                            let wasm_input_len = wasm_input.len();
                             let inner_id = runtime
                                 .submit_with_policy(
                                     environment,
@@ -974,13 +1022,13 @@ fn submit_compiled_task(
                                     SandboxPolicy::default(),
                                     Some(provenance.clone()),
                                     0,
-                                    input.to_vec(),
+                                    wasm_input,
                                 )
                                 .to_string();
                             active_task_pins()
                                 .lock()
                                 .expect("CTI execution pin table poisoned")
-                                .insert(inner_id.clone(), (Arc::clone(&task), cost, input.len()));
+                                .insert(inner_id.clone(), (Arc::clone(&task), cost, wasm_input_len));
 
                             let dispatched_at = Instant::now();
                             loop {
