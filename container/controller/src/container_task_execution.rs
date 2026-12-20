@@ -1926,14 +1926,16 @@ mod interruption_tests {
                               dependencies: &[u32],
                               success: Option<u32>,
                               failure: Option<u32>,
+                              timeout: Option<u32>,
+                              cancelled: Option<u32>,
                               binding: Option<CtiNodeBinding>| {
             graph.extend_from_slice(&id.to_be_bytes());
             graph.extend_from_slice(&(kind as u16).to_be_bytes());
             graph.extend_from_slice(&(dependencies.len() as u16).to_be_bytes());
             graph.extend_from_slice(&success.unwrap_or(NO_EDGE).to_be_bytes());
             graph.extend_from_slice(&failure.unwrap_or(NO_EDGE).to_be_bytes());
-            graph.extend_from_slice(&Some(2).unwrap_or(NO_EDGE).to_be_bytes());
-            graph.extend_from_slice(&Some(2).unwrap_or(NO_EDGE).to_be_bytes());
+            graph.extend_from_slice(&timeout.unwrap_or(NO_EDGE).to_be_bytes());
+            graph.extend_from_slice(&cancelled.unwrap_or(NO_EDGE).to_be_bytes());
             for dependency in dependencies {
                 graph.extend_from_slice(&dependency.to_be_bytes());
             }
@@ -1958,6 +1960,8 @@ mod interruption_tests {
             &[],
             Some(1),
             Some(2),
+            Some(2),
+            Some(2),
             Some(CtiNodeBinding::service_capability(0, 0, 1)),
         );
         write_node(
@@ -1966,9 +1970,11 @@ mod interruption_tests {
             &[0],
             None,
             None,
+            None,
+            None,
             Some(CtiNodeBinding::return_from(1)),
         );
-        write_node(2, CtiNodeKind::Fail, &[], None, None, None);
+        write_node(2, CtiNodeKind::Fail, &[], None, None, None, None, None);
 
         let mut capabilities = Vec::new();
         capabilities.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
