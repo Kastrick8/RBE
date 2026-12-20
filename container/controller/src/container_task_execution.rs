@@ -1937,6 +1937,42 @@ mod interruption_tests {
     }
 
     #[test]
+    fn graph_v2_validates_service_oid_and_capability_binding_forms() {
+        let node = |kind, id, dependencies| TaskGraphNode {
+            id,
+            kind,
+            dependencies,
+            success: None,
+            failure: None,
+            timeout: None,
+            cancelled: None,
+        };
+        let graph = |binding| CompiledTaskGraph {
+            entry: 0,
+            graph_abi_version: CTI_GRAPH_ABI_VERSION,
+            nodes: BTreeMap::from([
+                (0, node(CtiNodeKind::ServiceCall, 0, BTreeSet::new())),
+                (1, node(CtiNodeKind::Return, 1, BTreeSet::from([0]))),
+            ]),
+            bindings: BTreeMap::from([
+                (0, binding),
+                (1, CtiNodeBinding::return_from(1)),
+            ]),
+        };
+
+        let capability = graph(CtiNodeBinding::service_capability(0, 0, 1));
+        assert!(validate_graph_bindings(&capability, 2, 1).is_ok());
+
+        let native_oid = graph(CtiNodeBinding::service_oid(30_458, 0, 1));
+        assert!(validate_graph_bindings(&native_oid, 2, 0).is_ok());
+
+        let missing_capability = graph(CtiNodeBinding::service_capability(1, 0, 1));
+        assert!(validate_graph_bindings(&missing_capability, 2, 1)
+            .unwrap_err()
+            .contains("missing capability slot"));
+    }
+
+    #[test]
     fn graph_v2_rejects_out_of_range_node_slot_bindings() {
         let task = task_with_bound_wasm_chain();
         let mut graph = CompiledTaskGraph::from_task(&task).unwrap();
