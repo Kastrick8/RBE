@@ -997,12 +997,6 @@ mod tests {
         let source = r#"
             :import[quickDB]
             :service[name = service-local-index]
-            export function setup() {
-                quickDB.create("users", { capacity: 1000 });
-                quickDB.add("users", "kate");
-                quickDB.seal("users");
-                return true;
-            }
         "#;
         let program = crate::parse_service_source(source).expect("service parse failed");
         let executor = ServiceProgramExecutor::new(
@@ -1010,27 +1004,43 @@ mod tests {
             modules_for_test("quick-db-ipc"),
             ServiceMemory::default(),
         );
-        block_on_ready(ServiceExecutor::call(&executor, "setup", Vec::new()))
-            .expect("quickDB setup failed");
+        let call = |operation: &str, args: Vec<JsonValue>| {
+            block_on_ready(ServiceExecutor::quick_db_call(
+                &executor,
+                "cti-test-1",
+                1,
+                operation,
+                args,
+            ))
+        };
+        call(
+            "create",
+            vec![
+                serde_json::json!("users"),
+                serde_json::json!({ "capacity": 1000 }),
+            ],
+        )
+        .expect("QuickDB create failed");
+        call(
+            "add",
+            vec![serde_json::json!("users"), serde_json::json!("kate")],
+        )
+        .expect("QuickDB add failed");
+        call("seal", vec![serde_json::json!("users")]).expect("QuickDB seal failed");
 
-        let result = block_on_ready(ServiceExecutor::quick_db_call(
-            &executor,
-            "cti-test-1",
-            1,
+        let result = call(
             "mightContain",
             vec![serde_json::json!("users"), serde_json::json!("kate")],
-        ))
+        )
         .expect("Service-local QuickDB IPC adapter failed");
         assert_eq!(result, serde_json::json!(true));
         block_on_ready(ServiceExecutor::cleanup_scope(&executor, "cti-test-1", 1))
             .expect("QuickDB cleanup scope failed");
-        let after_cleanup = block_on_ready(ServiceExecutor::quick_db_call(
-            &executor,
-            1,
+        assert!(call(
             "mightContain",
             vec![serde_json::json!("users"), serde_json::json!("kate")],
-        ));
-        assert!(after_cleanup.is_err());
+        )
+        .is_err());
     }
 
     #[test]
