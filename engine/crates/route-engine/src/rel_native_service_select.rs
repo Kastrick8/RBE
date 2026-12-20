@@ -212,7 +212,12 @@ fn select_programs(
                 }
             })?;
 
-            match lower_linked_rel_function_with_symbols(symbol, function, target, &callable_symbols) {
+            match lower_linked_rel_function_with_symbols(
+                symbol,
+                function,
+                target,
+                &callable_symbols,
+            ) {
                 Ok(NativeRelLowering::Native(fragment)) => {
                     local_fragments.insert(canonical_id.clone(), fragment);
                     local_ids.insert(canonical_id.clone());
@@ -261,7 +266,12 @@ fn select_programs(
                     params: method.param_name.clone().into_iter().collect(),
                     body: method.body.clone(),
                 };
-                match lower_linked_rel_function_with_symbols(symbol, &function, target, &callable_symbols) {
+                match lower_linked_rel_function_with_symbols(
+                    symbol,
+                    &function,
+                    target,
+                    &callable_symbols,
+                ) {
                     Ok(NativeRelLowering::Native(fragment)) => {
                         local_fragments.insert(canonical_id.clone(), fragment);
                         local_ids.insert(canonical_id.clone());
