@@ -1016,6 +1016,194 @@ impl TaskExecution {
         referenced_fail_nodes == fail_nodes
     }
 
+    /// Admit a linear graph of WASM blocks and brokered host-capability
+    /// calls. Direct native OID ServiceCall nodes, Storage, QuickDB, Condition,
+    /// Cleanup, fan-out and multi-parent graphs remain outside this adapter.
+    pub fn is_supported_host_graph(&self) -> bool {
+        if self.graph.graph_abi_version != CTI_GRAPH_ABI_VERSION {
+            return false;
+        }
+
+        let mut work_nodes = BTreeSet::new();
+        let mut fail_nodes = BTreeSet::new();
+        let mut referenced_capabilities = BTreeSet::new();
+        let mut return_node = None;
+        for node in self.graph.nodes.values() {
+            match node.kind {
+                CtiNodeKind::WasmBlock
+                | CtiNodeKind::CapabilityCall
+                | CtiNodeKind::ServiceCall => {
+                    if node.dependencies.len() > 1 {
+                        return false;
+                    }
+                    let Some(binding) = self.graph.bindings.get(&node.id) else {
+                        return false;
+                    };
+                    if binding.input_slot == CTI_NO_SLOT
+                        || binding.output_slot == CTI_NO_SLOT
+                        || binding.cleanup_scope != CTI_NO_CLEANUP_SCOPE
+                    {
+                        return false;
+                    }
+                    match node.kind {
+                        CtiNodeKind::WasmBlock => {
+                            if binding.artifact_index != 0
+                                || binding.entry_oid != 0
+                                || binding.capability_slot != CTI_NO_SLOT
+                            {
+                                return false;
+                            }
+                        }
+                        CtiNodeKind::CapabilityCall | CtiNodeKind::ServiceCall => {
+                            if binding.artifact_index != CTI_NO_ARTIFACT
+                                || binding.entry_oid != 0
+                                || binding.capability_slot == CTI_NO_SLOT
+                            {
+                                return false;
+                            }
+                            let Some(capability) = self
+                                .capabilities
+                                .slots()
+                                .get(binding.capability_slot as usize)
+                            else {
+                                return false;
+                            };
+                            let valid_kind = match node.kind {
+                                CtiNodeKind::CapabilityCall => matches!(
+                                    capability.kind,
+                                    CompiledCapabilityKind::PublicHttp | CompiledCapabilityKind::Video
+                                ),
+                                CtiNodeKind::ServiceCall => {
+                                    capability.kind == CompiledCapabilityKind::Service
+                                }
+                                _ => false,
+                            };
+                            if !valid_kind {
+                                return false;
+                            }
+                            referenced_capabilities.insert(binding.capability_slot);
+                        }
+                        _ => unreachable!(),
+                    }
+                    work_nodes.insert(node.id);
+                }
+                CtiNodeKind::Return => {
+                    if node.dependencies.len() != 1
+                        || node.success.is_some()
+                        || node.failure.is_some()
+                        || node.timeout.is_some()
+                        || node.cancelled.is_some()
+                        || return_node.replace(node.id).is_some()
+                    {
+                        return false;
+                    }
+                    let Some(binding) = self.graph.bindings.get(&node.id) else {
+                        return false;
+                    };
+                    if binding.artifact_index != CTI_NO_ARTIFACT
+                        || binding.entry_oid != 0
+                        || binding.capability_slot != CTI_NO_SLOT
+                        || binding.input_slot == CTI_NO_SLOT
+                        || binding.output_slot != CTI_NO_SLOT
+                        || binding.cleanup_scope != CTI_NO_CLEANUP_SCOPE
+                    {
+                        return false;
+                    }
+                }
+                CtiNodeKind::Fail => {
+                    if self.graph.bindings.contains_key(&node.id)
+                        || !node.dependencies.is_empty()
+                        || node.success.is_some()
+                        || node.failure.is_some()
+                        || node.timeout.is_some()
+                        || node.cancelled.is_some()
+                    {
+                        return false;
+                    }
+                    fail_nodes.insert(node.id);
+                }
+                _ => return false,
+            }
+        }
+
+        let all_capabilities = self
+            .capabilities
+            .slots()
+            .iter()
+            .map(|slot| slot.slot)
+            .collect::<BTreeSet<_>>();
+        if referenced_capabilities != all_capabilities {
+            return false;
+        }
+        let Some(return_id) = return_node else {
+            return false;
+        };
+        let Some(mut current) = self.graph.nodes[&return_id]
+            .dependencies
+            .iter()
+            .next()
+            .copied()
+        else {
+            return false;
+        };
+        let mut reverse_chain = Vec::with_capacity(work_nodes.len());
+        let mut visited = BTreeSet::new();
+        loop {
+            let Some(node) = self.graph.nodes.get(&current) else {
+                return false;
+            };
+            if !work_nodes.contains(&current) || !visited.insert(current) {
+                return false;
+            }
+            reverse_chain.push(current);
+            match node.dependencies.len() {
+                0 => break,
+                1 => {
+                    let Some(parent) = node.dependencies.iter().next().copied() else {
+                        return false;
+                    };
+                    current = parent;
+                }
+                _ => return false,
+            }
+        }
+        if visited != work_nodes {
+            return false;
+        }
+        reverse_chain.reverse();
+        if reverse_chain.first().copied() != Some(self.graph.entry)
+            || reverse_chain.len() != work_nodes.len()
+            || self.graph.nodes.len() != work_nodes.len() + fail_nodes.len() + 1
+        {
+            return false;
+        }
+        let Some(last_node) = reverse_chain.last().and_then(|id| self.graph.bindings.get(id)) else {
+            return false;
+        };
+        if self.graph.bindings[&return_id].input_slot != last_node.output_slot {
+            return false;
+        }
+
+        let mut referenced_fail_nodes = BTreeSet::new();
+        for (index, node_id) in reverse_chain.iter().enumerate() {
+            let node = &self.graph.nodes[node_id];
+            let expected_success = reverse_chain.get(index + 1).copied().unwrap_or(return_id);
+            if node.success != Some(expected_success) {
+                return false;
+            }
+            for target in [node.failure, node.timeout, node.cancelled]
+                .into_iter()
+                .flatten()
+            {
+                if !fail_nodes.contains(&target) {
+                    return false;
+                }
+                referenced_fail_nodes.insert(target);
+            }
+        }
+        referenced_fail_nodes == fail_nodes
+    }
+
     /// Conservative standalone WASM path: exactly one WASM_BLOCK, one
     /// dependent RETURN, and optionally one shared FAIL target for all
     /// exceptional edges. No other graph node may be silently skipped.
