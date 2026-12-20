@@ -528,7 +528,7 @@ fn service_quick_db_operation(operation: &str) -> Result<Option<&str>, ()> {
     let Some(value) = operation.strip_prefix("quickdb-") else {
         return Ok(None);
     };
-    if value.is_empty() || !valid_logical_name(value) {
+    if value.is_empty() || !valid_logical_name(value, MAX_CAPABILITY_TARGET_BYTES) {
         return Err(());
     }
     Ok(Some(value))
