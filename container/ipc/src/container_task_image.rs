@@ -1306,7 +1306,6 @@ mod tests {
         assert!(CtiMultiInput::decode(&encoded).is_err());
     }
 
-
     use super::*;
 
     fn required_sections() -> Vec<CtiSection> {
