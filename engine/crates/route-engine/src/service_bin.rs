@@ -442,9 +442,7 @@ pub fn assemble_service_bin(
     })
 }
 
-fn validate_record_relocations(
-    record: &VerifiedAssemblyOidRecord,
-) -> Result<(), AssemblyError> {
+fn validate_record_relocations(record: &VerifiedAssemblyOidRecord) -> Result<(), AssemblyError> {
     let mut ranges = Vec::with_capacity(record.relocations.len());
     for relocation in &record.relocations {
         let width = match &relocation.kind {
