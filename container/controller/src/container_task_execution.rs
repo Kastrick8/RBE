@@ -2446,7 +2446,7 @@ mod interruption_tests {
         graph.extend_from_slice(&CTI_GRAPH_ABI_VERSION.to_be_bytes());
         graph.extend_from_slice(&0u16.to_be_bytes());
         graph.extend_from_slice(&0u32.to_be_bytes());
-        graph.extend_from_slice(&5u32.to_be_bytes());
+        graph.extend_from_slice(&6u32.to_be_bytes());
 
         let mut write_node = |id: u32,
                               kind: CtiNodeKind,
@@ -2505,14 +2505,22 @@ mod interruption_tests {
         write_node(
             2,
             CtiNodeKind::WasmBlock,
-            &[],
-            Some(4),
+            &[1],
+            Some(5),
             None,
             Some(CtiNodeBinding::wasm(0, 2, 3)),
         );
-        write_node(3, CtiNodeKind::Fail, &[], None, None, None);
         write_node(
-            4,
+            3,
+            CtiNodeKind::WasmBlock,
+            &[1],
+            Some(4),
+            None,
+            Some(CtiNodeBinding::wasm(0, 2, 4)),
+        );
+        write_node(4, CtiNodeKind::Fail, &[], None, None, None);
+        write_node(
+            5,
             CtiNodeKind::Return,
             &[2],
             None,
@@ -2524,7 +2532,7 @@ mod interruption_tests {
             CTI_PAYLOAD_VERSION.to_be_bytes().as_slice(),
             0u16.to_be_bytes().as_slice(),
             1024u32.to_be_bytes().as_slice(),
-            4u16.to_be_bytes().as_slice(),
+            5u16.to_be_bytes().as_slice(),
             0u16.to_be_bytes().as_slice(),
         ]
         .concat();
@@ -2566,23 +2574,35 @@ mod interruption_tests {
         let mut true_execution =
             TaskExecution::new(Arc::clone(&task), b"true", Duration::from_secs(1)).unwrap();
         assert!(true_execution.is_supported_host_graph());
+        let true_seen = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&true_seen);
         let true_output = true_execution
-            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| match node.id {
-                0 | 2 => Ok(input.to_vec()),
-                other => Err(format!("unexpected dispatched node {other}")),
+            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| {
+                seen.lock().unwrap().push(node.id);
+                match node.id {
+                    0 | 2 | 3 => Ok(input.to_vec()),
+                    other => Err(format!("unexpected dispatched node {other}")),
+                }
             })
             .unwrap();
         assert_eq!(true_output, b"true");
+        assert_eq!(*true_seen.lock().unwrap(), vec![0, 2]);
 
         let mut false_execution =
             TaskExecution::new(task, b"false", Duration::from_secs(1)).unwrap();
+        let false_seen = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&false_seen);
         let error = false_execution
-            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| match node.id {
-                0 | 2 => Ok(input.to_vec()),
-                other => Err(format!("unexpected dispatched node {other}")),
+            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| {
+                seen.lock().unwrap().push(node.id);
+                match node.id {
+                    0 | 2 | 3 => Ok(input.to_vec()),
+                    other => Err(format!("unexpected dispatched node {other}")),
+                }
             })
             .unwrap_err();
         assert_eq!(error, "compiled CTI FAIL node reached");
+        assert_eq!(*false_seen.lock().unwrap(), vec![0, 3]);
     }
 
     fn task_with_multi_input_join() -> Arc<LoadedTaskImage> {
