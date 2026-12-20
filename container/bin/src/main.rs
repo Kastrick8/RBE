@@ -882,7 +882,7 @@ fn submit_compiled_task(
 
     if let Some(wasm) = wasm_artifact.as_deref() {
         runtime
-            .register_artifact(&artifact_hash, wasm)
+            .register_artifact(&artifact_hash, wasm.to_vec())
             .map_err(|e| ("TASK_CODE_INVALID", e))?;
     }
     broker
