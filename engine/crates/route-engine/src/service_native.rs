@@ -607,6 +607,7 @@ pub fn minimize_service_assembly_inputs(
         for relocation in &record.relocations {
             let target = match &relocation.kind {
                 OidRelocationKind::Rel32ToOid { target_oid, .. }
+                | OidRelocationKind::Aarch64Call26ToOid { target_oid, .. }
                 | OidRelocationKind::Abs64ToOid { target_oid, .. } => Some(*target_oid),
                 OidRelocationKind::Abs64ToData { .. } => None,
             };
