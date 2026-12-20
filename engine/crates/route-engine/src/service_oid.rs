@@ -856,9 +856,16 @@ impl OidRecord {
                     }
                     Some(8usize)
                 }
-                OidRelocationKind::CallTarget
-                | OidRelocationKind::ConstAddress
-                | OidRelocationKind::JumpTable => None,
+                OidRelocationKind::CallTarget => {
+                    if !dependencies.contains(&relocation.target_oid) {
+                        return Err(OidError::InvalidRecord(format!(
+                            "OID {} call relocation targets OID {} outside its required dependency closure",
+                            self.oid, relocation.target_oid
+                        )));
+                    }
+                    Some(4usize)
+                }
+                OidRelocationKind::ConstAddress | OidRelocationKind::JumpTable => None,
             };
             let Some(width) = width else {
                 if relocation.offset as usize >= code_len {
