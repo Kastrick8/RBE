@@ -19,6 +19,7 @@ The versioned JSON snapshot records:
 - `indexGeneration` and `indexGenerationHighWater`: observed index generation. Historical high-water tracking is not yet available.
 - `target`: OS, architecture, ABI, pointer width, and endianness.
 - `writerVersion` and `lastObservedAtUnixMs`.
+- Fixed Done, RBE core, RBE reserved, and EndPackage slot-class capacities.
 - Package and linked-REL slot totals, allocated counts, and free counts.
 - Fixed reserved/core slot class capacities.
 - Materialized record count, unreadable record count, per-record-kind counts, and index/record byte usage.
