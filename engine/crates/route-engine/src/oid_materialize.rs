@@ -20,7 +20,7 @@ use crate::service_oid::{
 pub struct NativeSymbolicCall {
     pub offset: u32,
     pub target_symbol: String,
-    pub addend: i32,
+    pub addend: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
