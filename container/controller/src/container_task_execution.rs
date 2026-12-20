@@ -1255,6 +1255,77 @@ mod interruption_tests {
     }
 
     #[test]
+    fn run_dispatches_shared_cleanup_once_after_all_failing_branches_finish() {
+        let task = task_with_nodes(vec![
+            TaskGraphNode {
+                id: 0,
+                kind: CtiNodeKind::WasmBlock,
+                dependencies: BTreeSet::new(),
+                success: Some(1),
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 1,
+                kind: CtiNodeKind::ServiceCall,
+                dependencies: BTreeSet::from([0]),
+                success: None,
+                failure: Some(3),
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 2,
+                kind: CtiNodeKind::ServiceCall,
+                dependencies: BTreeSet::from([0]),
+                success: None,
+                failure: Some(3),
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 3,
+                kind: CtiNodeKind::ServiceCall,
+                dependencies: BTreeSet::from([1, 2]),
+                success: Some(4),
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+            TaskGraphNode {
+                id: 4,
+                kind: CtiNodeKind::Return,
+                dependencies: BTreeSet::from([3]),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        ]);
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let mut dispatches = BTreeMap::<u32, usize>::new();
+        let error = execution
+            .run(&cancelled, |node, _, input| {
+                *dispatches.entry(node.id).or_default() += 1;
+                match node.id {
+                    1 => Err("first branch failed".into()),
+                    2 => Err("second branch failed".into()),
+                    _ => Ok(input.to_vec()),
+                }
+            })
+            .unwrap();
+
+        assert_eq!(error, b"input");
+        assert_eq!(dispatches.get(&3), Some(&1));
+        assert_eq!(dispatches.get(&4), Some(&1));
+        assert_eq!(dispatches.values().sum::<usize>(), 4);
+        assert_eq!(execution.node_states[&3], TaskNodeState::Completed);
+        assert_eq!(execution.node_states[&4], TaskNodeState::Returned);
+    }
+
+    #[test]
     fn run_preserves_primary_cancellation_when_cleanup_dispatch_fails() {
         let task = task_with_nodes(vec![
             TaskGraphNode {
