@@ -568,9 +568,7 @@ impl EnvironmentProcessSupervisor {
         call: WorkerCapabilityCall,
     ) -> Result<Vec<u8>, String> {
         if call.kind == CapabilityKind::Storage {
-            return Err(
-                "CTI Storage nodes require the Environment-owned storage adapter".into(),
-            );
+            return Err("CTI Storage nodes require the Environment-owned storage adapter".into());
         }
         let authorized = self
             .capability_broker
