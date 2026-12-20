@@ -17,7 +17,7 @@ use container_controller::{
     CTI_COMPILER_ABI_VERSION,
 };
 use container_ipc::container_task_image::{
-    cti_sha256, CtiSection, CtiSectionKind, CTI_DEFAULT_ARENA_BYTES, CTI_MAX_SLOTS,
+    cti_sha256, CtiSection, CtiSectionKind, CTI_DEFAULT_ARENA_BYTES, CTI_GRAPH_ABI_VERSION, CTI_MAX_SLOTS,
 };
 use sha2::{Digest, Sha256};
 
@@ -516,7 +516,7 @@ fn encode_graph(task: &ContainerTaskPlan) -> Result<Vec<u8>, ContainerTaskAssemb
     // GRAPH ABI v2 adds an explicit binding record to every node. Older
     // GRAPH v1 images remain readable by Controller, but the compiler now
     // emits v2 so execution never infers code/slot ownership from node order.
-    push_u16(&mut out, 2);
+    push_u16(&mut out, CTI_GRAPH_ABI_VERSION);
     push_u16(&mut out, 0);
     push_u32(&mut out, task.graph.entry_node);
     push_u32(
