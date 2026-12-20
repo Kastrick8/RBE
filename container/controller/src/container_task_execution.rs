@@ -1422,6 +1422,29 @@ mod interruption_tests {
             "CTI GRAPH"
         )
         .is_ok());
+
+        let dependency_chain = (0..MAX_GRAPH_NODES as u32)
+            .map(|id| {
+                (
+                    id,
+                    TaskGraphNode {
+                        id,
+                        kind: CtiNodeKind::WasmBlock,
+                        dependencies: id.checked_sub(1).into_iter().collect(),
+                        success: None,
+                        failure: None,
+                        timeout: None,
+                        cancelled: None,
+                    },
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        assert!(validate_acyclic(
+            &dependency_chain,
+            |node| node.dependencies.iter().copied().collect(),
+            "CTI dependency graph"
+        )
+        .is_ok());
     }
 
     #[test]
