@@ -1829,8 +1829,7 @@ mod interruption_tests {
     #[test]
     fn graph_v2_executes_a_wasm_chain_through_declared_slots() {
         let task = task_with_bound_wasm_chain();
-        let mut execution =
-            TaskExecution::new(task, b"start", Duration::from_secs(60)).unwrap();
+        let mut execution = TaskExecution::new(task, b"start", Duration::from_secs(60)).unwrap();
         assert!(execution.is_supported_wasm_graph());
         let cancelled = AtomicBool::new(false);
         let mut seen = Vec::new();
@@ -1844,10 +1843,7 @@ mod interruption_tests {
                 }
             })
             .unwrap();
-        assert_eq!(
-            seen,
-            vec![(0, b"start".to_vec()), (1, b"middle".to_vec())]
-        );
+        assert_eq!(seen, vec![(0, b"start".to_vec()), (1, b"middle".to_vec())]);
         assert_eq!(output, b"middle-end");
     }
 
