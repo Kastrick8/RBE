@@ -12,8 +12,8 @@ use sha2::{Digest, Sha256};
 
 use crate::oid_link::{LinkedRelBinding, LinkedRelKind};
 use crate::service_oid::{
-    OidCache, OidDiagnostic, OidError, OidRecord, OidRecordKind, OidRelocation,
-    OidRelocationKind, OID_NATIVE_ABI_VERSION, OID_RECORD_FORMAT_VERSION,
+    OidCache, OidDiagnostic, OidError, OidRecord, OidRecordKind, OidRelocation, OidRelocationKind,
+    OID_NATIVE_ABI_VERSION, OID_RECORD_FORMAT_VERSION,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
