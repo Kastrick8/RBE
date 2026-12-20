@@ -1154,10 +1154,7 @@ mod tests {
         assert!(image.call_bool(bin.placements[&caller].entry).unwrap());
     }
 
-    #[cfg(any(
-        all(target_arch = "x86_64", any(unix, windows)),
-        all(target_arch = "aarch64", unix)
-    ))]
+    #[cfg(all(target_arch = "x86_64", any(unix, windows)))]
     #[test]
     fn executable_image_runs_canonical_boolean_leafs() {
         let true_image = NativeExecutableImage::new(&[0xB8, 1, 0, 0, 0, 0xC3]).unwrap();
