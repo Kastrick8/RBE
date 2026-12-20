@@ -657,6 +657,7 @@ pub(super) fn canonical(parts: &[&str]) -> Result<String, ContainerTaskDiscovery
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::oid_link::LinkedRelKind;
 
     #[test]
     fn canonical_task_identity_is_stable() {
