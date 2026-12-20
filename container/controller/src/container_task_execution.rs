@@ -1315,12 +1315,17 @@ impl TaskExecution {
     }
 
     fn queue_if_ready(&mut self, id: u32) {
-        let multi_parent_success = self.graph.nodes.get(&id).is_some_and(|node| {
-            node.dependencies.len() < 2
-                || node.dependencies.iter().all(|parent| {
+        let requires_successful_inputs = self
+            .graph
+            .bindings
+            .get(&id)
+            .is_some_and(|binding| binding.input_slot == CTI_NO_SLOT);
+        let multi_parent_success = !requires_successful_inputs
+            || self.graph.nodes.get(&id).is_some_and(|node| {
+                node.dependencies.iter().all(|parent| {
                     self.node_states.get(parent) == Some(&TaskNodeState::Completed)
                 })
-        });
+            });
         let ready = self.node_states.get(&id) == Some(&TaskNodeState::Armed)
             && self.remaining_dependencies.get(&id).copied() == Some(0)
             && multi_parent_success;
