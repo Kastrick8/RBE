@@ -501,8 +501,11 @@ fn validate_graph_bindings(
             CtiNodeKind::Cleanup => {
                 no_artifact
                     && binding.entry_oid == 0
-                    && no_capability
-                    && binding.cleanup_scope != CTI_NO_CLEANUP_SCOPE
+                    && !no_capability
+                    && service_capability
+                    && binding.input_slot == CTI_NO_SLOT
+                    && binding.output_slot == CTI_NO_SLOT
+                    && !no_cleanup
             }
             CtiNodeKind::Fail => false,
         };
