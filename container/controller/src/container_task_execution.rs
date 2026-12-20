@@ -57,7 +57,6 @@ fn detect_interruption(cancelled: bool, deadline_elapsed: bool) -> Option<TaskIn
 pub struct TaskGraphNode {
     pub id: u32,
     pub kind: CtiNodeKind,
-    pub binding: Option<CtiNodeBinding>,
     pub dependencies: BTreeSet<u32>,
     pub success: Option<u32>,
     pub failure: Option<u32>,
@@ -69,6 +68,7 @@ pub struct TaskGraphNode {
 pub struct CompiledTaskGraph {
     pub entry: u32,
     pub nodes: BTreeMap<u32, TaskGraphNode>,
+    pub bindings: BTreeMap<u32, CtiNodeBinding>,
 }
 
 fn validate_acyclic(
@@ -142,6 +142,7 @@ impl CompiledTaskGraph {
             return Err("CTI GRAPH node count is outside permitted range".into());
         }
         let mut nodes = BTreeMap::new();
+        let mut bindings = BTreeMap::new();
         for _ in 0..count {
             let id = reader.u32()?;
             let kind = CtiNodeKind::from_code(reader.u16()?)
@@ -195,13 +196,15 @@ impl CompiledTaskGraph {
             } else {
                 None
             };
+            if let Some(binding) = binding {
+                bindings.insert(id, binding);
+            }
             if nodes
                 .insert(
                     id,
                     TaskGraphNode {
                         id,
                         kind,
-                        binding,
                         dependencies,
                         success,
                         failure,
@@ -288,7 +291,7 @@ impl CompiledTaskGraph {
             ));
         }
 
-        Ok(Self { entry, nodes })
+        Ok(Self { entry, nodes, bindings })
     }
 
     /// Validate the fixed slot/arena contract before a Task enters the
