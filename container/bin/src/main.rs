@@ -767,16 +767,16 @@ fn submit_compiled_task(
     let mut compiled =
         TaskExecution::new(Arc::clone(&task), &request.input, Duration::from_secs(60))
             .map_err(fail)?;
-    if !compiled.is_supported_wasm_graph() {
-        return Err((
-            "TASK_NODE_UNSUPPORTED",
-            "CTI graph contains node kinds or bindings without an installed trusted adapter".into(),
-        ));
-    }
     if !compiled.capability_slots().is_empty() {
         return Err((
             "TASK_CAPABILITY_UNSUPPORTED",
             "CTI requires privileged capability nodes; Controller will not bypass authority".into(),
+        ));
+    }
+    if !compiled.is_supported_wasm_graph() {
+        return Err((
+            "TASK_NODE_UNSUPPORTED",
+            "CTI graph contains node kinds or bindings without an installed trusted adapter".into(),
         ));
     }
     let wasm = CompiledTaskGraph::embedded_wasm(&task)
