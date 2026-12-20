@@ -368,6 +368,133 @@ impl CompiledTaskGraph {
     }
 }
 
+fn validate_graph_bindings(
+    graph: &CompiledTaskGraph,
+    slot_count: usize,
+    capability_count: usize,
+) -> Result<(), String> {
+    if graph.graph_abi_version == CTI_GRAPH_PAYLOAD_VERSION_V1 {
+        if !graph.bindings.is_empty() {
+            return Err("CTI GRAPH v1 cannot contain node bindings".into());
+        }
+        return Ok(());
+    }
+    if graph.graph_abi_version != CTI_GRAPH_PAYLOAD_VERSION_V2 {
+        return Err("unsupported CTI GRAPH binding version".into());
+    }
+
+    for node in graph.nodes.values() {
+        let Some(binding) = graph.bindings.get(&node.id) else {
+            if node.kind == CtiNodeKind::Fail {
+                continue;
+            }
+            return Err(format!("CTI GRAPH v2 node {} has no execution binding", node.id));
+        };
+        for slot in [binding.input_slot, binding.output_slot] {
+            if slot != CTI_NO_SLOT && slot as usize >= slot_count {
+                return Err(format!(
+                    "CTI GRAPH node {} references out-of-range Slot {slot}",
+                    node.id
+                ));
+            }
+        }
+        if binding.capability_slot != CTI_NO_SLOT
+            && binding.capability_slot as usize >= capability_count
+        {
+            return Err(format!(
+                "CTI GRAPH node {} references missing capability slot {}",
+                node.id, binding.capability_slot
+            ));
+        }
+
+        let no_artifact = binding.artifact_index == CTI_NO_ARTIFACT;
+        let no_capability = binding.capability_slot == CTI_NO_SLOT;
+        let no_cleanup = binding.cleanup_scope == CTI_NO_CLEANUP_SCOPE;
+        let valid = match node.kind {
+            CtiNodeKind::WasmBlock => {
+                !no_artifact
+                    && binding.entry_oid == 0
+                    && no_capability
+                    && binding.input_slot != CTI_NO_SLOT
+                    && binding.output_slot != CTI_NO_SLOT
+                    && no_cleanup
+            }
+            CtiNodeKind::ServiceCall => {
+                no_artifact
+                    && (30_458..=u16::MAX).contains(&binding.entry_oid)
+                    && no_capability
+                    && binding.input_slot != CTI_NO_SLOT
+                    && binding.output_slot != CTI_NO_SLOT
+                    && no_cleanup
+            }
+            CtiNodeKind::QuickDb => {
+                no_artifact
+                    && binding.entry_oid == 0
+                    && no_capability
+                    && binding.input_slot != CTI_NO_SLOT
+                    && binding.output_slot != CTI_NO_SLOT
+                    && no_cleanup
+            }
+            CtiNodeKind::CapabilityCall => {
+                no_artifact
+                    && binding.entry_oid == 0
+                    && !no_capability
+                    && binding.input_slot != CTI_NO_SLOT
+                    && binding.output_slot != CTI_NO_SLOT
+                    && no_cleanup
+            }
+            CtiNodeKind::Condition => {
+                no_artifact
+                    && binding.entry_oid == 0
+                    && no_capability
+                    && binding.input_slot != CTI_NO_SLOT
+                    && binding.output_slot != CTI_NO_SLOT
+                    && no_cleanup
+            }
+            CtiNodeKind::Return => {
+                no_artifact
+                    && binding.entry_oid == 0
+                    && no_capability
+                    && binding.input_slot != CTI_NO_SLOT
+                    && binding.output_slot == CTI_NO_SLOT
+                    && no_cleanup
+            }
+            CtiNodeKind::Cleanup => {
+                no_artifact
+                    && binding.entry_oid == 0
+                    && no_capability
+                    && no_cleanup == false
+            }
+            CtiNodeKind::Fail => false,
+        };
+        if !valid {
+            return Err(format!(
+                "CTI GRAPH node {} has an invalid binding for {:?}",
+                node.id, node.kind
+            ));
+        }
+    }
+    if graph.bindings.keys().any(|id| !graph.nodes.contains_key(id)) {
+        return Err("CTI GRAPH contains a binding for an unknown node".into());
+    }
+    Ok(())
+}
+
+fn read_slot_bytes(
+    slots: &SlotTable,
+    arena: &TaskArena,
+    index: u16,
+) -> Result<Vec<u8>, String> {
+    let slot = slots.get(index as usize).map_err(|error| error.to_string())?;
+    let reference = slot
+        .arena_ref()
+        .ok_or_else(|| format!("CTI input Slot {index} is not arena-backed"))?;
+    arena
+        .get(reference)
+        .map(|bytes| bytes.to_vec())
+        .map_err(|error| error.to_string())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TaskNodeState {
     Pending,
