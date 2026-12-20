@@ -458,6 +458,7 @@ pub fn discover_container_tasks(
                 },
                 image,
                 &linked,
+                &native_selection.native_services,
                 &texts,
             )?);
         }
