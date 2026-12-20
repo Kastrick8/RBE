@@ -1373,7 +1373,8 @@ fn handle_connection(
                     Response::Error {
                         request_id: Some(request.request_id),
                         code: "NOT_FOUND".into(),
-                        message: "CTI graph execution is unknown or its retained result expired".into(),
+                        message: "CTI graph execution is unknown or its retained result expired"
+                            .into(),
                     }
                 } else {
                     match runtime.wait_for_result(&request.execution_id, timeout) {
