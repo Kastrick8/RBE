@@ -110,8 +110,7 @@ pub fn adapt_oid_record(
                 let offset = relocation.offset as usize;
                 match record.target.arch.as_str() {
                     "x86_64"
-                        if offset > 0
-                            && record.machine_code.get(offset - 1) == Some(&0xE8) =>
+                        if offset > 0 && record.machine_code.get(offset - 1) == Some(&0xE8) =>
                     {
                         AssemblyRelocationKind::Rel32ToOid {
                             target_oid: relocation.target_oid,
