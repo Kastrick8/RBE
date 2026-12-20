@@ -760,19 +760,13 @@ fn resolve_container_task(
 }
 
 // Convert compiler capability slots to the broker's frozen logical target names.
-fn compiled_capability_identity(
-    slot: &CompiledCapabilitySlot,
-) -> (CapabilityKind, String) {
+fn compiled_capability_identity(slot: &CompiledCapabilitySlot) -> (CapabilityKind, String) {
     match slot.kind {
-        CompiledCapabilityKind::PublicHttp => {
-            (CapabilityKind::Network, "public-http".to_string())
-        }
+        CompiledCapabilityKind::PublicHttp => (CapabilityKind::Network, "public-http".to_string()),
         CompiledCapabilityKind::Storage => {
             (CapabilityKind::Storage, format!("storage:{}", slot.owner))
         }
-        CompiledCapabilityKind::Video => {
-            (CapabilityKind::Video, format!("module:{}", slot.owner))
-        }
+        CompiledCapabilityKind::Video => (CapabilityKind::Video, format!("module:{}", slot.owner)),
         CompiledCapabilityKind::Service => {
             (CapabilityKind::Service, format!("service:{}", slot.owner))
         }
@@ -838,9 +832,8 @@ fn lower_cti_multi_input_for_wasm(input: &[u8]) -> Result<Vec<u8>, String> {
                     ("utf8", serde_json::Value::String(value))
                 }
                 container_ipc::SlotType::Object => {
-                    let value = serde_json::from_slice(&entry.bytes).map_err(|error| {
-                        format!("CTI object input is not valid JSON: {error}")
-                    })?;
+                    let value = serde_json::from_slice(&entry.bytes)
+                        .map_err(|error| format!("CTI object input is not valid JSON: {error}"))?;
                     ("object", value)
                 }
                 other => {
@@ -887,28 +880,23 @@ fn submit_compiled_task(
         .nodes
         .values()
         .any(|node| node.kind == container_ipc::CtiNodeKind::WasmBlock);
-    let (artifact_hash, wasm_artifact) = match CompiledTaskGraph::embedded_wasm(&task).map_err(fail)? {
-        Some(wasm) => (
-            hex::encode(container_ipc::cti_sha256(&wasm)),
-            Some(wasm),
-        ),
-        None if !has_wasm_nodes => {
-            let image_bytes = task
-                .image()
-                .encode()
-                .map_err(|error| ("TASK_IMAGE_INVALID", error.to_string()))?;
-            (
-                hex::encode(container_ipc::cti_sha256(&image_bytes)),
-                None,
-            )
-        }
-        None => {
-            return Err((
-                "TASK_CODE_UNAVAILABLE",
-                "CTI WASM nodes have no embedded executable artifact".into(),
-            ));
-        }
-    };
+    let (artifact_hash, wasm_artifact) =
+        match CompiledTaskGraph::embedded_wasm(&task).map_err(fail)? {
+            Some(wasm) => (hex::encode(container_ipc::cti_sha256(&wasm)), Some(wasm)),
+            None if !has_wasm_nodes => {
+                let image_bytes = task
+                    .image()
+                    .encode()
+                    .map_err(|error| ("TASK_IMAGE_INVALID", error.to_string()))?;
+                (hex::encode(container_ipc::cti_sha256(&image_bytes)), None)
+            }
+            None => {
+                return Err((
+                    "TASK_CODE_UNAVAILABLE",
+                    "CTI WASM nodes have no embedded executable artifact".into(),
+                ));
+            }
+        };
     let source_id = CompiledTaskGraph::root_source_id(&task).map_err(fail)?;
     let environment = match request.environment.as_str() {
         "general" => runtime.select_environment_profile(EnvironmentProfile::General),
@@ -2317,7 +2305,10 @@ mod cti_graph_execution_tests {
         let encoded = bundle.encode().unwrap();
         let lowered = lower_cti_multi_input_for_wasm(&encoded).unwrap();
         let value: serde_json::Value = serde_json::from_slice(&lowered).unwrap();
-        assert_eq!(value["cti_multi_input"], container_ipc::CTI_MULTI_INPUT_VERSION);
+        assert_eq!(
+            value["cti_multi_input"],
+            container_ipc::CTI_MULTI_INPUT_VERSION
+        );
         assert_eq!(value["sources"][0]["source_node"], 2);
         assert_eq!(value["sources"][0]["slot_type"], "utf8");
         assert_eq!(value["sources"][0]["value"], "hello");
