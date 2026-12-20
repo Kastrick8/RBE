@@ -260,11 +260,12 @@ fn emit_linked_call(
     let mut code = Vec::new();
     match (target.arch.as_str(), target.abi.as_str()) {
         ("x86_64", "msvc" | "gnu" | "musl") => {
+            let windows_abi = target.os == "windows" || target.abi == "msvc";
             if let Some(value) = boolean_argument {
-                code.push(if target.abi == "msvc" { 0xB9 } else { 0xBF });
+                code.push(if windows_abi { 0xB9 } else { 0xBF });
                 code.extend_from_slice(&(if value { 1u32 } else { 0u32 }).to_le_bytes());
             }
-            if target.abi == "msvc" {
+            if windows_abi {
                 code.extend_from_slice(&[0x48, 0x83, 0xEC, 0x28]);
             } else {
                 code.extend_from_slice(&[0x48, 0x83, 0xEC, 0x08]);
@@ -272,7 +273,7 @@ fn emit_linked_call(
             code.push(0xE8);
             let offset = code.len() as u32;
             code.extend_from_slice(&[0, 0, 0, 0]);
-            if target.abi == "msvc" {
+            if windows_abi {
                 code.extend_from_slice(&[0x48, 0x83, 0xC4, 0x28]);
             } else {
                 code.extend_from_slice(&[0x48, 0x83, 0xC4, 0x08]);
