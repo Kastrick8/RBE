@@ -579,8 +579,10 @@ mod tests {
     #[test]
     fn reachable_private_service_helper_is_materialized_and_called() {
         let helper_id = "service_demo_function_helper";
-        let mut helper_symbol = symbol(helper_id, LinkedRelKind::Function);
-        let mut linked = discovery(&[("run", "service_demo_run")], vec![helper_symbol.clone()]);
+        let mut linked = discovery(
+            &[("run", "service_demo_run")],
+            vec![symbol(helper_id, LinkedRelKind::Function)],
+        );
         linked
             .service_functions
             .insert("demo".into(), BTreeMap::from([("helper".into(), helper_id.into())]));
@@ -591,7 +593,6 @@ mod tests {
             .unwrap();
         caller.required_symbols.insert(helper_id.into());
 
-        helper_symbol.required_symbols.clear();
         let caller_function = FunctionDef {
             name: "run".into(),
             params: Vec::new(),
