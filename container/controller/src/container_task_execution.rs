@@ -863,12 +863,12 @@ impl TaskExecution {
             };
             if let Some((interruption, id)) = interrupted_id {
                 self.interruption_routed = true;
-                let node = &self.graph.nodes[&id];
+                let node = self.graph.nodes[&id].clone();
                 self.failure
                     .get_or_insert_with(|| interruption.message().to_string());
                 self.finish_node(id, TaskNodeState::Interrupted)?;
                 self.release_dependents(id)?;
-                if let Some(target) = interruption.edge(node) {
+                if let Some(target) = interruption.edge(&node) {
                     self.arm(target);
                 } else {
                     return Err(self
