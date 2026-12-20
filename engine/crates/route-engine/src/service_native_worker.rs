@@ -17,8 +17,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::Value;
 use container_controller::{CompiledTaskGraph, LoadedTaskImage, TaskExecution};
+use serde_json::Value;
 use service_controller::{
     ServiceExecutionError, ServiceExecutionFuture, ServiceExecutor, ServiceLifecycle,
     ServiceLifecycleFuture,
@@ -430,19 +430,21 @@ impl NativeServiceExecutor {
     /// This is the entry point used by OID-based CTI ServiceCall adapters.
     /// The current machine-code ABI remains zero-argument Boolean; unsupported
     /// argument shapes fail before entering executable memory.
-    pub fn call_oid(
-        &self,
-        oid: u16,
-        args: Vec<Value>,
-    ) -> Result<Value, ServiceExecutionError> {
+    pub fn call_oid(&self, oid: u16, args: Vec<Value>) -> Result<Value, ServiceExecutionError> {
         if !args.is_empty() {
             return Err(ServiceExecutionError::new(
                 "SVC4100",
-                format!("native OID {oid} uses the zero-argument ABI, received {} argument(s)", args.len()),
+                format!(
+                    "native OID {oid} uses the zero-argument ABI, received {} argument(s)",
+                    args.len()
+                ),
             ));
         }
         let entry = self.bootstrap.export_by_oid(oid).ok_or_else(|| {
-            ServiceExecutionError::new("SVC4101", format!("unknown native Service export OID {oid}"))
+            ServiceExecutionError::new(
+                "SVC4101",
+                format!("unknown native Service export OID {oid}"),
+            )
         })?;
         self.image
             .call_bool(entry.entry_offset)
@@ -481,14 +483,18 @@ impl NativeServiceExecutor {
             .bindings
             .iter()
             .filter_map(|(&node_id, binding)| {
-                (execution.graph.nodes.get(&node_id)?.kind == container_ipc::CtiNodeKind::ServiceCall)
+                (execution.graph.nodes.get(&node_id)?.kind
+                    == container_ipc::CtiNodeKind::ServiceCall)
                     .then_some((node_id, binding.entry_oid))
             })
             .collect::<BTreeMap<_, _>>();
 
         execution.run(cancelled, |node, _task, node_input| {
             if node.kind != container_ipc::CtiNodeKind::ServiceCall {
-                return Err(format!("unsupported native Service CTI node {:?}", node.kind));
+                return Err(format!(
+                    "unsupported native Service CTI node {:?}",
+                    node.kind
+                ));
             }
             if !node_input.is_empty() {
                 return Err("native Service CTI entry uses the zero-argument ABI".into());
@@ -497,7 +503,9 @@ impl NativeServiceExecutor {
                 .get(&node.id)
                 .copied()
                 .ok_or_else(|| format!("native Service CTI node {} has no entry OID", node.id))?;
-            let value = self.call_oid(oid, Vec::new()).map_err(|error| error.to_string())?;
+            let value = self
+                .call_oid(oid, Vec::new())
+                .map_err(|error| error.to_string())?;
             serde_json::to_vec(&value)
                 .map_err(|error| format!("serialize native Service CTI result: {error}"))
         })
@@ -1541,7 +1549,9 @@ mod tests {
             Value::Bool(true)
         );
         assert!(executor.call_oid(REL_OID_START + 1, Vec::new()).is_err());
-        assert!(executor.call_oid(REL_OID_START, vec![Value::Bool(true)]).is_err());
+        assert!(executor
+            .call_oid(REL_OID_START, vec![Value::Bool(true)])
+            .is_err());
     }
 
     #[cfg(all(target_arch = "x86_64", any(unix, windows)))]
