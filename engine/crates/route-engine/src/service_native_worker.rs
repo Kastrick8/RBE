@@ -137,6 +137,11 @@ pub fn verify_native_service_worker_bootstrap(
         )));
     }
 
+    if bootstrap.oid_index_generation == 0 {
+        return Err(invalid(
+            "native Service worker bootstrap has a zero OID index generation".into(),
+        ));
+    }
     validate_sha256("service plan", &bootstrap.plan_hash)?;
     validate_sha256("service assembly", &bootstrap.assembly_hash)?;
     validate_identity("native target fingerprint", &bootstrap.target_fingerprint)?;
@@ -219,6 +224,11 @@ pub fn verify_native_service_worker_bootstrap(
         )));
     }
 
+    let entry_alignment = if OidTarget::current().arch == "aarch64" {
+        4
+    } else {
+        1
+    };
     let mut seen_oids = BTreeSet::new();
     let mut seen_offsets = BTreeSet::new();
     let exports = verify_entries(
@@ -226,6 +236,7 @@ pub fn verify_native_service_worker_bootstrap(
         "export",
         &bootstrap.exports,
         decoded.payload.len(),
+        entry_alignment,
         &mut seen_oids,
         &mut seen_offsets,
     )?;
@@ -234,6 +245,7 @@ pub fn verify_native_service_worker_bootstrap(
         "lifecycle",
         &bootstrap.lifecycle,
         decoded.payload.len(),
+        entry_alignment,
         &mut seen_oids,
         &mut seen_offsets,
     )?;
@@ -262,6 +274,7 @@ fn verify_entries(
     label: &str,
     entries: &BTreeMap<String, NativeServiceWorkerBootstrapEntry>,
     payload_len: usize,
+    entry_alignment: usize,
     seen_oids: &mut BTreeSet<u16>,
     seen_offsets: &mut BTreeSet<usize>,
 ) -> Result<BTreeMap<String, VerifiedNativeServiceWorkerEntry>, NativeServiceWorkerBootstrapError> {
@@ -290,6 +303,11 @@ fn verify_entries(
         if entry_offset >= payload_len {
             return Err(invalid(format!(
                 "native Service {source_id} {label} {name:?} offset {entry_offset} is outside decoded payload length {payload_len}"
+            )));
+        }
+        if entry_alignment == 0 || entry_offset % entry_alignment != 0 {
+            return Err(invalid(format!(
+                "native Service {source_id} {label} {name:?} offset {entry_offset} is not aligned to {entry_alignment} bytes"
             )));
         }
         if !seen_offsets.insert(entry_offset) {
@@ -912,6 +930,42 @@ mod tests {
             verified.lifecycle("start").unwrap().entry_offset,
             usize::try_from(fixture.lifecycle_offset).unwrap()
         );
+    }
+
+    #[test]
+    fn rejects_zero_oid_index_generation() {
+        let mut fixture = fixture();
+        fixture.bootstrap.oid_index_generation = 0;
+        let error = verify_native_service_worker_bootstrap(
+            fixture.bootstrap.clone(),
+            "image-b",
+            &fixture.source_id,
+        )
+        .unwrap_err();
+        assert!(error.message().contains("zero OID index generation"));
+    }
+
+    #[test]
+    fn rejects_unaligned_aarch64_dispatch_entries() {
+        let fixture = fixture();
+        let entries = BTreeMap::from([(
+            "run".to_string(),
+            NativeServiceWorkerBootstrapEntry {
+                oid: REL_OID_START,
+                entry_offset: 1,
+            },
+        )]);
+        let error = verify_entries(
+            &fixture.source_id,
+            "export",
+            &entries,
+            16,
+            4,
+            &mut BTreeSet::new(),
+            &mut BTreeSet::new(),
+        )
+        .unwrap_err();
+        assert!(error.message().contains("not aligned to 4 bytes"));
     }
 
     #[test]
