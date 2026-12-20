@@ -873,60 +873,63 @@ fn submit_compiled_task(
             let started = Instant::now();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 compiled.run(&cancelled, |node, _image, input| {
-                if node.kind != container_ipc::CtiNodeKind::WasmBlock {
-                    return Err(format!("unsupported CTI node kind {:?}", node.kind));
-                }
-                let inner_id = runtime
-                    .submit_with_policy(
-                        environment,
-                        artifact_hash.clone(),
-                        cost.clone(),
-                        ResourceLimits::default(),
-                        SandboxPolicy::default(),
-                        Some(provenance.clone()),
-                        0,
-                        input.to_vec(),
-                    )
-                    .to_string();
-                active_task_pins()
-                    .lock()
-                    .expect("CTI execution pin table poisoned")
-                    .insert(inner_id.clone(), (Arc::clone(&task), cost.clone(), input.len()));
+                    if node.kind != container_ipc::CtiNodeKind::WasmBlock {
+                        return Err(format!("unsupported CTI node kind {:?}", node.kind));
+                    }
+                    let inner_id = runtime
+                        .submit_with_policy(
+                            environment,
+                            artifact_hash.clone(),
+                            cost,
+                            ResourceLimits::default(),
+                            SandboxPolicy::default(),
+                            Some(provenance.clone()),
+                            0,
+                            input.to_vec(),
+                        )
+                        .to_string();
+                    active_task_pins()
+                        .lock()
+                        .expect("CTI execution pin table poisoned")
+                        .insert(inner_id.clone(), (Arc::clone(&task), cost, input.len()));
 
-                let dispatched_at = Instant::now();
-                loop {
-                    if cancelled.load(Ordering::Acquire) {
-                        runtime.cancel(&inner_id);
-                    }
-                    if let Some(outcome) =
-                        runtime.wait_for_result(&inner_id, Duration::from_millis(10))
-                    {
-                        if outcome.cancelled {
-                            return Err(outcome
-                                .error
-                                .unwrap_or_else(|| "execution cancelled".into()));
+                    let dispatched_at = Instant::now();
+                    loop {
+                        if cancelled.load(Ordering::Acquire) {
+                            runtime.cancel(&inner_id);
                         }
-                        if let Some(error) = outcome.error {
-                            return Err(error);
+                        if let Some(outcome) =
+                            runtime.wait_for_result(&inner_id, Duration::from_millis(10))
+                        {
+                            if outcome.cancelled {
+                                return Err(outcome
+                                    .error
+                                    .unwrap_or_else(|| "execution cancelled".into()));
+                            }
+                            if let Some(error) = outcome.error {
+                                return Err(error);
+                            }
+                            return Ok(outcome.output);
                         }
-                        return Ok(outcome.output);
-                    }
-                    if dispatched_at.elapsed() >= Duration::from_secs(60) {
-                        runtime.cancel(&inner_id);
-                        return Err("CTI WASM node exceeded its 60-second dispatch limit".into());
+                        if dispatched_at.elapsed() >= Duration::from_secs(60) {
+                            runtime.cancel(&inner_id);
+                            return Err(
+                                "CTI WASM node exceeded its 60-second dispatch limit".into(),
+                            );
+                        }
                     }
                 })
             }))
             .unwrap_or_else(|_| Err("CTI graph execution worker panicked".into()));
             let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-            let was_cancelled = state.cancelled.load(Ordering::Acquire);
+            let mut result_slot = state.result.lock().expect("CTI graph result poisoned");
             let outcome = CtiGraphOutcome {
                 output: result.as_ref().ok().cloned().unwrap_or_default(),
                 error: result.err(),
                 elapsed_ms,
-                cancelled: was_cancelled,
+                cancelled: state.cancelled.load(Ordering::Acquire),
             };
-            *state.result.lock().expect("CTI graph result poisoned") = Some(outcome);
+            *result_slot = Some(outcome);
         });
     if let Err(error) = spawn {
         graph_executions()
@@ -1447,12 +1450,8 @@ fn handle_connection(
                     message: "container control authentication failed".into(),
                 }
             } else if let Some(graph) = graph_execution(&request.execution_id) {
-                let is_live = graph
-                    .result
-                    .lock()
-                    .expect("CTI graph result poisoned")
-                    .is_none();
-                if is_live {
+                let mut result = graph.result.lock().expect("CTI graph result poisoned");
+                if result.is_none() {
                     graph.cancelled.store(true, Ordering::Release);
                     emit_event("task_graph_cancel", &request.execution_id);
                     Response::Cancelled {
