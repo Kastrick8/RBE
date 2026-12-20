@@ -480,6 +480,28 @@ impl ServiceExecutor for ServiceProgramExecutor {
         })
     }
 
+    fn quick_db_call<'a>(
+        &'a self,
+        operation: &'a str,
+        args: Vec<JsonValue>,
+    ) -> ServiceExecutionFuture<'a> {
+        Box::pin(async move {
+            self.host_capabilities
+                .ensure_initialized()
+                .map_err(service_error)?;
+            let args = args
+                .into_iter()
+                .map(json_to_value)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(service_error)?;
+            let value = self
+                .host_capabilities
+                .call_quick_db(None, operation, &args)
+                .map_err(service_error)?;
+            value_to_json(value).map_err(service_error)
+        })
+    }
+
     fn lifecycle<'a>(
         &'a self,
         phase: ServiceLifecycle,
