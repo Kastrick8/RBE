@@ -916,7 +916,9 @@ fn submit_compiled_task(
                         }
                         if dispatched_at.elapsed() >= Duration::from_secs(60) {
                             runtime.cancel(&inner_id);
-                            return Err("CTI WASM node exceeded its 60-second dispatch limit".into());
+                            return Err(
+                                "CTI WASM node exceeded its 60-second dispatch limit".into()
+                            );
                         }
                     }
                 })
@@ -1373,7 +1375,9 @@ fn handle_connection(
                             request_id: request.request_id,
                             execution_id: request.execution_id,
                             code: "EXECUTION_CANCELLED".into(),
-                            message: outcome.error.unwrap_or_else(|| "execution was cancelled".into()),
+                            message: outcome
+                                .error
+                                .unwrap_or_else(|| "execution was cancelled".into()),
                             elapsed_ms: outcome.elapsed_ms,
                         },
                         Some(outcome) if outcome.error.is_some() => Response::ExecutionFailed {
