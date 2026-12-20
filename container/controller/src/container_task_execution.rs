@@ -11,7 +11,10 @@ use container_ipc::container_task_image::{
     CtiNodeBinding, CTI_GRAPH_ABI_VERSION, CTI_GRAPH_ABI_VERSION_V1, CTI_NO_ARTIFACT,
     CTI_NO_CLEANUP_SCOPE, CTI_NO_SLOT,
 };
-use container_ipc::{CtiNodeKind, CtiSectionKind, Slot, SlotTable, SlotType, TaskArena};
+use container_ipc::{
+    CtiMultiInput, CtiMultiInputEntry, CtiNodeKind, CtiSectionKind, Slot, SlotTable, SlotType,
+    TaskArena,
+};
 
 use crate::{
     CompiledCapabilityKind, CompiledCapabilitySlot, CompiledCapabilityTable, LoadedTaskImage,
@@ -432,12 +435,13 @@ fn validate_graph_bindings(
         let no_artifact = binding.artifact_index == CTI_NO_ARTIFACT;
         let no_capability = binding.capability_slot == CTI_NO_SLOT;
         let no_cleanup = binding.cleanup_scope == CTI_NO_CLEANUP_SCOPE;
+        let has_input = binding.input_slot != CTI_NO_SLOT || node.dependencies.len() >= 2;
         let valid = match node.kind {
             CtiNodeKind::WasmBlock => {
                 !no_artifact
                     && binding.entry_oid == 0
                     && no_capability
-                    && binding.input_slot != CTI_NO_SLOT
+                    && has_input
                     && binding.output_slot != CTI_NO_SLOT
                     && no_cleanup
             }
@@ -445,7 +449,7 @@ fn validate_graph_bindings(
                 no_artifact
                     && ((30_458..=u16::MAX).contains(&binding.entry_oid) && no_capability
                         || binding.entry_oid == 0 && !no_capability)
-                    && binding.input_slot != CTI_NO_SLOT
+                    && has_input
                     && binding.output_slot != CTI_NO_SLOT
                     && no_cleanup
             }
@@ -453,7 +457,7 @@ fn validate_graph_bindings(
                 no_artifact
                     && binding.entry_oid == 0
                     && no_capability
-                    && binding.input_slot != CTI_NO_SLOT
+                    && has_input
                     && binding.output_slot != CTI_NO_SLOT
                     && no_cleanup
             }
@@ -461,7 +465,7 @@ fn validate_graph_bindings(
                 no_artifact
                     && binding.entry_oid == 0
                     && !no_capability
-                    && binding.input_slot != CTI_NO_SLOT
+                    && has_input
                     && binding.output_slot != CTI_NO_SLOT
                     && no_cleanup
             }
@@ -469,7 +473,7 @@ fn validate_graph_bindings(
                 no_artifact
                     && binding.entry_oid == 0
                     && no_capability
-                    && binding.input_slot != CTI_NO_SLOT
+                    && has_input
                     && binding.output_slot != CTI_NO_SLOT
                     && no_cleanup
             }
@@ -704,7 +708,41 @@ impl TaskExecution {
                 }
                 _kind => {
                     let input = match self.graph.bindings.get(&id) {
-                        Some(binding) if binding.input_slot == CTI_NO_SLOT => Vec::new(),
+                        Some(binding) if binding.input_slot == CTI_NO_SLOT => {
+                            if node.dependencies.len() < 2 {
+                                return Err(format!(
+                                    "CTI node {id} uses multi-input binding with fewer than two dependencies"
+                                ));
+                            }
+                            let mut entries = Vec::with_capacity(node.dependencies.len());
+                            for source_node in &node.dependencies {
+                                let source_binding = self.graph.bindings.get(source_node).ok_or_else(|| {
+                                    format!("CTI multi-input source node {source_node} has no binding")
+                                })?;
+                                if source_binding.output_slot == CTI_NO_SLOT {
+                                    return Err(format!(
+                                        "CTI multi-input source node {source_node} has no output Slot"
+                                    ));
+                                }
+                                let source_slot = self
+                                    .slots
+                                    .get(source_binding.output_slot as usize)
+                                    .map_err(|error| error.to_string())?;
+                                let bytes = read_slot_bytes(
+                                    &self.slots,
+                                    &self.arena,
+                                    source_binding.output_slot,
+                                )?;
+                                entries.push(CtiMultiInputEntry {
+                                    source_node: *source_node,
+                                    slot_type: source_slot.tag,
+                                    bytes,
+                                });
+                            }
+                            CtiMultiInput { entries }
+                                .encode()
+                                .map_err(|error| error.to_string())?
+                        }
                         Some(binding) => {
                             read_slot_bytes(&self.slots, &self.arena, binding.input_slot)?
                         }
@@ -1605,6 +1643,130 @@ mod interruption_tests {
             TaskExecution::new(task, b"", Duration::from_secs(1)).expect("valid test CTI");
         assert!(execution.is_supported_host_graph());
         assert!(execution.is_supported_wasm_graph());
+    }
+
+    fn task_with_multi_input_join() -> Arc<LoadedTaskImage> {
+        let mut graph = Vec::new();
+        graph.extend_from_slice(&CTI_GRAPH_ABI_VERSION.to_be_bytes());
+        graph.extend_from_slice(&0u16.to_be_bytes());
+        graph.extend_from_slice(&0u32.to_be_bytes());
+        graph.extend_from_slice(&5u32.to_be_bytes());
+
+        let mut write_node = |id: u32,
+                              kind: CtiNodeKind,
+                              dependencies: &[u32],
+                              success: Option<u32>,
+                              binding: Option<CtiNodeBinding>| {
+            graph.extend_from_slice(&id.to_be_bytes());
+            graph.extend_from_slice(&(kind as u16).to_be_bytes());
+            graph.extend_from_slice(&(dependencies.len() as u16).to_be_bytes());
+            graph.extend_from_slice(&success.unwrap_or(NO_EDGE).to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            for dependency in dependencies {
+                graph.extend_from_slice(&dependency.to_be_bytes());
+            }
+            match binding {
+                Some(binding) => {
+                    graph.push(1);
+                    graph.push(0);
+                    graph.extend_from_slice(&binding.artifact_index.to_be_bytes());
+                    graph.extend_from_slice(&binding.entry_oid.to_be_bytes());
+                    graph.extend_from_slice(&binding.capability_slot.to_be_bytes());
+                    graph.extend_from_slice(&binding.input_slot.to_be_bytes());
+                    graph.extend_from_slice(&binding.output_slot.to_be_bytes());
+                    graph.extend_from_slice(&0u16.to_be_bytes());
+                    graph.extend_from_slice(&binding.cleanup_scope.to_be_bytes());
+                }
+                None => graph.extend_from_slice(&[0; 18]),
+            }
+        };
+        write_node(0, CtiNodeKind::WasmBlock, &[], None, Some(CtiNodeBinding::wasm(0, 0, 1)));
+        write_node(1, CtiNodeKind::WasmBlock, &[0], None, Some(CtiNodeBinding::wasm(0, 1, 2)));
+        write_node(2, CtiNodeKind::WasmBlock, &[0], None, Some(CtiNodeBinding::wasm(0, 1, 3)));
+        write_node(
+            3,
+            CtiNodeKind::WasmBlock,
+            &[1, 2],
+            Some(4),
+            Some(CtiNodeBinding::wasm(0, CTI_NO_SLOT, 4)),
+        );
+        write_node(4, CtiNodeKind::Return, &[3], None, Some(CtiNodeBinding::return_from(4)));
+
+        let layout = [
+            CTI_PAYLOAD_VERSION.to_be_bytes().as_slice(),
+            0u16.to_be_bytes().as_slice(),
+            1024u32.to_be_bytes().as_slice(),
+            5u16.to_be_bytes().as_slice(),
+            0u16.to_be_bytes().as_slice(),
+        ]
+        .concat();
+        let resource_policy = [
+            CTI_PAYLOAD_VERSION.to_be_bytes().as_slice(),
+            0u16.to_be_bytes().as_slice(),
+            1024u32.to_be_bytes().as_slice(),
+            0u32.to_be_bytes().as_slice(),
+            0u64.to_be_bytes().as_slice(),
+        ]
+        .concat();
+        Arc::new(LoadedTaskImage::from_test_image(
+            container_ipc::ContainerTaskImage {
+                header: CtiHeaderV1 {
+                    flags: 0,
+                    task_oid: 1,
+                    capability_abi: 1,
+                    entry_node: 0,
+                    target_id: 0,
+                    runtime_image_sha256: [0; 32],
+                    task_semantic_sha256: [0; 32],
+                },
+                sections: vec![
+                    CtiSection::required(CtiSectionKind::Graph, graph),
+                    CtiSection::required(
+                        CtiSectionKind::Capabilities,
+                        [CTI_PAYLOAD_VERSION.to_be_bytes(), 0u16.to_be_bytes()].concat(),
+                    ),
+                    CtiSection::required(CtiSectionKind::SlotLayout, layout),
+                    CtiSection::required(CtiSectionKind::ResourcePolicy, resource_policy),
+                ],
+            },
+        ))
+    }
+
+    #[test]
+    fn multi_parent_join_receives_a_versioned_source_typed_bundle() {
+        let task = task_with_multi_input_join();
+        let mut execution =
+            TaskExecution::new(task, b"", Duration::from_secs(1)).expect("valid join CTI");
+        let output = execution
+            .run(&AtomicBool::new(false), |node, _, input| match node.id {
+                0 => Ok(b"root".to_vec()),
+                1 => Ok(b"left".to_vec()),
+                2 => Ok(b"right".to_vec()),
+                3 => {
+                    let bundle = CtiMultiInput::decode(input).map_err(|error| error.to_string())?;
+                    assert_eq!(
+                        bundle.entries,
+                        vec![
+                            CtiMultiInputEntry {
+                                source_node: 1,
+                                slot_type: SlotType::Bytes,
+                                bytes: b"left".to_vec(),
+                            },
+                            CtiMultiInputEntry {
+                                source_node: 2,
+                                slot_type: SlotType::Bytes,
+                                bytes: b"right".to_vec(),
+                            },
+                        ]
+                    );
+                    Ok(b"joined".to_vec())
+                }
+                other => Err(format!("unexpected node {other}")),
+            })
+            .unwrap();
+        assert_eq!(output, b"joined");
     }
 
     fn task_with_bound_wasm_chain() -> Arc<LoadedTaskImage> {
