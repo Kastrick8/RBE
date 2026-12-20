@@ -845,12 +845,21 @@ fn submit_compiled_task(
         .nodes
         .values()
         .any(|node| node.kind == container_ipc::CtiNodeKind::WasmBlock);
-    let artifact = match CompiledTaskGraph::embedded_wasm(&task).map_err(fail)? {
-        Some(wasm) => wasm,
-        None if !has_wasm_nodes => task
-            .image()
-            .encode()
-            .map_err(|error| ("TASK_IMAGE_INVALID", error.to_string()))?,
+    let (artifact_hash, wasm_artifact) = match CompiledTaskGraph::embedded_wasm(&task).map_err(fail)? {
+        Some(wasm) => (
+            hex::encode(container_ipc::cti_sha256(&wasm)),
+            Some(wasm),
+        ),
+        None if !has_wasm_nodes => {
+            let image_bytes = task
+                .image()
+                .encode()
+                .map_err(|error| ("TASK_IMAGE_INVALID", error.to_string()))?;
+            (
+                hex::encode(container_ipc::cti_sha256(&image_bytes)),
+                None,
+            )
+        }
         None => {
             return Err((
                 "TASK_CODE_UNAVAILABLE",
@@ -858,7 +867,6 @@ fn submit_compiled_task(
             ));
         }
     };
-    let artifact_hash = hex::encode(container_ipc::cti_sha256(&artifact));
     let source_id = CompiledTaskGraph::root_source_id(&task).map_err(fail)?;
     let environment = match request.environment.as_str() {
         "general" => runtime.select_environment_profile(EnvironmentProfile::General),
@@ -872,9 +880,11 @@ fn submit_compiled_task(
     let exact_environment = environment.to_string();
     let generation = runtime.environment_generation(environment);
 
-    runtime
-        .register_artifact(&artifact_hash, &artifact)
-        .map_err(|e| ("TASK_CODE_INVALID", e))?;
+    if let Some(wasm) = wasm_artifact.as_deref() {
+        runtime
+            .register_artifact(&artifact_hash, wasm)
+            .map_err(|e| ("TASK_CODE_INVALID", e))?;
+    }
     broker
         .register_artifact_binding(
             &request.runtime_image,
