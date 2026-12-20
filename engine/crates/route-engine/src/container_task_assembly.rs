@@ -454,7 +454,7 @@ fn lower_sections(
             CtiSectionKind::OidTable,
             encode_oid_table(task_oid, &required_oids)?,
         ),
-        CtiSection::required(CtiSectionKind::Graph, encode_graph(task)?),
+        CtiSection::required(CtiSectionKind::Graph, encode_graph(task, symbol_bindings)?),
         CtiSection::required(CtiSectionKind::SlotLayout, encode_slot_layout()),
         CtiSection::required(CtiSectionKind::Capabilities, encode_capabilities(task)?),
         CtiSection::required(CtiSectionKind::Code, encode_code(task, image)?),
@@ -496,7 +496,10 @@ fn encode_oid_table(
     Ok(out)
 }
 
-fn encode_graph(task: &ContainerTaskPlan) -> Result<Vec<u8>, ContainerTaskAssemblyError> {
+fn encode_graph(
+    task: &ContainerTaskPlan,
+    oid_bindings: &BTreeMap<String, u16>,
+) -> Result<Vec<u8>, ContainerTaskAssemblyError> {
     let mut nodes = task.graph.nodes.clone();
     nodes.sort_by_key(|node| node.id);
     if nodes.windows(2).any(|pair| pair[0].id == pair[1].id) {
@@ -567,7 +570,15 @@ fn encode_graph(task: &ContainerTaskPlan) -> Result<Vec<u8>, ContainerTaskAssemb
             push_u32(&mut out, dependency);
         }
         match node.binding {
-            Some(binding) => {
+            Some(mut binding) => {
+                if let Some(symbol) = node.entry_oid_symbol.as_deref() {
+                    binding.entry_oid = oid_bindings.get(symbol).copied().ok_or_else(|| {
+                        ContainerTaskAssemblyError::InvalidTask(format!(
+                            "Task {:?} node {} references unbound Service OID symbol {:?}",
+                            task.canonical_id, node.id, symbol
+                        ))
+                    })?;
+                }
                 out.push(1);
                 out.push(0);
                 push_u16(&mut out, binding.artifact_index);
@@ -579,6 +590,12 @@ fn encode_graph(task: &ContainerTaskPlan) -> Result<Vec<u8>, ContainerTaskAssemb
                 push_u32(&mut out, binding.cleanup_scope);
             }
             None => {
+                if node.entry_oid_symbol.is_some() {
+                    return Err(ContainerTaskAssemblyError::InvalidTask(format!(
+                        "Task {:?} node {} has a Service OID symbol without a binding",
+                        task.canonical_id, node.id
+                    )));
+                }
                 out.push(0);
                 out.push(0);
                 for _ in 0..6 {
