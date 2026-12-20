@@ -106,15 +106,15 @@ impl ContainerTaskGraph {
     /// A Service export is an OID call, not a synthetic WASM block. Keep the
     /// canonical symbol here until Phase 3 has reconciled the authoritative OID
     /// index; assembly then writes the numeric OID into the GRAPH binding.
-    fn service_export(entry_oid_symbol: String) -> Self {
+    fn service_export(capability_slot: u16) -> Self {
         Self {
             entry_node: 0,
             nodes: vec![
                 ContainerTaskNode {
                     id: 0,
                     kind: CtiNodeKind::ServiceCall,
-                    binding: Some(CtiNodeBinding::service_oid(0, 0, 1)),
-                    entry_oid_symbol: Some(entry_oid_symbol),
+                    binding: Some(CtiNodeBinding::service_capability(capability_slot, 0, 1)),
+                    entry_oid_symbol: None,
                     dependencies: BTreeSet::new(),
                     success_edge: Some(1),
                     failure_edge: Some(2),
@@ -385,10 +385,8 @@ fn build_task(
     let required_oid_symbols = required_oid_symbols(image, &reachable, linked);
     let symbol_sha256s = symbol_hashes(image, &reachable)?;
     let source_sha256s = source_provenance_hashes(image, &reachable_sources, texts)?;
-    let capability_slots = capability_slots(image, &reachable_sources)?;
-    let boundary_hints = boundary_hints(image, &reachable_sources, &capability_slots);
+    let mut capability_slots = capability_slots(image, &reachable_sources)?;
     let (source_files, source_map) = build_source_map(image, &reachable, texts)?;
-    let log_events = build_log_dictionary(&canonical_id, &source_map, &boundary_hints)?;
     let graph = match kind {
         ContainerTaskKind::RouteMethod => ContainerTaskGraph::conservative(),
         ContainerTaskKind::ServiceExport => {
@@ -408,9 +406,22 @@ fn build_task(
                     canonical_id, linked_symbol.kind
                 )));
             }
-            ContainerTaskGraph::service_export(symbol)
+            let capability_slot = u16::try_from(capability_slots.len())
+                .map_err(|_| err("Container Task capability-slot space exhausted"))?;
+            capability_slots.push(ContainerTaskCapabilitySlot {
+                slot: capability_slot,
+                requirement: RuntimeCapabilityRequirement::Service {
+                    service: manifest.logical_name.clone(),
+                    operation: format!("oid-symbol:{symbol}"),
+                },
+                node_kind: CtiNodeKind::ServiceCall,
+                sources: BTreeSet::from([source.clone()]),
+            });
+            ContainerTaskGraph::service_export(capability_slot)
         }
     };
+    let boundary_hints = boundary_hints(image, &reachable_sources, &capability_slots);
+    let log_events = build_log_dictionary(&canonical_id, &source_map, &boundary_hints)?;
     let semantic_sha256 = task_semantic_hash(
         kind,
         &canonical_id,
@@ -524,16 +535,13 @@ mod tests {
     }
 
     #[test]
-    fn service_export_graph_uses_symbolic_service_oid_call() {
-        let graph = ContainerTaskGraph::service_export("service_auth_login".into());
+    fn service_export_graph_uses_brokered_service_oid_call() {
+        let graph = ContainerTaskGraph::service_export(3);
         assert_eq!(graph.nodes[0].kind, CtiNodeKind::ServiceCall);
-        assert_eq!(
-            graph.nodes[0].entry_oid_symbol.as_deref(),
-            Some("service_auth_login")
-        );
+        assert_eq!(graph.nodes[0].entry_oid_symbol, None);
         assert_eq!(
             graph.nodes[0].binding,
-            Some(CtiNodeBinding::service_oid(0, 0, 1))
+            Some(CtiNodeBinding::service_capability(3, 0, 1))
         );
         assert_eq!(graph.nodes[1].kind, CtiNodeKind::Return);
         assert_eq!(graph.nodes[2].kind, CtiNodeKind::Fail);
