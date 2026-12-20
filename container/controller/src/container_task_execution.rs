@@ -396,6 +396,9 @@ impl TaskExecution {
             .iter()
             .map(|(&id, node)| (id, node.dependencies.len()))
             .collect::<BTreeMap<_, _>>();
+        let deadline = Instant::now()
+            .checked_add(timeout)
+            .ok_or("CTI task deadline exceeds the platform time range")?;
         Ok(Self {
             task,
             graph,
@@ -408,7 +411,7 @@ impl TaskExecution {
             dependency_successors,
             output: input.to_vec(),
             failure: None,
-            deadline: Instant::now() + timeout,
+            deadline,
             interruption_routed: false,
         })
     }
@@ -993,6 +996,13 @@ mod interruption_tests {
             },
         );
         execution
+    }
+
+    #[test]
+    fn rejects_deadlines_outside_the_platform_time_range() {
+        let task = task_with_edges(None, None, None, CtiNodeKind::Return, false);
+        let result = TaskExecution::new(task, b"input", Duration::MAX);
+        assert!(result.is_err());
     }
 
     #[test]
