@@ -407,6 +407,10 @@ fn build_task(
                     canonical_id, linked_symbol.kind
                 )));
             }
+            // A ServiceExport CTI is only a brokered entry-point wrapper. The
+            // native Service process owns its own internal capability policy;
+            // do not leak the source's full requirement set into this wrapper.
+            capability_slots.clear();
             let capability_slot = u16::try_from(capability_slots.len())
                 .map_err(|_| err("Container Task capability-slot space exhausted"))?;
             capability_slots.push(ContainerTaskCapabilitySlot {
