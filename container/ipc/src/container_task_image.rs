@@ -760,6 +760,9 @@ impl TaskArena {
     }
 }
 
+pub const CTI_GRAPH_ABI_VERSION_V1: u16 = 1;
+pub const CTI_GRAPH_ABI_VERSION: u16 = 2;
+
 pub const CTI_NO_ARTIFACT: u16 = u16::MAX;
 pub const CTI_NO_SLOT: u16 = u16::MAX;
 pub const CTI_NO_CLEANUP_SCOPE: u32 = u32::MAX;
