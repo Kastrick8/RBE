@@ -22,19 +22,19 @@ use std::time::{Duration, Instant};
 
 use container_controller::{
     artifact_sha256_matches, CapabilityBroker, CompiledCapabilityKind, CompiledCapabilitySlot,
-    CompiledTaskGraph, ContainerTaskLoadError,
-    ContainerTaskLoader, EnvironmentId, EnvironmentProfile, EnvironmentRegistry,
-    ExecutionProvenance, LoadedTaskImage, Runtime, RuntimeConfig, RuntimeImageTaskRegistry,
-    TaskExecution, TaskExecutionProfileStore, TaskExecutionSample, TaskProfileKey, WorkCost,
+    CompiledTaskGraph, ContainerTaskLoadError, ContainerTaskLoader, EnvironmentId,
+    EnvironmentProfile, EnvironmentRegistry, ExecutionProvenance, LoadedTaskImage, Runtime,
+    RuntimeConfig, RuntimeImageTaskRegistry, TaskExecution, TaskExecutionProfileStore,
+    TaskExecutionSample, TaskProfileKey, WorkCost,
 };
 use container_execute::{CapabilityHost, ExecutionLimits, WasmExecutor};
 use container_ipc::{
     decode_request, read_frame, read_worker_capability_result, read_worker_input, write_frame,
-    CapabilityGrant, CapabilityKind,
-    write_worker_capability_call, write_worker_result, Request, Response, WorkerCapabilityCall,
-    WorkerCapabilityResult, WorkerResultFrame, CAPABILITY_ABI_VERSION, MAX_ARTIFACT_BYTES,
-    MAX_AWAIT_RESULT_MS, MAX_CAPABILITY_GRANTS_PER_MANIFEST, MAX_CAPABILITY_PAYLOAD_BYTES,
-    MAX_EXECUTION_INPUT_BYTES, MAX_EXECUTION_OUTPUT_BYTES, PROTOCOL_VERSION,
+    write_worker_capability_call, write_worker_result, CapabilityGrant, CapabilityKind, Request,
+    Response, WorkerCapabilityCall, WorkerCapabilityResult, WorkerResultFrame,
+    CAPABILITY_ABI_VERSION, MAX_ARTIFACT_BYTES, MAX_AWAIT_RESULT_MS,
+    MAX_CAPABILITY_GRANTS_PER_MANIFEST, MAX_CAPABILITY_PAYLOAD_BYTES, MAX_EXECUTION_INPUT_BYTES,
+    MAX_EXECUTION_OUTPUT_BYTES, PROTOCOL_VERSION,
 };
 use resource_limits::ResourceLimits;
 use sandbox_primitives::{install_restricted_seccomp, set_no_new_privileges, SandboxPolicy};
@@ -2144,7 +2144,6 @@ mod execute_task_phase4_tests {
 #[cfg(test)]
 mod cti_graph_execution_tests {
     use super::*;
-
 
     #[test]
     fn cti_capability_slots_lower_to_exact_grouped_controller_grants() {
