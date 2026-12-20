@@ -13,8 +13,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::Value;
+use container_controller::{CompiledTaskGraph, LoadedTaskImage, TaskExecution};
 use service_controller::{
     ServiceExecutionError, ServiceExecutionFuture, ServiceExecutor, ServiceLifecycle,
     ServiceLifecycleFuture,
@@ -444,6 +448,59 @@ impl NativeServiceExecutor {
             .call_bool(entry.entry_offset)
             .map(Value::Bool)
             .map_err(|error| ServiceExecutionError::new("SVC4100", error.to_string()))
+    }
+
+    /// Run the direct ServiceCall CTI emitted for one native Service export.
+    ///
+    /// The Task must be pinned to this exact Runtime Image and Service SourceId.
+    /// Its graph is validated before dispatch, and its numeric entry OID must
+    /// resolve to a public export in this verified native bootstrap. The current
+    /// native ABI still accepts only zero arguments and returns a Boolean.
+    pub fn execute_cti_task(
+        &self,
+        task: Arc<LoadedTaskImage>,
+        input: &[u8],
+        timeout: Duration,
+        cancelled: &AtomicBool,
+    ) -> Result<Vec<u8>, String> {
+        let runtime_image = hex::encode(task.runtime_image_sha256());
+        if runtime_image != self.bootstrap.runtime_image_id() {
+            return Err("native Service CTI Task targets a different Runtime Image".into());
+        }
+        let source_id = CompiledTaskGraph::root_source_id(&task)?;
+        if source_id != self.bootstrap.source_id().as_str() {
+            return Err("native Service CTI Task targets a different Service SourceId".into());
+        }
+
+        let mut execution = TaskExecution::new(task, input, timeout)?;
+        if !execution.is_supported_native_service_graph() {
+            return Err("CTI graph is not the supported direct native ServiceCall shape".into());
+        }
+        let entry_oids = execution
+            .graph
+            .bindings
+            .iter()
+            .filter_map(|(&node_id, binding)| {
+                (execution.graph.nodes.get(&node_id)?.kind == container_ipc::CtiNodeKind::ServiceCall)
+                    .then_some((node_id, binding.entry_oid))
+            })
+            .collect::<BTreeMap<_, _>>();
+
+        execution.run(cancelled, |node, _task, node_input| {
+            if node.kind != container_ipc::CtiNodeKind::ServiceCall {
+                return Err(format!("unsupported native Service CTI node {:?}", node.kind));
+            }
+            if !node_input.is_empty() {
+                return Err("native Service CTI entry uses the zero-argument ABI".into());
+            }
+            let oid = entry_oids
+                .get(&node.id)
+                .copied()
+                .ok_or_else(|| format!("native Service CTI node {} has no entry OID", node.id))?;
+            let value = self.call_oid(oid, Vec::new()).map_err(|error| error.to_string())?;
+            serde_json::to_vec(&value)
+                .map_err(|error| format!("serialize native Service CTI result: {error}"))
+        })
     }
 
     fn call_export(&self, function: &str) -> Result<Value, ServiceExecutionError> {
