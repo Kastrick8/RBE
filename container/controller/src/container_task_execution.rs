@@ -869,15 +869,16 @@ impl TaskExecution {
     /// binds the shared embedded artifact and its own input/output slots. This
     /// path does not infer Service, QuickDB, or capability authority.
     pub fn is_supported_wasm_graph(&self) -> bool {
-        if self.graph.graph_abi_version != CTI_GRAPH_PAYLOAD_VERSION_V2
-            || !self.capabilities.is_empty()
-        {
+        if self.graph.graph_abi_version != CTI_GRAPH_PAYLOAD_VERSION_V2 {
             return false;
         }
         let mut wasm_nodes = 0usize;
         for node in self.graph.nodes.values() {
             match node.kind {
                 CtiNodeKind::WasmBlock => {
+                    if node.dependencies.len() > 1 {
+                        return false;
+                    }
                     let Some(binding) = self.graph.bindings.get(&node.id) else {
                         return false;
                     };
@@ -893,6 +894,9 @@ impl TaskExecution {
                     wasm_nodes += 1;
                 }
                 CtiNodeKind::Return => {
+                    if node.dependencies.len() != 1 {
+                        return false;
+                    }
                     let Some(binding) = self.graph.bindings.get(&node.id) else {
                         return false;
                     };
