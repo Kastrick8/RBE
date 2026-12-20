@@ -952,7 +952,7 @@ fn submit_compiled_task(
         .spawn(move || {
             let started = Instant::now();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                compiled.run(&cancelled, |node, _image, input| {
+                compiled.run_parallel(&cancelled, 4, |node, _image, input| {
                     match node.kind {
                         container_ipc::CtiNodeKind::WasmBlock => {
                             let inner_id = runtime
