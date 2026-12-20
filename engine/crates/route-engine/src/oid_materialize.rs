@@ -506,6 +506,57 @@ mod tests {
     }
 
     #[test]
+    fn rel_materialization_rejects_stale_oid_and_symbol_identity() {
+        let desired = vec![LinkedRelSymbolSpec {
+            canonical_id: "module_demo_run".into(),
+            kind: LinkedRelKind::Function,
+            source_sha256: sha('a'),
+            required_symbols: BTreeSet::new(),
+            capabilities: BTreeSet::new(),
+        }];
+        let mut index = OidIndex::fresh();
+        let report = reconcile_rel_index(&mut index, &desired, &BTreeSet::new())
+            .expect("reconcile linked REL binding");
+
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock before UNIX epoch")
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("rbe-stale-rel-{}-{nonce}", std::process::id()));
+        let mut cache = OidCache::open_or_rebuild(&root).expect("open OID cache");
+        cache
+            .replace_index(index)
+            .expect("persist authoritative REL index");
+
+        let fragments = BTreeMap::from([(
+            "module_demo_run".to_string(),
+            NativeOidFragment::executable(vec![0xC3]),
+        )]);
+
+        let mut stale_oid = report.bindings.clone();
+        stale_oid.get_mut("module_demo_run").unwrap().oid += 1;
+        assert!(matches!(
+            materialize_rel_records(&cache, &stale_oid, &fragments),
+            Err(OidMaterializeError::StaleRelBinding { .. })
+        ));
+
+        let mut stale_identity = report.bindings.clone();
+        stale_identity
+            .get_mut("module_demo_run")
+            .unwrap()
+            .identity_sha256 = sha('0');
+        assert!(matches!(
+            materialize_rel_records(&cache, &stale_identity, &fragments),
+            Err(OidMaterializeError::StaleRelBinding { .. })
+        ));
+
+        materialize_rel_records(&cache, &report.bindings, &fragments)
+            .expect("current linked binding materializes");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn fragment_constructor_defaults_to_current_native_shape() {
         let fragment = NativeOidFragment::executable(vec![0xC3]);
         assert_eq!(fragment.alignment, 1);
