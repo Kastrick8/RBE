@@ -20,20 +20,21 @@ OID record validation and the Service OID adapter currently recognize:
 
 - `REL32_TO_OID`: a four-byte relative OID target patch, only when the target OID is in the record's declared dependency closure.
 - `ABS64_TO_DATA`: an eight-byte service-data-base patch using the v1 data-base marker.
-- `CALL_TARGET`, `CONST_ADDRESS`, and `JUMP_TABLE`: rejected by the Service adapter because v1 does not define sufficient target-specific semantics.
+- `CALL_TARGET`: now accepted for the x86_64 `E8 rel32` instruction form only. The relocation must point at the four-byte displacement, its target must be in the record's declared dependency set, and the adapter rejects any other opcode/architecture. It is translated into the assembler's pinned-OID relative relocation.
+- `CONST_ADDRESS` and `JUMP_TABLE`: still rejected because v1 does not define sufficient target-specific semantics.
 
 Patch bounds, overlap, target membership, entry bounds, and target identity are validated before assembly. Unsupported relocation classes must remain hard failures or explicit evaluator fallback; never reinterpret them as a different patch kind.
 
 ## Required work before linked calls can lower natively
 
-A linked-call implementation needs a versioned, target-specific contract for:
+The current adapter now recognizes the x86_64 near-call encoding, but the compiler does not yet emit linked-call fragments. Completing compiler lowering still needs:
 
 1. **Call ABI:** argument and return-value classification, register/stack assignment, stack alignment, caller/callee-saved registers, and unwind/exception behavior.
-2. **Call-site encoding:** exact instruction template and patch location for each supported target. A generic `REL32_TO_OID` data patch is not automatically a valid function call.
+2. **Call-site encoding:** exact instruction template and patch location for each supported target. The implemented adapter accepts only `E8` followed by a four-byte displacement on x86_64; AArch64 call-site encoding is not implemented.
 3. **Dependency closure:** every target must be a materialized callable OID in the same pinned generation, and every relocation target must be declared in the source record's dependency set.
 4. **Service-local dispatch:** internal calls must not escape the assembled Service payload or cross into another Service's private address space.
 5. **Failure semantics:** native calls must preserve REL error/return behavior; unsupported callees must force whole-Service evaluator fallback rather than creating a mixed table with unresolved native edges.
-6. **Verification:** assembler tests for forward/backward calls, addends, out-of-range displacements, alignment, duplicate/overlapping patches, missing targets, and target ABI mismatch; worker tests must execute the emitted call chain.
+6. **Verification:** adapter and assembler tests for valid/invalid x86_64 call opcodes, forward/backward calls, addends, out-of-range displacements, alignment, duplicate/overlapping patches, missing targets, and target ABI mismatch; worker tests must execute the emitted call chain.
 
 ## Lifecycle and parameter marshalling
 
