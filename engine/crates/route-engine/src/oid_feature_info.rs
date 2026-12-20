@@ -13,9 +13,8 @@ use atomic_io::AtomicIo;
 use serde::{Deserialize, Serialize};
 
 use crate::service_oid::{
-    OidCache, OidIndex, OID_PACKAGE_END, OID_PACKAGE_START,
-    OID_REL_END, OID_REL_START, OID_RBE_CORE_END, OID_RBE_CORE_START,
-    OID_RBE_RESERVED_END, OID_RBE_RESERVED_START,
+    OidCache, OidIndex, OID_PACKAGE_END, OID_PACKAGE_START, OID_RBE_CORE_END, OID_RBE_CORE_START,
+    OID_RBE_RESERVED_END, OID_RBE_RESERVED_START, OID_REL_END, OID_REL_START,
 };
 
 pub const OID_FEATURE_INFO_SCHEMA_VERSION: u16 = 1;
@@ -202,7 +201,10 @@ pub fn write_feature_info(cache: &OidCache) -> Result<OidFeatureInfo, OidFeature
         last_observed_at_unix_ms: observed,
         fixed_slot_classes: BTreeMap::from([
             ("Done".into(), 1),
-            ("RbeCore".into(), u64::from(OID_RBE_CORE_END - OID_RBE_CORE_START) + 1),
+            (
+                "RbeCore".into(),
+                u64::from(OID_RBE_CORE_END - OID_RBE_CORE_START) + 1,
+            ),
             (
                 "RbeReserved".into(),
                 u64::from(OID_RBE_RESERVED_END - OID_RBE_RESERVED_START) + 1,
