@@ -449,6 +449,7 @@ mod tests {
                     id: 0,
                     kind: engine_core::CtiNodeKind::WasmBlock,
                     binding: Some(binding),
+                    entry_oid_symbol: None,
                     dependencies: BTreeSet::new(),
                     success_edge: None,
                     failure_edge: None,
