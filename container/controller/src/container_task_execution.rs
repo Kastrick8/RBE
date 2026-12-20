@@ -631,6 +631,49 @@ impl TaskExecution {
         self.capabilities.slots()
     }
 
+    fn execute_condition_node(&mut self, node: &TaskGraphNode) -> Result<(), String> {
+        let input = self.input_for_node(node)?;
+        let condition = match std::str::from_utf8(&input)
+            .map(str::trim)
+            .map_err(|_| "CTI CONDITION input is not valid UTF-8".to_string())
+            .and_then(|value| match value {
+                "true" => Ok(true),
+                "false" => Ok(false),
+                _ => Err("CTI CONDITION input must be the Boolean literal true or false".into()),
+            }) {
+            Ok(condition) => condition,
+            Err(error) => {
+                self.failure = Some(error.clone());
+                self.finish_node(node.id, TaskNodeState::Failed)?;
+                self.release_dependents(node.id)?;
+                if let Some(target) = node.failure {
+                    self.arm(target);
+                    return Ok(());
+                }
+                return Err(error);
+            }
+        };
+
+        let binding = self
+            .graph
+            .bindings
+            .get(&node.id)
+            .ok_or_else(|| format!("CTI CONDITION node {} has no binding", node.id))?;
+        let output = if condition { b"true".as_slice() } else { b"false".as_slice() };
+        let location = self.arena.push(output).map_err(|error| error.to_string())?;
+        let slot = Slot::arena(SlotType::Bytes, location).map_err(|error| error.to_string())?;
+        self.slots
+            .set(binding.output_slot as usize, slot)
+            .map_err(|error| error.to_string())?;
+        self.output = output.to_vec();
+        self.finish_node(node.id, TaskNodeState::Completed)?;
+        self.release_dependents(node.id)?;
+        let target = if condition { node.success } else { node.failure }
+            .ok_or_else(|| format!("CTI CONDITION node {} has no selected branch", node.id))?;
+        self.arm(target);
+        Ok(())
+    }
+
     fn input_for_node(&self, node: &TaskGraphNode) -> Result<Vec<u8>, String> {
         match self.graph.bindings.get(&node.id) {
             Some(binding) if binding.input_slot == CTI_NO_SLOT => {
@@ -773,6 +816,15 @@ impl TaskExecution {
                         }
                         return Err(interruption.message().to_string());
                     }
+                }
+                if node.kind == CtiNodeKind::Condition {
+                    if !batch.is_empty() {
+                        self.ready.push_front(id);
+                        break;
+                    }
+                    self.node_states.insert(id, TaskNodeState::Running);
+                    self.execute_condition_node(&node)?;
+                    continue;
                 }
                 self.node_states.insert(id, TaskNodeState::Running);
                 let input = self.input_for_node(&node)?;
@@ -954,6 +1006,7 @@ impl TaskExecution {
                         .take()
                         .unwrap_or_else(|| "compiled CTI FAIL node reached".into()));
                 }
+                CtiNodeKind::Condition => self.execute_condition_node(&node)?,
                 _kind => {
                     let input = self.input_for_node(&node)?;
                     let result = dispatch(&node, &self.task, &input).and_then(|output| {
