@@ -8,7 +8,7 @@ RELC emits native fragments only for callable linked REL roots that:
 
 - are a Function, FirstClassFunction, ModuleExport, or ServiceExport;
 - have no host capability requirements;
-- optimize to one provably equivalent Boolean return or one zero-argument call to a statically resolved same-Service export;
+- optimize to one provably equivalent Boolean return or one statically resolved same-Service call; public exports and lifecycle roots remain zero-argument, while private Function helpers may accept one Boolean literal argument and return that Boolean unchanged;
 - use zero arguments for exports/private helpers; lifecycle hooks may declare one context parameter only when the compiler proves that parameter is never referenced by the body.
 
 A caller's linked `required_symbols` must independently contain the exact canonical callee. The compiler resolves local export names to canonical symbols, and OID materialization resolves those symbols against the same binding generation. No numeric-OID guessing or zero-target fallback is allowed.
@@ -23,7 +23,7 @@ Native Service selection remains all-or-nothing per Service. Every public export
 - Boolean results remain in the platform integer return register.
 - AArch64 native executable mappings synchronize data and instruction caches before becoming executable.
 
-The worker executes x86_64 Unix/Windows and AArch64 Unix payloads. AArch64 Windows remains evaluator-backed.
+The worker executes x86_64 Unix/Windows and AArch64 Unix payloads. AArch64 Windows remains evaluator-backed. Bootstrap validation requires a non-zero OID index generation, unique OIDs/entry offsets, in-payload entries, and architecture-appropriate instruction alignment (four bytes on AArch64).
 
 ## Relocation contract
 
@@ -45,13 +45,16 @@ Tests cover:
 - x86_64 and AArch64 call relocation adaptation;
 - x86_64 and AArch64 BL/CALL patching in the Service assembler;
 - execution of assembled caller-to-callee payloads through the native worker on the matching host architecture;
-- canonical Boolean result validation.
+- canonical Boolean result validation;
+- rejection of stale linked-binding OIDs and identity digests before record materialization;
+- OID generation overflow rejection without partial ownership mutation;
+- native worker rejection of zero-generation and unaligned AArch64 entry bindings.
 
 Architecture-specific execution tests are gated to the matching host. The CI matrix must still compile the AArch64 code on ARM targets.
 
 ## Remaining native boundaries
 
-The following are not implemented and must continue to select the evaluator rather than producing partially native Services:
+The native ABI remains deliberately narrow. The following are not implemented and must continue to select the evaluator rather than producing partially native Services:
 
 1. General argument and return-value marshalling beyond the one-Boolean-literal private-helper ABI, including typed REL values and general register/stack classification.
 2. Lifecycle context/event marshalling when the parameter is used.
