@@ -1980,7 +1980,7 @@ mod interruption_tests {
             sources: vec!["service:auth".into()],
         };
         let capability = graph(CtiNodeBinding::service_capability(0, 0, 1));
-        assert!(validate_graph_bindings(&capability, 2, &[service_slot.clone()]).is_ok());
+        assert!(validate_graph_bindings(&capability, 2, std::slice::from_ref(&service_slot)).is_ok());
 
         let native_oid = graph(CtiNodeBinding::service_oid(30_458, 0, 1));
         assert!(validate_graph_bindings(&native_oid, 2, &[]).is_ok());
