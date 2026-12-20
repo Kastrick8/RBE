@@ -1229,7 +1229,10 @@ mod tests {
     fn assembled_x86_64_service_call_marshals_boolean_argument() {
         let mut caller = vec![
             if cfg!(windows) { 0xB9 } else { 0xBF }, // mov ecx/edi, 1
-            1, 0, 0, 0,
+            1,
+            0,
+            0,
+            0,
         ];
         if cfg!(windows) {
             caller.extend_from_slice(&[0x48, 0x83, 0xEC, 0x28]);
