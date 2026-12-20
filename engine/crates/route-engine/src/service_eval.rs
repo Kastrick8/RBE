@@ -1041,6 +1041,39 @@ mod tests {
             vec![serde_json::json!("users"), serde_json::json!("kate")],
         )
         .is_err());
+
+        let call_second = |operation: &str, args: Vec<JsonValue>| {
+            block_on_ready(ServiceExecutor::quick_db_call(
+                &executor,
+                "cti-test-2",
+                1,
+                operation,
+                args,
+            ))
+        };
+        call_second(
+            "create",
+            vec![
+                serde_json::json!("users"),
+                serde_json::json!({ "capacity": 1000 }),
+            ],
+        )
+        .expect("second execution QuickDB create failed");
+        call_second(
+            "add",
+            vec![serde_json::json!("users"), serde_json::json!("other")],
+        )
+        .expect("second execution QuickDB add failed");
+        call_second("seal", vec![serde_json::json!("users")])
+            .expect("second execution QuickDB seal failed");
+        let second_result = call_second(
+            "mightContain",
+            vec![serde_json::json!("users"), serde_json::json!("other")],
+        )
+        .expect("second execution QuickDB lookup failed");
+        assert_eq!(second_result, serde_json::json!(true));
+        block_on_ready(ServiceExecutor::cleanup_scope(&executor, "cti-test-2", 1))
+            .expect("second execution cleanup failed");
     }
 
     #[test]
