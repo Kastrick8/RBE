@@ -460,6 +460,122 @@ pub enum SlotType {
     Handle = 8,
 }
 
+/// Versioned input bundle passed to a CTI node with two or more dependency
+/// outputs. The dependency order is the ascending source-node ID order used by
+/// GRAPH; each entry carries its source ID, Slot type, and bounded payload.
+pub const CTI_MULTI_INPUT_MAGIC: [u8; 8] = *b"RBECTIMI";
+pub const CTI_MULTI_INPUT_VERSION: u16 = 1;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CtiMultiInputEntry {
+    pub source_node: u32,
+    pub slot_type: SlotType,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CtiMultiInput {
+    pub entries: Vec<CtiMultiInputEntry>,
+}
+
+impl CtiMultiInput {
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        if self.entries.len() < 2 || self.entries.len() > CTI_MAX_SLOTS {
+            return Err(error("CTI multi-input bundle requires 2..=CTI_MAX_SLOTS entries"));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        let mut out = Vec::new();
+        out.extend_from_slice(&CTI_MULTI_INPUT_MAGIC);
+        push_u16(&mut out, CTI_MULTI_INPUT_VERSION);
+        push_u16(
+            &mut out,
+            u16::try_from(self.entries.len())
+                .map_err(|_| error("CTI multi-input entry count does not fit u16"))?,
+        );
+        for entry in &self.entries {
+            if !seen.insert(entry.source_node) {
+                return Err(error("CTI multi-input bundle repeats a source node"));
+            }
+            if !entry.slot_type.arena_backed() {
+                return Err(error("CTI multi-input entries must use arena-backed Slot types"));
+            }
+            if entry.bytes.len() > CTI_MAX_ARENA_BYTES {
+                return Err(error("CTI multi-input entry exceeds the maximum arena size"));
+            }
+            push_u32(&mut out, entry.source_node);
+            out.push(entry.slot_type as u8);
+            out.push(0);
+            push_u16(&mut out, 0);
+            push_u32(
+                &mut out,
+                u32::try_from(entry.bytes.len())
+                    .map_err(|_| error("CTI multi-input payload does not fit u32"))?,
+            );
+            out.extend_from_slice(&entry.bytes);
+            if out.len() > CTI_MAX_BYTES {
+                return Err(error("CTI multi-input bundle exceeds the maximum CTI size"));
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        if bytes.len() < 12 || bytes[..8] != CTI_MULTI_INPUT_MAGIC {
+            return Err(error("CTI multi-input magic is invalid"));
+        }
+        let version = u16::from_be_bytes([bytes[8], bytes[9]]);
+        if version != CTI_MULTI_INPUT_VERSION {
+            return Err(error(format!("unsupported CTI multi-input version {version}")));
+        }
+        let count = u16::from_be_bytes([bytes[10], bytes[11]]) as usize;
+        if !(2..=CTI_MAX_SLOTS).contains(&count) {
+            return Err(error("CTI multi-input entry count is outside permitted range"));
+        }
+        let mut offset = 12usize;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut entries = Vec::with_capacity(count);
+        for _ in 0..count {
+            let header_end = offset
+                .checked_add(12)
+                .ok_or_else(|| error("CTI multi-input offset overflow"))?;
+            if header_end > bytes.len() {
+                return Err(error("CTI multi-input entry header is truncated"));
+            }
+            let source_node = u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap());
+            let slot_type = SlotType::from_tag(bytes[offset + 4])
+                .ok_or_else(|| error("CTI multi-input Slot type is invalid"))?;
+            if bytes[offset + 5] != 0 || bytes[offset + 6..offset + 8] != [0, 0] {
+                return Err(error("CTI multi-input reserved fields are non-zero"));
+            }
+            if !slot_type.arena_backed() {
+                return Err(error("CTI multi-input entry uses a non-arena Slot type"));
+            }
+            if !seen.insert(source_node) {
+                return Err(error("CTI multi-input bundle repeats a source node"));
+            }
+            let length = u32::from_be_bytes(bytes[offset + 8..offset + 12].try_into().unwrap())
+                as usize;
+            offset = header_end;
+            let end = offset
+                .checked_add(length)
+                .ok_or_else(|| error("CTI multi-input payload offset overflow"))?;
+            if end > bytes.len() || length > CTI_MAX_ARENA_BYTES {
+                return Err(error("CTI multi-input payload is truncated or too large"));
+            }
+            entries.push(CtiMultiInputEntry {
+                source_node,
+                slot_type,
+                bytes: bytes[offset..end].to_vec(),
+            });
+            offset = end;
+        }
+        if offset != bytes.len() {
+            return Err(error("CTI multi-input bundle has trailing bytes"));
+        }
+        Ok(Self { entries })
+    }
+}
+
 impl SlotType {
     pub const fn from_tag(value: u8) -> Option<Self> {
         match value {
@@ -1084,6 +1200,64 @@ fn sha256_compress(state: &mut [u32; 8], chunk: &[u8], constants: &[u32; 64]) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cti_multi_input_round_trips_typed_dependency_payloads() {
+        let bundle = CtiMultiInput {
+            entries: vec![
+                CtiMultiInputEntry {
+                    source_node: 2,
+                    slot_type: SlotType::Bytes,
+                    bytes: b"left".to_vec(),
+                },
+                CtiMultiInputEntry {
+                    source_node: 7,
+                    slot_type: SlotType::Object,
+                    bytes: br#"{"right":true}"#.to_vec(),
+                },
+            ],
+        };
+        let encoded = bundle.encode().unwrap();
+        assert_eq!(CtiMultiInput::decode(&encoded).unwrap(), bundle);
+    }
+
+    #[test]
+    fn cti_multi_input_rejects_duplicate_sources_and_trailing_data() {
+        let duplicate = CtiMultiInput {
+            entries: vec![
+                CtiMultiInputEntry {
+                    source_node: 1,
+                    slot_type: SlotType::Bytes,
+                    bytes: Vec::new(),
+                },
+                CtiMultiInputEntry {
+                    source_node: 1,
+                    slot_type: SlotType::Bytes,
+                    bytes: Vec::new(),
+                },
+            ],
+        };
+        assert!(duplicate.encode().is_err());
+
+        let bundle = CtiMultiInput {
+            entries: vec![
+                CtiMultiInputEntry {
+                    source_node: 1,
+                    slot_type: SlotType::Bytes,
+                    bytes: Vec::new(),
+                },
+                CtiMultiInputEntry {
+                    source_node: 2,
+                    slot_type: SlotType::Bytes,
+                    bytes: Vec::new(),
+                },
+            ],
+        };
+        let mut encoded = bundle.encode().unwrap();
+        encoded.push(0);
+        assert!(CtiMultiInput::decode(&encoded).is_err());
+    }
+
+
     use super::*;
 
     fn required_sections() -> Vec<CtiSection> {
