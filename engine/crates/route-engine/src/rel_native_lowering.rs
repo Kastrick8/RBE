@@ -571,7 +571,7 @@ mod tests {
                 assert_eq!(fragment.symbolic_calls[0].offset, 10);
                 assert_eq!(
                     fragment.machine_code[0],
-                    if target.abi == "msvc" { 0xB9 } else { 0xBF }
+                    if target.os == "windows" || target.abi == "msvc" { 0xB9 } else { 0xBF }
                 );
                 assert_eq!(&fragment.machine_code[1..5], &[1, 0, 0, 0]);
             }
