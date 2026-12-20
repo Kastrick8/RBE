@@ -1047,6 +1047,65 @@ class Route { get(req) { return response.json(package_registry.npmMetadata("mail
     }
 
     #[test]
+    #[test]
+    fn service_export_graph_serializes_the_reconciled_service_oid() {
+        let mut compiled = crate::relc_linked_image::compile_runtime_image_with_linked_rel(
+            "server Main {}",
+            vec![crate::relc::PhysicalRelSource::new(
+                crate::source_registry::RelSourceKind::Service,
+                "ready",
+                "service/ready.service",
+                ":service[name = ready]\nexport function check() { return true; }",
+            )],
+            &serde_json::json!({}),
+        )
+        .unwrap();
+        assert!(compiled.native_services.native_services.contains("ready"));
+
+        let root = std::env::temp_dir().join(format!(
+            "rbe-task-service-oid-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut cache = OidCache::open_or_rebuild(&root).unwrap();
+        let expected_oid = cache
+            .index_mut()
+            .assign_rel_binding("service_ready_check")
+            .unwrap();
+        let report = assemble_container_task_cache(
+            &root,
+            &compiled.image,
+            &mut compiled.container_tasks,
+            &mut cache,
+            &BTreeSet::new(),
+        )
+        .expect("a linked Service export must lower to a bound ServiceCall node");
+        assert_eq!(report.artifacts.len(), 1);
+
+        let encoded = std::fs::read(&report.artifacts[0].path).unwrap();
+        let image = container_ipc::ContainerTaskImage::decode(&encoded).unwrap();
+        let graph = image
+            .sections
+            .iter()
+            .find(|section| section.kind == CtiSectionKind::Graph.code())
+            .unwrap();
+        assert_eq!(u16::from_be_bytes([graph.data[0], graph.data[1]]), 2);
+        assert_eq!(
+            u16::from_be_bytes([graph.data[16], graph.data[17]]),
+            engine_core::CtiNodeKind::ServiceCall as u16
+        );
+        assert_eq!(
+            u16::from_be_bytes([graph.data[40], graph.data[41]]),
+            expected_oid
+        );
+        assert!(compiled.container_tasks.all_oids_bound());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn genuinely_native_dependencies_still_require_bound_oids() {
         let mut compiled = crate::relc_linked_image::compile_runtime_image_with_linked_rel(
             "server Main {}",
