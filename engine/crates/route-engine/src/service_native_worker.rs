@@ -1154,6 +1154,143 @@ mod tests {
         assert!(image.call_bool(bin.placements[&caller].entry).unwrap());
     }
 
+    fn assembled_call_image(
+        caller_code: Vec<u8>,
+        callee_code: Vec<u8>,
+        relocation: OidRelocation,
+        alignment: u32,
+    ) -> (NativeExecutableImage, u32) {
+        let target = OidTarget::current().label();
+        let caller = REL_OID_START;
+        let callee = REL_OID_START + 1;
+        let caller_record = VerifiedAssemblyOidRecord {
+            oid: caller,
+            record_hash: "a".repeat(64),
+            kind: AssemblyRecordKind::ServiceExport,
+            target_fingerprint: target.clone(),
+            alignment,
+            entry_offset: 0,
+            frame_terminator: Some(DONE_OID),
+            diagnostics: Vec::new(),
+            machine_code: caller_code,
+            relocations: vec![relocation],
+        };
+        let callee_record = VerifiedAssemblyOidRecord {
+            oid: callee,
+            record_hash: "b".repeat(64),
+            kind: AssemblyRecordKind::Function,
+            target_fingerprint: target.clone(),
+            alignment,
+            entry_offset: 0,
+            frame_terminator: Some(DONE_OID),
+            diagnostics: Vec::new(),
+            machine_code: callee_code,
+            relocations: Vec::new(),
+        };
+        let plan = ServiceAssemblyPlan {
+            format: SERVICE_PLAN_FORMAT,
+            service_identity: "service:native-call-abi-test".into(),
+            service_source_sha256: "c".repeat(64),
+            index_identity_sha256: "d".repeat(64),
+            target_fingerprint: target,
+            entry_oids: vec![caller],
+            required_oids: vec![
+                RequiredOid {
+                    oid: caller,
+                    record_hash: "a".repeat(64),
+                    kind: AssemblyRecordKind::ServiceExport,
+                },
+                RequiredOid {
+                    oid: callee,
+                    record_hash: "b".repeat(64),
+                    kind: AssemblyRecordKind::Function,
+                },
+            ],
+            placement_order: vec![caller, callee],
+            call_graph: BTreeMap::from([(caller, BTreeSet::from([callee]))]),
+            service_data: Vec::new(),
+            data_alignment: 8,
+            dependency_hashes: BTreeMap::new(),
+            compile_options: BTreeMap::new(),
+        };
+        let bin = assemble_service_bin(
+            &plan,
+            &BTreeMap::from([(caller, caller_record), (callee, callee_record)]),
+        )
+        .unwrap();
+        (
+            NativeExecutableImage::new(&bin.payload).unwrap(),
+            bin.placements[&caller].entry,
+        )
+    }
+
+    #[cfg(all(target_arch = "x86_64", any(unix, windows)))]
+    #[test]
+    fn assembled_x86_64_service_call_marshals_boolean_argument() {
+        let mut caller = vec![
+            if cfg!(windows) { 0xB9 } else { 0xBF }, // mov ecx/edi, 1
+            1, 0, 0, 0,
+        ];
+        if cfg!(windows) {
+            caller.extend_from_slice(&[0x48, 0x83, 0xEC, 0x28]);
+        } else {
+            caller.extend_from_slice(&[0x48, 0x83, 0xEC, 0x08]);
+        }
+        caller.extend_from_slice(&[0xE8, 0, 0, 0, 0]);
+        if cfg!(windows) {
+            caller.extend_from_slice(&[0x48, 0x83, 0xC4, 0x28]);
+        } else {
+            caller.extend_from_slice(&[0x48, 0x83, 0xC4, 0x08]);
+        }
+        caller.push(0xC3);
+        let callee = if cfg!(windows) {
+            vec![0x89, 0xC8, 0xC3] // mov eax, ecx; ret
+        } else {
+            vec![0x89, 0xF8, 0xC3] // mov eax, edi; ret
+        };
+        let (image, entry) = assembled_call_image(
+            caller,
+            callee,
+            OidRelocation {
+                offset: 10,
+                kind: OidRelocationKind::Rel32ToOid {
+                    target_oid: REL_OID_START + 1,
+                    addend: 0,
+                },
+            },
+            16,
+        );
+        assert!(image.call_bool(entry).unwrap());
+    }
+
+    #[cfg(all(target_arch = "aarch64", unix))]
+    #[test]
+    fn assembled_aarch64_service_call_marshals_boolean_argument() {
+        let caller = [
+            0xA9BF_7BFDu32, // stp x29, x30, [sp, #-16]!
+            0xD280_0020u32, // mov x0, #1
+            0x9400_0000u32, // bl callee
+            0xA8C1_7BFDu32, // ldp x29, x30, [sp], #16
+            0xD65F_03C0u32, // ret
+        ]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect::<Vec<_>>();
+        let (image, entry) = assembled_call_image(
+            caller,
+            0xD65F_03C0u32.to_le_bytes().to_vec(),
+            OidRelocation {
+                offset: 8,
+                kind: OidRelocationKind::Aarch64Call26ToOid {
+                    target_oid: REL_OID_START + 1,
+                    addend: 0,
+                },
+            },
+            4,
+        );
+        assert!(image.call_bool(entry).unwrap());
+    }
+
     #[cfg(all(target_arch = "x86_64", any(unix, windows)))]
     #[test]
     fn executable_image_runs_canonical_boolean_leafs() {
