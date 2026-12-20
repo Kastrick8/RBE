@@ -106,6 +106,7 @@ fn select_programs(
     let mut service_roots = BTreeMap::new();
     let mut service_exports = BTreeMap::new();
     let mut service_lifecycle = BTreeMap::new();
+    let mut selected_service_functions = BTreeMap::new();
 
     for (service, runtime) in services {
         if !worker_matches_target {
@@ -178,7 +179,13 @@ fn select_programs(
             continue;
         }
 
-        let callable_symbols = exports.clone();
+        let mut callable_symbols = exports.clone();
+        let local_functions = discovery
+            .service_functions
+            .get(service)
+            .cloned()
+            .unwrap_or_default();
+        callable_symbols.extend(local_functions.clone());
 
         let functions = runtime
             .program
@@ -232,6 +239,53 @@ fn select_programs(
                         target.label()
                     ));
                     break;
+                }
+            }
+        }
+
+        if fallback.is_none() {
+            for (function_name, canonical_id) in &local_functions {
+                let symbol = symbols.get(canonical_id.as_str()).ok_or_else(|| {
+                    NativeServiceSelectionError::MissingSymbol {
+                        service: service.clone(),
+                        export: format!("helper:{function_name}"),
+                        canonical_id: canonical_id.clone(),
+                    }
+                })?;
+                if symbol.kind != LinkedRelKind::Function {
+                    fallback = Some(format!(
+                        "private helper {function_name:?} has non-Function linked kind {:?}",
+                        symbol.kind
+                    ));
+                    break;
+                }
+                let Some(function) = functions.get(function_name.as_str()) else {
+                    fallback = Some(format!(
+                        "private helper {function_name:?} has no parsed body"
+                    ));
+                    break;
+                };
+                match lower_linked_rel_function_with_symbols(
+                    symbol,
+                    function,
+                    target,
+                    &callable_symbols,
+                ) {
+                    Ok(NativeRelLowering::Native(fragment)) => {
+                        local_fragments.insert(canonical_id.clone(), fragment);
+                        local_ids.insert(canonical_id.clone());
+                    }
+                    Ok(NativeRelLowering::EvaluatorFallback { reason }) => {
+                        fallback = Some(format!("private helper {function_name:?}: {reason}"));
+                        break;
+                    }
+                    Err(error) => {
+                        fallback = Some(format!(
+                            "private helper {function_name:?}: target {} cannot lower natively: {error}",
+                            target.label()
+                        ));
+                        break;
+                    }
                 }
             }
         }
@@ -305,6 +359,9 @@ fn select_programs(
         if !lifecycle.is_empty() {
             service_lifecycle.insert(service.clone(), lifecycle);
         }
+        if !local_functions.is_empty() {
+            selected_service_functions.insert(service.clone(), local_functions);
+        }
     }
 
     let selected_symbols = discovery
@@ -319,6 +376,7 @@ fn select_programs(
             symbols: selected_symbols,
             service_roots,
             service_exports,
+            service_functions: selected_service_functions,
             service_lifecycle,
             reachable_symbols: selected_ids,
         },
@@ -473,6 +531,7 @@ mod tests {
             symbols,
             service_roots: BTreeMap::from([("demo".into(), roots)]),
             service_exports: BTreeMap::from([("demo".into(), export_map)]),
+            service_functions: BTreeMap::new(),
             service_lifecycle: BTreeMap::new(),
             reachable_symbols,
         }
