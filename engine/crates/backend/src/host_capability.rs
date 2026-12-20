@@ -363,6 +363,15 @@ async fn dispatch_request(
             "invalid logical service operation",
         );
     }
+    let quick_db_operation = match service_quick_db_operation(&request.operation) {
+        Ok(operation) => operation,
+        Err(()) => {
+            return error(
+                "CAPABILITY_HOST_INVALID_OPERATION",
+                "Service QuickDB operation must be quickdb- followed by a valid operation name",
+            )
+        }
+    };
     let oid_operation = match service_oid_operation(&request.operation) {
         Ok(operation) => operation,
         Err(()) => {
@@ -372,7 +381,9 @@ async fn dispatch_request(
             )
         }
     };
-    let args: Vec<Value> = if oid_operation.is_some() && request.payload.is_empty() {
+    let args: Vec<Value> = if (oid_operation.is_some() || quick_db_operation.is_some())
+        && request.payload.is_empty()
+    {
         Vec::new()
     } else {
         match serde_json::from_slice(&request.payload) {
@@ -395,9 +406,14 @@ async fn dispatch_request(
         }
     };
 
-    let service_call = match oid_operation {
-        Some(oid) => manager.call_oid(service_name, oid, args).await,
-        None => manager.call(service_name, &request.operation, args).await,
+    let service_call = if let Some(operation) = quick_db_operation {
+        manager
+            .quick_db_call(service_name, operation, args)
+            .await
+    } else if let Some(oid) = oid_operation {
+        manager.call_oid(service_name, oid, args).await
+    } else {
+        manager.call(service_name, &request.operation, args).await
     };
     let value = match service_call {
         Ok(value) => value,
@@ -444,6 +460,16 @@ async fn dispatch_request(
         call_id: request.call_id,
         payload,
     }
+}
+
+fn service_quick_db_operation(operation: &str) -> Result<Option<&str>, ()> {
+    let Some(value) = operation.strip_prefix("quickdb-") else {
+        return Ok(None);
+    };
+    if value.is_empty() || !valid_logical_name(value) {
+        return Err(());
+    }
+    Ok(Some(value))
 }
 
 fn service_oid_operation(operation: &str) -> Result<Option<u16>, ()> {
@@ -603,6 +629,14 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn service_capability_quickdb_operation_is_explicit_and_nonempty() {
+        assert_eq!(service_quick_db_operation("quickdb-add"), Ok(Some("add")));
+        assert_eq!(service_quick_db_operation("quickdb-stats"), Ok(Some("stats")));
+        assert_eq!(service_quick_db_operation("quickdb-"), Err(()));
+        assert_eq!(service_quick_db_operation("login"), Ok(None));
+    }
+
     #[test]
     fn service_capability_oid_operation_is_strictly_bounded() {
         assert_eq!(service_oid_operation("oid-30458"), Ok(Some(30_458)));
