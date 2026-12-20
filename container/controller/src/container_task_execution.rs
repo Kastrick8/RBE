@@ -962,36 +962,38 @@ impl TaskExecution {
                     .collect::<Vec<_>>()
             });
 
-            let interrupted_id = if !self.interruption_routed {
+            let interruption = if !self.interruption_routed {
                 detect_interruption(
                     cancelled.load(Ordering::Acquire),
                     Instant::now() >= self.deadline,
                 )
-                .map(|interruption| (interruption, batch[0].0))
             } else {
                 None
             };
-            if let Some((interruption, id)) = interrupted_id {
+            if let Some(interruption) = interruption {
                 self.interruption_routed = true;
-                let node = self.graph.nodes[&id].clone();
                 self.failure
                     .get_or_insert_with(|| interruption.message().to_string());
-                self.finish_node(id, TaskNodeState::Interrupted)?;
-                self.release_dependents(id)?;
-                if let Some(target) = interruption.edge(&node) {
-                    self.arm(target);
-                } else {
+                let mut missing_interruption_edge = false;
+                for (id, node, _) in &batch {
+                    self.finish_node(*id, TaskNodeState::Interrupted)?;
+                    self.release_dependents(*id)?;
+                    if let Some(target) = interruption.edge(node) {
+                        self.arm(target);
+                    } else {
+                        missing_interruption_edge = true;
+                    }
+                }
+                if missing_interruption_edge {
                     return Err(self
                         .failure
                         .take()
                         .unwrap_or_else(|| interruption.message().to_string()));
                 }
+                continue;
             }
 
             for (index, (id, node, _input)) in batch.iter().enumerate() {
-                if interrupted_id.is_some_and(|(_, interrupted)| interrupted == *id) {
-                    continue;
-                }
                 match &outputs[index] {
                     Ok(output) => {
                         if output.len() > container_ipc::MAX_EXECUTION_OUTPUT_BYTES {
