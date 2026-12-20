@@ -500,7 +500,7 @@ fn aarch64_call26_immediate(
     }
     let immediate = delta / 4;
     if !(-(1i128 << 25)..(1i128 << 25)).contains(&immediate) {
-        return Err(AssemblyError::Rel32OutOfRange { target_oid, delta });
+        return Err(AssemblyError::Aarch64Call26OutOfRange { target_oid, delta });
     }
     Ok(immediate)
 }
@@ -836,6 +836,10 @@ pub enum AssemblyError {
         target_oid: u16,
         delta: i128,
     },
+    Aarch64Call26OutOfRange {
+        target_oid: u16,
+        delta: i128,
+    },
     RelocationPatchOutOfBounds {
         patch: usize,
         width: usize,
@@ -898,6 +902,7 @@ impl fmt::Display for AssemblyError {
             Self::InvalidCallEncoding { target_oid, offset, instruction } => write!(formatter, "AArch64 call relocation to OID {target_oid} at {offset} does not point to BL (instruction 0x{instruction:08x})"),
             Self::RelocationOverflow => write!(formatter, "relocation arithmetic overflow"),
             Self::Rel32OutOfRange { target_oid, delta } => write!(formatter, "relative relocation to OID {target_oid} is out of i32 range ({delta})"),
+            Self::Aarch64Call26OutOfRange { target_oid, delta } => write!(formatter, "AArch64 BL relocation to OID {target_oid} is outside the signed imm26 range ({delta} bytes)"),
             Self::RelocationPatchOutOfBounds { patch, width, owner_start, owner_len } => write!(formatter, "relocation patch [{patch}, {}) exceeds owner fragment [{owner_start}, {})", patch + width, owner_start + owner_len),
             Self::OverlappingRelocationPatches { oid, first, second } => write!(formatter, "OID {oid} has overlapping relocation patches at offsets {first} and {second}"),
             Self::DataRelocationOutOfBounds { offset, len } => write!(formatter, "data relocation offset {offset} exceeds service-data length {len}"),
@@ -1223,11 +1228,11 @@ mod tests {
         let min_bytes = (1i128 << 25) * 4;
         assert!(matches!(
             aarch64_call26_immediate(max_bytes + 4, 0, 30_458),
-            Err(AssemblyError::Rel32OutOfRange { .. })
+            Err(AssemblyError::Aarch64Call26OutOfRange { .. })
         ));
         assert!(matches!(
             aarch64_call26_immediate(0, min_bytes + 4, 30_458),
-            Err(AssemblyError::Rel32OutOfRange { .. })
+            Err(AssemblyError::Aarch64Call26OutOfRange { .. })
         ));
         assert!(matches!(
             aarch64_call26_immediate(2, 0, 30_458),
