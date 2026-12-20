@@ -53,7 +53,7 @@ Architecture-specific execution tests are gated to the matching host. The CI mat
 
 The following are not implemented and must continue to select the evaluator rather than producing partially native Services:
 
-1. General argument and return-value marshalling for exported functions, including typed REL values and register/stack classification.
+1. General argument and return-value marshalling beyond the one-Boolean-literal private-helper ABI, including typed REL values and general register/stack classification.
 2. Lifecycle context/event marshalling when the parameter is used.
 3. Host capability stubs and native QuickDB operations.
 4. Additional call forms beyond direct statically named zero-argument calls.
