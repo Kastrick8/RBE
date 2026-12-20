@@ -103,7 +103,6 @@ impl ContainerTaskGraph {
         }
     }
 
-    
     /// A Service export is an OID call, not a synthetic WASM block. Keep the
     /// canonical symbol here until Phase 3 has reconciled the authoritative OID
     /// index; assembly then writes the numeric OID into the GRAPH binding.
@@ -524,7 +523,6 @@ mod tests {
         assert_eq!(graph.nodes[2].kind, CtiNodeKind::Fail);
     }
 
-    
     #[test]
     fn service_export_graph_uses_symbolic_service_oid_call() {
         let graph = ContainerTaskGraph::service_export("service_auth_login".into());
