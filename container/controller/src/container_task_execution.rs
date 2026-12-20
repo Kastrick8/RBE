@@ -2571,8 +2571,7 @@ mod interruption_tests {
         use std::sync::Barrier;
 
         let task = task_with_parallel_cancellation_edges();
-        let mut execution =
-            TaskExecution::new(task, b"input", Duration::from_secs(1)).unwrap();
+        let mut execution = TaskExecution::new(task, b"input", Duration::from_secs(1)).unwrap();
         assert!(execution.is_supported_host_graph());
 
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -2595,7 +2594,12 @@ mod interruption_tests {
 
         assert_eq!(error, "Task execution cancelled");
         assert_eq!(
-            dispatched.lock().unwrap().iter().copied().collect::<BTreeSet<_>>(),
+            dispatched
+                .lock()
+                .unwrap()
+                .iter()
+                .copied()
+                .collect::<BTreeSet<_>>(),
             BTreeSet::from([0, 1, 2])
         );
         assert_eq!(execution.node_states[&1], TaskNodeState::Interrupted);
