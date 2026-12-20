@@ -481,7 +481,9 @@ pub struct CtiMultiInput {
 impl CtiMultiInput {
     pub fn encode(&self) -> Result<Vec<u8>> {
         if self.entries.len() < 2 || self.entries.len() > CTI_MAX_SLOTS {
-            return Err(error("CTI multi-input bundle requires 2..=CTI_MAX_SLOTS entries"));
+            return Err(error(
+                "CTI multi-input bundle requires 2..=CTI_MAX_SLOTS entries",
+            ));
         }
         let mut seen = std::collections::BTreeSet::new();
         let mut previous_source = None;
@@ -503,10 +505,14 @@ impl CtiMultiInput {
             }
             previous_source = Some(entry.source_node);
             if !entry.slot_type.arena_backed() {
-                return Err(error("CTI multi-input entries must use arena-backed Slot types"));
+                return Err(error(
+                    "CTI multi-input entries must use arena-backed Slot types",
+                ));
             }
             if entry.bytes.len() > CTI_MAX_ARENA_BYTES {
-                return Err(error("CTI multi-input entry exceeds the maximum arena size"));
+                return Err(error(
+                    "CTI multi-input entry exceeds the maximum arena size",
+                ));
             }
             push_u32(&mut out, entry.source_node);
             out.push(entry.slot_type as u8);
@@ -531,11 +537,15 @@ impl CtiMultiInput {
         }
         let version = u16::from_be_bytes([bytes[8], bytes[9]]);
         if version != CTI_MULTI_INPUT_VERSION {
-            return Err(error(format!("unsupported CTI multi-input version {version}")));
+            return Err(error(format!(
+                "unsupported CTI multi-input version {version}"
+            )));
         }
         let count = u16::from_be_bytes([bytes[10], bytes[11]]) as usize;
         if !(2..=CTI_MAX_SLOTS).contains(&count) {
-            return Err(error("CTI multi-input entry count is outside permitted range"));
+            return Err(error(
+                "CTI multi-input entry count is outside permitted range",
+            ));
         }
         let mut offset = 12usize;
         let mut seen = std::collections::BTreeSet::new();
@@ -565,8 +575,8 @@ impl CtiMultiInput {
                 ));
             }
             previous_source = Some(source_node);
-            let length = u32::from_be_bytes(bytes[offset + 8..offset + 12].try_into().unwrap())
-                as usize;
+            let length =
+                u32::from_be_bytes(bytes[offset + 8..offset + 12].try_into().unwrap()) as usize;
             offset = header_end;
             let end = offset
                 .checked_add(length)
