@@ -118,7 +118,7 @@ pub fn adapt_oid_record(
                         }
                     }
                     "aarch64"
-                        if offset % 4 == 0
+                        if offset.is_multiple_of(4)
                             && record
                                 .machine_code
                                 .get(offset..offset.saturating_add(4))
