@@ -850,7 +850,7 @@ impl TaskExecution {
                         Err(_) => Err("CTI parallel node adapter panicked".into()),
                     })
                     .collect::<Vec<_>>()
-            })?;
+            });
 
             let interrupted_id = if !self.interruption_routed {
                 detect_interruption(
