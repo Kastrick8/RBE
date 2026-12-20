@@ -1405,7 +1405,10 @@ mod interruption_tests {
             Ok(_) => panic!("dependency cycle must be rejected during graph loading"),
             Err(error) => error,
         };
-        assert!(error.contains("dependency graph contains a cycle"), "unexpected graph validation error: {error}");
+        assert!(
+            error.contains("dependency graph contains a cycle"),
+            "unexpected graph validation error: {error}"
+        );
     }
 
     #[test]
