@@ -461,21 +461,24 @@ fn build_task(
                 .source(source)
                 .ok_or_else(|| err(format!("missing Runtime Image source {source}")))?;
             let symbol = canonical(&["service", &manifest.logical_name, &root_symbol.name])?;
-            required_oid_symbols.insert(symbol.clone());
-            let linked_symbol = linked.get(&symbol).ok_or_else(|| {
-                err(format!(
-                    "Service Task {:?} has no linked OID for export {:?}",
-                    canonical_id, root_symbol.name
-                ))
-            })?;
-            if !linked_symbol.kind.is_callable() {
-                return Err(err(format!(
-                    "Service Task {:?} resolves to non-callable linked symbol {:?}",
-                    canonical_id, linked_symbol.kind
-                )));
-            }
+            let operation = if let Some(linked_symbol) = linked.get(&symbol) {
+                if !linked_symbol.kind.is_callable() {
+                    return Err(err(format!(
+                        "Service Task {:?} resolves to non-callable linked symbol {:?}",
+                        canonical_id, linked_symbol.kind
+                    )));
+                }
+                required_oid_symbols.insert(symbol.clone());
+                format!("oid-symbol:{symbol}")
+            } else {
+                // Interpreted Service exports are invoked by their exported
+                // function name. QuickDB remains inside that Service's own
+                // ServiceProgramExecutor; native exports use the OID path.
+                required_oid_symbols.remove(&symbol);
+                root_symbol.name.clone()
+            };
             // A ServiceExport CTI is only a brokered entry-point wrapper. The
-            // native Service process owns its own internal capability policy;
+            // owning Service process retains its internal capability policy;
             // do not leak the source's full requirement set into this wrapper.
             capability_slots.clear();
             let capability_slot = u16::try_from(capability_slots.len())
@@ -484,7 +487,7 @@ fn build_task(
                 slot: capability_slot,
                 requirement: RuntimeCapabilityRequirement::Service {
                     service: manifest.logical_name.clone(),
-                    operation: format!("oid-symbol:{symbol}"),
+                    operation,
                 },
                 node_kind: CtiNodeKind::ServiceCall,
                 sources: BTreeSet::from([source.clone()]),
