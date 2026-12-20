@@ -454,7 +454,7 @@ fn lower_sections(
             CtiSectionKind::OidTable,
             encode_oid_table(task_oid, &required_oids)?,
         ),
-        CtiSection::required(CtiSectionKind::Graph, encode_graph(task, symbol_bindings)?),
+        CtiSection::required(CtiSectionKind::Graph, encode_graph(task, oid_bindings)?),
         CtiSection::required(CtiSectionKind::SlotLayout, encode_slot_layout()),
         CtiSection::required(CtiSectionKind::Capabilities, encode_capabilities(task)?),
         CtiSection::required(CtiSectionKind::Code, encode_code(task, image)?),
