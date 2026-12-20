@@ -108,6 +108,17 @@ fn task_profiles() -> &'static TaskExecutionProfileStore {
 /// Drop immutable Task pins only after the actual Environment worker finishes.
 /// This is also the live Phase-6 profile recording point.
 fn reap_completed_cti_executions(runtime: &Runtime) {
+    graph_executions()
+        .lock()
+        .expect("CTI graph execution table poisoned")
+        .retain(|_, execution| {
+            let completed = execution
+                .result
+                .lock()
+                .expect("CTI graph result poisoned")
+                .is_some();
+            !completed || execution.started.elapsed() < Duration::from_secs(600)
+        });
     let ids: Vec<String> = active_task_pins()
         .lock()
         .expect("CTI execution pin table poisoned")
@@ -713,7 +724,7 @@ fn run_control_server(
                     if let Err(err) = handle_connection(
                         stream,
                         &token,
-                        &runtime,
+                        runtime,
                         &accepting,
                         &capability_broker,
                         &task_loader,
@@ -943,7 +954,7 @@ fn task_load_error_code(error: &ContainerTaskLoadError) -> &'static str {
 fn handle_connection(
     mut stream: TcpStream,
     token: &str,
-    runtime: &Runtime,
+    runtime: Arc<Runtime>,
     accepting: &AtomicBool,
     capability_broker: &CapabilityBroker,
     task_loader: &ContainerTaskLoader,
@@ -1178,7 +1189,7 @@ fn handle_connection(
                     request.task_oid,
                 ) {
                     Ok(Some(task)) => {
-                        match submit_compiled_task(task, &request, runtime, capability_broker) {
+                        match submit_compiled_task(task, &request, Arc::clone(&runtime), capability_broker) {
                             Ok(execution_id) => {
                                 emit_event("task_execution_accepted", &execution_id);
                                 Response::Accepted {
@@ -1307,42 +1318,78 @@ fn handle_connection(
             } else {
                 let timeout =
                     Duration::from_millis(request.timeout_ms.clamp(1, MAX_AWAIT_RESULT_MS));
-                match runtime.wait_for_result(&request.execution_id, timeout) {
-                    Some(outcome) if outcome.cancelled => Response::ExecutionFailed {
-                        request_id: request.request_id,
-                        execution_id: request.execution_id,
-                        code: "EXECUTION_CANCELLED".into(),
-                        message: outcome
-                            .error
-                            .unwrap_or_else(|| "execution was cancelled".into()),
-                        elapsed_ms: outcome.elapsed_ms,
-                    },
-                    Some(outcome) if outcome.error.is_some() => Response::ExecutionFailed {
-                        request_id: request.request_id,
-                        execution_id: request.execution_id,
-                        code: "EXECUTION_FAILED".into(),
-                        message: outcome.error.unwrap_or_else(|| "execution failed".into()),
-                        elapsed_ms: outcome.elapsed_ms,
-                    },
-                    Some(outcome) if outcome.output.len() > MAX_EXECUTION_OUTPUT_BYTES => {
-                        Response::ExecutionFailed {
+                if let Some(graph) = graph_execution(&request.execution_id) {
+                    match wait_for_graph_result(&graph, timeout) {
+                        Some(outcome) if outcome.cancelled => Response::ExecutionFailed {
                             request_id: request.request_id,
                             execution_id: request.execution_id,
-                            code: "EXECUTION_OUTPUT_TOO_LARGE".into(),
-                            message: "execution output exceeds the Container IPC limit".into(),
+                            code: "EXECUTION_CANCELLED".into(),
+                            message: outcome.error.unwrap_or_else(|| "execution was cancelled".into()),
                             elapsed_ms: outcome.elapsed_ms,
+                        },
+                        Some(outcome) if outcome.error.is_some() => Response::ExecutionFailed {
+                            request_id: request.request_id,
+                            execution_id: request.execution_id,
+                            code: "EXECUTION_FAILED".into(),
+                            message: outcome.error.unwrap_or_else(|| "execution failed".into()),
+                            elapsed_ms: outcome.elapsed_ms,
+                        },
+                        Some(outcome) if outcome.output.len() > MAX_EXECUTION_OUTPUT_BYTES => {
+                            Response::ExecutionFailed {
+                                request_id: request.request_id,
+                                execution_id: request.execution_id,
+                                code: "EXECUTION_OUTPUT_TOO_LARGE".into(),
+                                message: "execution output exceeds the Container IPC limit".into(),
+                                elapsed_ms: outcome.elapsed_ms,
+                            }
                         }
+                        Some(outcome) => Response::ExecutionFinished {
+                            request_id: request.request_id,
+                            execution_id: request.execution_id,
+                            output: outcome.output,
+                            elapsed_ms: outcome.elapsed_ms,
+                        },
+                        None => Response::ExecutionPending {
+                            request_id: request.request_id,
+                            execution_id: request.execution_id,
+                        },
                     }
-                    Some(outcome) => Response::ExecutionFinished {
-                        request_id: request.request_id,
-                        execution_id: request.execution_id,
-                        output: outcome.output,
-                        elapsed_ms: outcome.elapsed_ms,
-                    },
-                    None => Response::ExecutionPending {
-                        request_id: request.request_id,
-                        execution_id: request.execution_id,
-                    },
+                } else {
+                    match runtime.wait_for_result(&request.execution_id, timeout) {
+                        Some(outcome) if outcome.cancelled => Response::ExecutionFailed {
+                            request_id: request.request_id,
+                            execution_id: request.execution_id,
+                            code: "EXECUTION_CANCELLED".into(),
+                            message: outcome.error.unwrap_or_else(|| "execution was cancelled".into()),
+                            elapsed_ms: outcome.elapsed_ms,
+                        },
+                        Some(outcome) if outcome.error.is_some() => Response::ExecutionFailed {
+                            request_id: request.request_id,
+                            execution_id: request.execution_id,
+                            code: "EXECUTION_FAILED".into(),
+                            message: outcome.error.unwrap_or_else(|| "execution failed".into()),
+                            elapsed_ms: outcome.elapsed_ms,
+                        },
+                        Some(outcome) if outcome.output.len() > MAX_EXECUTION_OUTPUT_BYTES => {
+                            Response::ExecutionFailed {
+                                request_id: request.request_id,
+                                execution_id: request.execution_id,
+                                code: "EXECUTION_OUTPUT_TOO_LARGE".into(),
+                                message: "execution output exceeds the Container IPC limit".into(),
+                                elapsed_ms: outcome.elapsed_ms,
+                            }
+                        }
+                        Some(outcome) => Response::ExecutionFinished {
+                            request_id: request.request_id,
+                            execution_id: request.execution_id,
+                            output: outcome.output,
+                            elapsed_ms: outcome.elapsed_ms,
+                        },
+                        None => Response::ExecutionPending {
+                            request_id: request.request_id,
+                            execution_id: request.execution_id,
+                        },
+                    }
                 }
             }
         }
@@ -1396,6 +1443,25 @@ fn handle_connection(
                     request_id: Some(request.request_id),
                     code: "AUTH_FAILED".into(),
                     message: "container control authentication failed".into(),
+                }
+            } else if let Some(graph) = graph_execution(&request.execution_id) {
+                let is_live = graph
+                    .result
+                    .lock()
+                    .expect("CTI graph result poisoned")
+                    .is_none();
+                if is_live {
+                    graph.cancelled.store(true, Ordering::Release);
+                    emit_event("task_graph_cancel", &request.execution_id);
+                    Response::Cancelled {
+                        request_id: request.request_id,
+                    }
+                } else {
+                    Response::Error {
+                        request_id: Some(request.request_id),
+                        code: "NOT_FOUND".into(),
+                        message: "execution has already completed".into(),
+                    }
                 }
             } else if runtime.cancel(&request.execution_id) {
                 emit_event("execution_cancel", &request.execution_id);
