@@ -1284,12 +1284,8 @@ impl TaskExecution {
     }
 
     fn release_dependents(&mut self, completed_id: u32) -> Result<(), String> {
-        // A dependency is satisfied only by successful completion. Failed or
-        // interrupted parents must take their explicit control-flow edge; they
-        // must never make a multi-parent join runnable with missing inputs.
-        if self.node_states.get(&completed_id) != Some(&TaskNodeState::Completed) {
-            return Ok(());
-        }
+        let parent_succeeded =
+            self.node_states.get(&completed_id) == Some(&TaskNodeState::Completed);
         let dependents = self
             .dependency_successors
             .get(&completed_id)
@@ -1306,9 +1302,11 @@ impl TaskExecution {
                 ));
             }
             *remaining -= 1;
-            if let Some(state) = self.node_states.get_mut(&dependent) {
-                if *state == TaskNodeState::Pending {
-                    *state = TaskNodeState::Armed;
+            if parent_succeeded {
+                if let Some(state) = self.node_states.get_mut(&dependent) {
+                    if *state == TaskNodeState::Pending {
+                        *state = TaskNodeState::Armed;
+                    }
                 }
             }
             self.queue_if_ready(dependent);
@@ -1317,8 +1315,15 @@ impl TaskExecution {
     }
 
     fn queue_if_ready(&mut self, id: u32) {
+        let multi_parent_success = self.graph.nodes.get(&id).is_some_and(|node| {
+            node.dependencies.len() < 2
+                || node.dependencies.iter().all(|parent| {
+                    self.node_states.get(parent) == Some(&TaskNodeState::Completed)
+                })
+        });
         let ready = self.node_states.get(&id) == Some(&TaskNodeState::Armed)
-            && self.remaining_dependencies.get(&id).copied() == Some(0);
+            && self.remaining_dependencies.get(&id).copied() == Some(0)
+            && multi_parent_success;
         if ready {
             self.node_states.insert(id, TaskNodeState::Ready);
             self.ready.push_back(id);
@@ -2731,7 +2736,7 @@ mod interruption_tests {
         execution
             .release_dependents(1)
             .expect("failed dependency must not release dependents");
-        assert_eq!(execution.remaining_dependencies.get(&3), Some(&2));
+        assert_eq!(execution.remaining_dependencies.get(&3), Some(&1));
         assert_eq!(execution.node_states.get(&3), Some(&TaskNodeState::Pending));
         assert!(!execution.ready.contains(&3));
     }
