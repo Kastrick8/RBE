@@ -860,29 +860,44 @@ impl OidRecord {
 
         let class = canonical_slot_class(self.oid);
         match class {
+            OidSlotClass::Done | OidSlotClass::EndPackage => {
+                if self.kind != OidRecordKind::Sentinel
+                    || self.flags & OID_FLAG_SENTINEL == 0
+                    || self.flags & OID_FLAG_CORE != 0
+                {
+                    return Err(OidError::InvalidRecord(format!(
+                        "sentinel OID {} must use Sentinel kind/flag only",
+                        self.oid
+                    )));
+                }
+            }
+            OidSlotClass::RbeCore => {
+                if self.kind != OidRecordKind::CoreOperation
+                    || self.flags & OID_FLAG_CORE == 0
+                    || self.flags & OID_FLAG_SENTINEL != 0
+                {
+                    return Err(OidError::InvalidRecord(format!(
+                        "RBE core OID {} must use CoreOperation kind/core flag",
+                        self.oid
+                    )));
+                }
+            }
             OidSlotClass::RbeReserved => {
                 return Err(OidError::InvalidRecord(format!(
                     "OID {} belongs to the RBE-reserved range and cannot execute",
                     self.oid
                 )))
             }
-            OidSlotClass::Done | OidSlotClass::EndPackage => {
-                if self.kind != OidRecordKind::Sentinel {
+            OidSlotClass::PackageDynamic | OidSlotClass::RelDynamic => {
+                if matches!(self.kind, OidRecordKind::Sentinel | OidRecordKind::CoreOperation)
+                    || self.flags & (OID_FLAG_CORE | OID_FLAG_SENTINEL) != 0
+                {
                     return Err(OidError::InvalidRecord(format!(
-                        "sentinel OID {} must use Sentinel record kind",
+                        "dynamic OID {} cannot use core/sentinel record identity",
                         self.oid
                     )));
                 }
             }
-            OidSlotClass::RbeCore => {
-                if self.kind != OidRecordKind::CoreOperation {
-                    return Err(OidError::InvalidRecord(format!(
-                        "RBE core OID {} must use CoreOperation record kind",
-                        self.oid
-                    )));
-                }
-            }
-            OidSlotClass::PackageDynamic | OidSlotClass::RelDynamic => {}
         }
 
         // A dependency is a typed link target, not an arbitrary 16-bit value.
