@@ -481,21 +481,21 @@ fn validate_record_relocations(
 }
 
 fn rel32_displacement(
-    target: usize,
-    next_instruction: usize,
+    target: i128,
+    next_instruction: i128,
     target_oid: u16,
 ) -> Result<i32, AssemblyError> {
-    let delta = (target as i128) - (next_instruction as i128);
+    let delta = target - next_instruction;
     i32::try_from(delta).map_err(|_| AssemblyError::Rel32OutOfRange { target_oid, delta })
 }
 
 fn aarch64_call26_immediate(
-    target: usize,
-    instruction: usize,
+    target: i128,
+    instruction: i128,
     target_oid: u16,
 ) -> Result<i128, AssemblyError> {
-    let delta = (target as i128) - (instruction as i128);
-    if !instruction.is_multiple_of(4) || !target.is_multiple_of(4) || delta & 3 != 0 {
+    let delta = target - instruction;
+    if instruction % 4 != 0 || target % 4 != 0 || delta % 4 != 0 {
         return Err(AssemblyError::RelocationOverflow);
     }
     let immediate = delta / 4;
@@ -527,7 +527,7 @@ fn apply_relocation(
                 .checked_add(4)
                 .ok_or(AssemblyError::RelocationOverflow)?;
             let target = add_signed(target.entry, addend)?;
-            let delta = rel32_displacement(target, next, target_oid)?;
+            let delta = rel32_displacement(target as i128, next as i128, target_oid)?;
             payload[patch..patch + 4].copy_from_slice(&delta.to_le_bytes());
         }
         OidRelocationKind::Aarch64Call26ToOid { target_oid, addend } => {
@@ -536,7 +536,7 @@ fn apply_relocation(
                 .ok_or(AssemblyError::RelocationTargetMissing(target_oid))?;
             ensure_patch_bounds(owner, patch, 4)?;
             let target = add_signed(target.entry, addend)?;
-            let immediate = aarch64_call26_immediate(target, patch, target_oid)?;
+            let immediate = aarch64_call26_immediate(target as i128, patch as i128, target_oid)?;
             let instruction = u32::from_le_bytes(
                 payload[patch..patch + 4]
                     .try_into()
@@ -1182,11 +1182,11 @@ mod tests {
     #[test]
     fn rel32_displacement_accepts_both_signed_boundaries() {
         assert_eq!(
-            rel32_displacement(i32::MAX as usize, 0, 30_458).unwrap(),
+            rel32_displacement(i32::MAX as i128, 0, 30_458).unwrap(),
             i32::MAX
         );
         assert_eq!(
-            rel32_displacement(0, (i32::MAX as usize) + 1, 30_458).unwrap(),
+            rel32_displacement(0, i32::MAX as i128 + 1, 30_458).unwrap(),
             i32::MIN
         );
     }
@@ -1194,11 +1194,11 @@ mod tests {
     #[test]
     fn rel32_displacement_rejects_values_outside_signed_boundaries() {
         assert!(matches!(
-            rel32_displacement((i32::MAX as usize) + 1, 0, 30_458),
+            rel32_displacement(i32::MAX as i128 + 1, 0, 30_458),
             Err(AssemblyError::Rel32OutOfRange { .. })
         ));
         assert!(matches!(
-            rel32_displacement(0, (i32::MAX as usize) + 2, 30_458),
+            rel32_displacement(0, i32::MAX as i128 + 2, 30_458),
             Err(AssemblyError::Rel32OutOfRange { .. })
         ));
     }
@@ -1206,21 +1206,21 @@ mod tests {
     #[test]
     fn aarch64_call26_accepts_both_signed_boundaries() {
         let max_bytes = ((1i128 << 25) - 1) * 4;
-        let min_bytes = -(1i128 << 25) * 4;
+        let min_instruction = (1i128 << 25) * 4;
         assert_eq!(
-            aarch64_call26_immediate(max_bytes as usize, 0, 30_458).unwrap(),
+            aarch64_call26_immediate(max_bytes, 0, 30_458).unwrap(),
             (1i128 << 25) - 1
         );
         assert_eq!(
-            aarch64_call26_immediate(0, (-min_bytes) as usize, 30_458).unwrap(),
+            aarch64_call26_immediate(0, min_instruction, 30_458).unwrap(),
             -(1i128 << 25)
         );
     }
 
     #[test]
     fn aarch64_call26_rejects_out_of_range_and_unaligned_targets() {
-        let max_bytes = ((1usize << 25) - 1) * 4;
-        let min_bytes = (1usize << 25) * 4;
+        let max_bytes = ((1i128 << 25) - 1) * 4;
+        let min_bytes = (1i128 << 25) * 4;
         assert!(matches!(
             aarch64_call26_immediate(max_bytes + 4, 0, 30_458),
             Err(AssemblyError::Rel32OutOfRange { .. })
