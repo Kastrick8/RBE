@@ -994,6 +994,15 @@ mod tests {
         ))
         .expect("Service-local QuickDB IPC adapter failed");
         assert_eq!(result, serde_json::json!(true));
+        block_on_ready(ServiceExecutor::cleanup_scope(&executor, 1))
+            .expect("QuickDB cleanup scope failed");
+        let after_cleanup = block_on_ready(ServiceExecutor::quick_db_call(
+            &executor,
+            1,
+            "mightContain",
+            vec![serde_json::json!("users"), serde_json::json!("kate")],
+        ));
+        assert!(after_cleanup.is_err());
     }
 
     #[test]
