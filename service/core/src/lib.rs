@@ -856,8 +856,13 @@ pub enum ServiceRequest {
     },
     QuickDb {
         token: String,
+        scope_id: u32,
         operation: String,
         args: Vec<Value>,
+    },
+    CleanupScope {
+        token: String,
+        scope_id: u32,
     },
     Event {
         token: String,
@@ -891,6 +896,7 @@ impl ServiceRequest {
             | Self::Call { token, .. }
             | Self::CallOid { token, .. }
             | Self::QuickDb { token, .. }
+            | Self::CleanupScope { token, .. }
             | Self::Event { token, .. }
             | Self::MemoryGet { token, .. }
             | Self::MemorySet { token, .. }
@@ -967,6 +973,7 @@ pub trait ServiceExecutor: Send + Sync {
     /// Service-local QuickDB instance.
     fn quick_db_call<'a>(
         &'a self,
+        _scope_id: u32,
         operation: &'a str,
         _args: Vec<Value>,
     ) -> ServiceExecutionFuture<'a> {
@@ -974,6 +981,16 @@ pub trait ServiceExecutor: Send + Sync {
             Err(ServiceExecutionError::new(
                 "SVC4214",
                 format!("Service-local QuickDB operation {operation:?} is unavailable"),
+            ))
+        })
+    }
+
+    /// Release resources created by a CTI cleanup scope in this Service.
+    fn cleanup_scope<'a>(&'a self, scope_id: u32) -> ServiceExecutionFuture<'a> {
+        Box::pin(async move {
+            Err(ServiceExecutionError::new(
+                "SVC4215",
+                format!("Service cleanup scope {scope_id} is unavailable"),
             ))
         })
     }
@@ -1263,8 +1280,14 @@ async fn dispatch(
             Ok(value) => ok(value),
             Err(error) => execution_error_response(error, false),
         },
-        ServiceRequest::QuickDb { operation, args, .. } => {
-            match executor.quick_db_call(&operation, args).await {
+        ServiceRequest::QuickDb { scope_id, operation, args, .. } => {
+            match executor.quick_db_call(scope_id, &operation, args).await {
+                Ok(value) => ok(value),
+                Err(error) => execution_error_response(error, false),
+            }
+        }
+        ServiceRequest::CleanupScope { scope_id, .. } => {
+            match executor.cleanup_scope(scope_id).await {
                 Ok(value) => ok(value),
                 Err(error) => execution_error_response(error, false),
             }
