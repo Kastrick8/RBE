@@ -103,23 +103,43 @@ pub fn adapt_oid_record(
                     target_oid: relocation.target_oid,
                 })
             }
-            // CallTarget is supported only for the exact x86_64 E8 rel32
-            // encoding. Record validation has already checked dependency
-            // membership and the four-byte displacement bounds.
+            // CallTarget is accepted only for an exact supported call opcode.
+            // Record validation has already checked dependency membership and
+            // the four-byte patch bounds.
             OidRelocationKind::CallTarget => {
                 let offset = relocation.offset as usize;
-                if record.target.arch != "x86_64"
-                    || offset == 0
-                    || record.machine_code.get(offset - 1) != Some(&0xE8)
-                {
-                    return Err(ServiceOidAdapterError::InvalidCallTargetEncoding {
-                        oid: record.oid,
-                        offset: relocation.offset,
-                    });
-                }
-                AssemblyRelocationKind::Rel32ToOid {
-                    target_oid: relocation.target_oid,
-                    addend: relocation.addend,
+                match record.target.arch.as_str() {
+                    "x86_64"
+                        if offset > 0
+                            && record.machine_code.get(offset - 1) == Some(&0xE8) =>
+                    {
+                        AssemblyRelocationKind::Rel32ToOid {
+                            target_oid: relocation.target_oid,
+                            addend: relocation.addend,
+                        }
+                    }
+                    "aarch64"
+                        if offset % 4 == 0
+                            && record
+                                .machine_code
+                                .get(offset..offset.saturating_add(4))
+                                .is_some_and(|bytes| {
+                                    u32::from_le_bytes(bytes.try_into().expect("four-byte slice"))
+                                        & 0xFC00_0000
+                                        == 0x9400_0000
+                                }) =>
+                    {
+                        AssemblyRelocationKind::Aarch64Call26ToOid {
+                            target_oid: relocation.target_oid,
+                            addend: relocation.addend,
+                        }
+                    }
+                    _ => {
+                        return Err(ServiceOidAdapterError::InvalidCallTargetEncoding {
+                            oid: record.oid,
+                            offset: relocation.offset,
+                        })
+                    }
                 }
             }
             OidRelocationKind::ConstAddress | OidRelocationKind::JumpTable => {
@@ -397,7 +417,7 @@ impl fmt::Display for ServiceOidAdapterError {
             Self::NoEntryOids => write!(formatter, "service plan requires at least one entry OID"),
             Self::SentinelInServicePlan(oid) => write!(formatter, "sentinel OID {oid} cannot be copied as a service dependency fragment"),
             Self::InvalidDataRelocation { oid, offset, target_oid } => write!(formatter, "OID {oid} data relocation at byte {offset} uses unsupported target OID {target_oid}"),
-            Self::InvalidCallTargetEncoding { oid, offset } => write!(formatter, "OID {oid} call relocation at byte {offset} is not the displacement field of an x86_64 CALL rel32 instruction"),
+            Self::InvalidCallTargetEncoding { oid, offset } => write!(formatter, "OID {oid} call relocation at byte {offset} does not point to a supported x86_64 CALL or AArch64 BL instruction"),
             Self::UnsupportedRelocation { oid, offset, kind } => write!(formatter, "OID {oid} relocation {kind:?} at byte {offset} is not representable by the Phase-4 assembler yet"),
             Self::RequiredOidLimitExceeded { observed, maximum } => write!(formatter, "service dependency closure contains {observed} OIDs; maximum is {maximum}"),
             Self::PlanSerialization(message) => write!(formatter, "service plan serialization failed: {message}"),
@@ -483,6 +503,32 @@ mod tests {
             vec![AssemblyRelocation {
                 offset: 1,
                 kind: AssemblyRelocationKind::Rel32ToOid {
+                    target_oid: 30_459,
+                    addend: 0,
+                },
+            }]
+        );
+    }
+
+    #[test]
+    fn aarch64_bl_call_target_maps_to_call26_relocation() {
+        let mut record = function_record(30_458, vec![30_459]);
+        record.target.arch = "aarch64".into();
+        record.alignment = 4;
+        record.machine_code = 0x9400_0000u32.to_le_bytes().to_vec();
+        record.relocations.push(OidRelocation {
+            kind: OidRelocationKind::CallTarget,
+            offset: 0,
+            target_oid: 30_459,
+            addend: 0,
+        });
+
+        let adapted = adapt_oid_record(&record).unwrap();
+        assert_eq!(
+            adapted.relocations,
+            vec![AssemblyRelocation {
+                offset: 0,
+                kind: AssemblyRelocationKind::Aarch64Call26ToOid {
                     target_oid: 30_459,
                     addend: 0,
                 },
