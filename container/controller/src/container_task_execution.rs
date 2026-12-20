@@ -937,7 +937,11 @@ impl TaskExecution {
         let Some(return_id) = return_node else {
             return false;
         };
-        let Some(mut current) = self.graph.nodes[&return_id].dependencies.iter().next().copied()
+        let Some(mut current) = self.graph.nodes[&return_id]
+            .dependencies
+            .iter()
+            .next()
+            .copied()
         else {
             return false;
         };
@@ -976,10 +980,7 @@ impl TaskExecution {
         let mut referenced_fail_nodes = BTreeSet::new();
         for (index, node_id) in reverse_chain.iter().enumerate() {
             let node = &self.graph.nodes[node_id];
-            let expected_success = reverse_chain
-                .get(index + 1)
-                .copied()
-                .unwrap_or(return_id);
+            let expected_success = reverse_chain.get(index + 1).copied().unwrap_or(return_id);
             if node.success != Some(expected_success) {
                 return false;
             }
