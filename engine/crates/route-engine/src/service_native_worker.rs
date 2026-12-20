@@ -1159,7 +1159,7 @@ mod tests {
         callee_code: Vec<u8>,
         relocation: OidRelocation,
         alignment: u32,
-    ) -> (NativeExecutableImage, u32) {
+    ) -> (NativeExecutableImage, usize) {
         let target = OidTarget::current().label();
         let caller = REL_OID_START;
         let callee = REL_OID_START + 1;
