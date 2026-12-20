@@ -1914,6 +1914,130 @@ mod interruption_tests {
         assert!(execution.is_supported_wasm_graph());
     }
 
+    fn task_with_service_capability_graph() -> Arc<LoadedTaskImage> {
+        let mut graph = Vec::new();
+        graph.extend_from_slice(&CTI_GRAPH_ABI_VERSION.to_be_bytes());
+        graph.extend_from_slice(&0u16.to_be_bytes());
+        graph.extend_from_slice(&0u32.to_be_bytes());
+        graph.extend_from_slice(&3u32.to_be_bytes());
+
+        let mut write_node = |id: u32,
+                              kind: CtiNodeKind,
+                              dependencies: &[u32],
+                              success: Option<u32>,
+                              failure: Option<u32>,
+                              binding: Option<CtiNodeBinding>| {
+            graph.extend_from_slice(&id.to_be_bytes());
+            graph.extend_from_slice(&(kind as u16).to_be_bytes());
+            graph.extend_from_slice(&(dependencies.len() as u16).to_be_bytes());
+            graph.extend_from_slice(&success.unwrap_or(NO_EDGE).to_be_bytes());
+            graph.extend_from_slice(&failure.unwrap_or(NO_EDGE).to_be_bytes());
+            graph.extend_from_slice(&Some(2).unwrap_or(NO_EDGE).to_be_bytes());
+            graph.extend_from_slice(&Some(2).unwrap_or(NO_EDGE).to_be_bytes());
+            for dependency in dependencies {
+                graph.extend_from_slice(&dependency.to_be_bytes());
+            }
+            match binding {
+                Some(binding) => {
+                    graph.push(1);
+                    graph.push(0);
+                    graph.extend_from_slice(&binding.artifact_index.to_be_bytes());
+                    graph.extend_from_slice(&binding.entry_oid.to_be_bytes());
+                    graph.extend_from_slice(&binding.capability_slot.to_be_bytes());
+                    graph.extend_from_slice(&binding.input_slot.to_be_bytes());
+                    graph.extend_from_slice(&binding.output_slot.to_be_bytes());
+                    graph.extend_from_slice(&0u16.to_be_bytes());
+                    graph.extend_from_slice(&binding.cleanup_scope.to_be_bytes());
+                }
+                None => graph.extend_from_slice(&[0; 18]),
+            }
+        };
+        write_node(
+            0,
+            CtiNodeKind::ServiceCall,
+            &[],
+            Some(1),
+            Some(2),
+            Some(CtiNodeBinding::service_capability(0, 0, 1)),
+        );
+        write_node(
+            1,
+            CtiNodeKind::Return,
+            &[0],
+            None,
+            None,
+            Some(CtiNodeBinding::return_from(1)),
+        );
+        write_node(2, CtiNodeKind::Fail, &[], None, None, None);
+
+        let mut capabilities = Vec::new();
+        capabilities.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
+        capabilities.extend_from_slice(&1u16.to_be_bytes());
+        capabilities.extend_from_slice(&0u16.to_be_bytes());
+        capabilities.extend_from_slice(&(CtiNodeKind::ServiceCall as u16).to_be_bytes());
+        capabilities.extend_from_slice(&4u16.to_be_bytes());
+        for value in ["ready", "oid-30458"] {
+            capabilities.extend_from_slice(&(value.len() as u32).to_be_bytes());
+            capabilities.extend_from_slice(value.as_bytes());
+        }
+        capabilities.extend_from_slice(&1u16.to_be_bytes());
+        let source = "service:ready";
+        capabilities.extend_from_slice(&(source.len() as u32).to_be_bytes());
+        capabilities.extend_from_slice(source.as_bytes());
+
+        let layout = [
+            CTI_PAYLOAD_VERSION.to_be_bytes().as_slice(),
+            0u16.to_be_bytes().as_slice(),
+            1024u32.to_be_bytes().as_slice(),
+            2u16.to_be_bytes().as_slice(),
+            0u16.to_be_bytes().as_slice(),
+        ]
+        .concat();
+        let resource_policy = [
+            CTI_PAYLOAD_VERSION.to_be_bytes().as_slice(),
+            0u16.to_be_bytes().as_slice(),
+            1024u32.to_be_bytes().as_slice(),
+            0u32.to_be_bytes().as_slice(),
+            0u64.to_be_bytes().as_slice(),
+        ]
+        .concat();
+        Arc::new(LoadedTaskImage::from_test_image(
+            container_ipc::ContainerTaskImage {
+                header: CtiHeaderV1 {
+                    flags: 0,
+                    task_oid: 1,
+                    capability_abi: 1,
+                    entry_node: 0,
+                    target_id: 0,
+                    runtime_image_sha256: [0; 32],
+                    task_semantic_sha256: [0; 32],
+                },
+                sections: vec![
+                    CtiSection::required(CtiSectionKind::Graph, graph),
+                    CtiSection::required(CtiSectionKind::Capabilities, capabilities),
+                    CtiSection::required(CtiSectionKind::SlotLayout, layout),
+                    CtiSection::required(CtiSectionKind::ResourcePolicy, resource_policy),
+                ],
+            },
+        ))
+    }
+
+    #[test]
+    fn service_oid_capability_graph_is_admitted_and_returns_the_broker_payload() {
+        let task = task_with_service_capability_graph();
+        let mut execution =
+            TaskExecution::new(task, b"[]", Duration::from_secs(1)).unwrap();
+        assert!(execution.is_supported_host_graph());
+        let output = execution
+            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| {
+                assert_eq!(node.kind, CtiNodeKind::ServiceCall);
+                assert_eq!(input, b"[]");
+                Ok(b"true".to_vec())
+            })
+            .unwrap();
+        assert_eq!(output, b"true");
+    }
+
     fn task_with_condition_graph() -> Arc<LoadedTaskImage> {
         let mut graph = Vec::new();
         graph.extend_from_slice(&CTI_GRAPH_ABI_VERSION.to_be_bytes());
