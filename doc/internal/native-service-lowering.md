@@ -25,6 +25,20 @@ Native Service selection remains all-or-nothing per Service. Every public export
 
 The worker executes x86_64 Unix/Windows and AArch64 Unix payloads. AArch64 Windows remains evaluator-backed. Bootstrap validation requires a non-zero OID index generation, unique OIDs/entry offsets, in-payload entries, and architecture-appropriate instruction alignment (four bytes on AArch64).
 
+## Service OID invocation path
+
+Native Service exports can be invoked through the authoritative REL OID rather than resolving a function name at the call site:
+
+1. RELC keeps the export's canonical symbol in the ServiceExport Task plan.
+2. OID assembly resolves that symbol against the reconciled OID index and serializes the resulting `oid-<n>` operation into the Service capability slot.
+3. The Container dispatches the ServiceCall through CapabilityBroker authorization and the trusted host capability bridge.
+4. ServiceManager routes `CallOid` through Service IPC (or Service Mother). The native Service host passes the OID to `NativeServiceExecutor::call_oid`.
+5. The executor resolves the OID only against verified public exports in the native worker bootstrap. Lifecycle entries and unknown OIDs are rejected.
+
+The Service OID call path does not widen the native ABI: the current export ABI still accepts zero arguments and returns a Boolean. Non-empty argument lists fail closed. The host bridge accepts an empty payload or a JSON argument array; the native executor rejects non-empty arrays until typed marshalling is implemented.
+
+QuickDB remains Service-local and evaluator-backed. A brokered QuickDB request is routed to the owning Service process, where `ServiceProgramExecutor` operates on that Service's existing `QuickDb` instance. The Controller does not maintain a second QuickDB registry, and native Service selection does not claim QuickDB operations are native.
+
 ## Relocation contract
 
 OID record validation and the Service OID adapter recognize:
@@ -58,7 +72,7 @@ The native ABI remains deliberately narrow. The following are not implemented an
 
 1. General argument and return-value marshalling beyond the one-Boolean-literal private-helper ABI, including typed REL values and general register/stack classification.
 2. Lifecycle context/event marshalling when the parameter is used.
-3. Host capability stubs and native QuickDB operations.
+3. Native host-capability stubs and native QuickDB operations. The interpreted Service QuickDB IPC adapter is Service-local and does not make QuickDB native.
 4. Additional call forms beyond direct statically named zero-argument calls.
 5. REL exception/unwind and non-Boolean error propagation across native call frames.
 
