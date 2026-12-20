@@ -45,11 +45,15 @@ enum ServiceOperation {
     Call { function: String, args: Vec<Value> },
     CallOid { oid: u16, args: Vec<Value> },
     QuickDb {
+        execution_id: String,
         scope_id: u32,
         operation: String,
         args: Vec<Value>,
     },
-    CleanupScope { scope_id: u32 },
+    CleanupScope {
+        execution_id: String,
+        scope_id: u32,
+    },
     Event { event: Value },
 }
 
@@ -72,7 +76,7 @@ impl ServiceOperation {
             }
             Self::CallOid { oid, .. } => format!("call_oid:{oid}"),
             Self::QuickDb { operation, .. } => format!("quickdb:{operation}"),
-            Self::CleanupScope { scope_id } => format!("cleanup_scope:{scope_id}"),
+            Self::CleanupScope { scope_id, .. } => format!("cleanup_scope:{scope_id}"),
             Self::Event { .. } => "event".into(),
         }
     }
@@ -85,12 +89,26 @@ impl ServiceOperation {
                 args,
             },
             Self::CallOid { oid, args } => ServiceRequest::CallOid { token, oid, args },
-            Self::QuickDb { scope_id, operation, args } => {
-                ServiceRequest::QuickDb { token, scope_id, operation, args }
-            }
-            Self::CleanupScope { scope_id } => {
-                ServiceRequest::CleanupScope { token, scope_id }
-            }
+            Self::QuickDb {
+                execution_id,
+                scope_id,
+                operation,
+                args,
+            } => ServiceRequest::QuickDb {
+                token,
+                execution_id,
+                scope_id,
+                operation,
+                args,
+            },
+            Self::CleanupScope {
+                execution_id,
+                scope_id,
+            } => ServiceRequest::CleanupScope {
+                token,
+                execution_id,
+                scope_id,
+            },
             Self::Event { event } => ServiceRequest::Event { token, event },
         }
     }
@@ -782,6 +800,7 @@ impl ServiceManager {
     pub async fn quick_db_call(
         &self,
         service_name: &str,
+        execution_id: &str,
         scope_id: u32,
         operation: &str,
         args: Vec<Value>,
@@ -789,6 +808,7 @@ impl ServiceManager {
         self.invoke(
             service_name,
             ServiceOperation::QuickDb {
+                execution_id: execution_id.to_string(),
                 scope_id,
                 operation: operation.to_string(),
                 args,
@@ -800,11 +820,15 @@ impl ServiceManager {
     pub async fn cleanup_scope(
         &self,
         service_name: &str,
+        execution_id: &str,
         scope_id: u32,
     ) -> Result<Value, ServiceCallError> {
         self.invoke(
             service_name,
-            ServiceOperation::CleanupScope { scope_id },
+            ServiceOperation::CleanupScope {
+                execution_id: execution_id.to_string(),
+                scope_id,
+            },
         )
         .await
     }
@@ -833,14 +857,20 @@ impl ServiceManager {
                     mother.call_oid(service_name, oid, args).await
                 }
                 ServiceOperation::QuickDb {
+                    execution_id,
                     scope_id,
                     operation,
                     args,
                 } => mother
-                    .quick_db_call(service_name, scope_id, &operation, args)
+                    .quick_db_call(service_name, &execution_id, scope_id, &operation, args)
                     .await,
-                ServiceOperation::CleanupScope { scope_id } => {
-                    mother.cleanup_scope(service_name, scope_id).await
+                ServiceOperation::CleanupScope {
+                    execution_id,
+                    scope_id,
+                } => {
+                    mother
+                        .cleanup_scope(service_name, &execution_id, scope_id)
+                        .await
                 }
                 ServiceOperation::Event { event } => mother.event(service_name, event).await,
             };
