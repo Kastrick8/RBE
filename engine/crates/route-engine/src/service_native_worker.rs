@@ -755,8 +755,9 @@ fn platform_free_executable(_ptr: *mut u8, _len: usize) {}
 mod tests {
     use super::*;
     use crate::service_bin::{
-        assemble_service_bin, encode_cached_service_bin, AssemblyRecordKind, RequiredOid,
-        ServiceAssemblyPlan, VerifiedAssemblyOidRecord, DONE_OID, SERVICE_PLAN_FORMAT,
+        assemble_service_bin, encode_cached_service_bin, AssemblyRecordKind, OidRelocation,
+        OidRelocationKind, RequiredOid, ServiceAssemblyPlan, VerifiedAssemblyOidRecord, DONE_OID,
+        SERVICE_PLAN_FORMAT,
     };
     use crate::source_registry::RelSourceKind;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -982,6 +983,175 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.message().contains("reuses payload offset"));
+    }
+
+    #[cfg(all(target_arch = "x86_64", any(unix, windows)))]
+    #[test]
+    fn assembled_x86_64_service_call_executes_through_native_worker() {
+        let target = OidTarget::current().label();
+        let caller = REL_OID_START;
+        let callee = REL_OID_START + 1;
+        let mut caller_code = if cfg!(windows) {
+            vec![
+                0x48, 0x83, 0xEC, 0x28, // reserve shadow space and align stack
+                0xE8, 0, 0, 0, 0, // call callee
+                0x48, 0x83, 0xC4, 0x28, 0xC3,
+            ]
+        } else {
+            vec![
+                0x48, 0x83, 0xEC, 0x08, // align stack
+                0xE8, 0, 0, 0, 0, // call callee
+                0x48, 0x83, 0xC4, 0x08, 0xC3,
+            ]
+        };
+        let caller_record = VerifiedAssemblyOidRecord {
+            oid: caller,
+            record_hash: "a".repeat(64),
+            kind: AssemblyRecordKind::ServiceExport,
+            target_fingerprint: target.clone(),
+            alignment: 16,
+            entry_offset: 0,
+            frame_terminator: Some(DONE_OID),
+            diagnostics: Vec::new(),
+            machine_code: std::mem::take(&mut caller_code),
+            relocations: vec![OidRelocation {
+                offset: 5,
+                kind: OidRelocationKind::Rel32ToOid {
+                    target_oid: callee,
+                    addend: 0,
+                },
+            }],
+        };
+        let callee_record = VerifiedAssemblyOidRecord {
+            oid: callee,
+            record_hash: "b".repeat(64),
+            kind: AssemblyRecordKind::Function,
+            target_fingerprint: target.clone(),
+            alignment: 16,
+            entry_offset: 0,
+            frame_terminator: Some(DONE_OID),
+            diagnostics: Vec::new(),
+            machine_code: vec![0xB8, 1, 0, 0, 0, 0xC3],
+            relocations: Vec::new(),
+        };
+        let plan = ServiceAssemblyPlan {
+            format: SERVICE_PLAN_FORMAT,
+            service_identity: "service:native-call-test".into(),
+            service_source_sha256: "c".repeat(64),
+            index_identity_sha256: "d".repeat(64),
+            target_fingerprint: target,
+            entry_oids: vec![caller],
+            required_oids: vec![
+                RequiredOid {
+                    oid: caller,
+                    record_hash: "a".repeat(64),
+                    kind: AssemblyRecordKind::ServiceExport,
+                },
+                RequiredOid {
+                    oid: callee,
+                    record_hash: "b".repeat(64),
+                    kind: AssemblyRecordKind::Function,
+                },
+            ],
+            placement_order: vec![caller, callee],
+            call_graph: BTreeMap::from([(caller, BTreeSet::from([callee]))]),
+            service_data: Vec::new(),
+            data_alignment: 8,
+            dependency_hashes: BTreeMap::new(),
+            compile_options: BTreeMap::new(),
+        };
+        let bin = assemble_service_bin(
+            &plan,
+            &BTreeMap::from([(caller, caller_record), (callee, callee_record)]),
+        )
+        .unwrap();
+        let image = NativeExecutableImage::new(&bin.payload).unwrap();
+        assert!(image.call_bool(bin.placements[&caller].entry).unwrap());
+    }
+
+    #[cfg(all(target_arch = "aarch64", unix))]
+    #[test]
+    fn assembled_aarch64_service_call_executes_through_native_worker() {
+        let target = OidTarget::current().label();
+        let caller = REL_OID_START;
+        let callee = REL_OID_START + 1;
+        let caller_words = [
+            0xA9BF_7BFDu32, // stp x29, x30, [sp, #-16]!
+            0x9400_0000u32, // bl callee
+            0xA8C1_7BFDu32, // ldp x29, x30, [sp], #16
+            0xD65F_03C0u32, // ret
+        ];
+        let caller_code = caller_words
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect::<Vec<_>>();
+        let callee_code = [0xD280_0020u32, 0xD65F_03C0u32]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect::<Vec<_>>();
+        let caller_record = VerifiedAssemblyOidRecord {
+            oid: caller,
+            record_hash: "a".repeat(64),
+            kind: AssemblyRecordKind::ServiceExport,
+            target_fingerprint: target.clone(),
+            alignment: 4,
+            entry_offset: 0,
+            frame_terminator: Some(DONE_OID),
+            diagnostics: Vec::new(),
+            machine_code: caller_code,
+            relocations: vec![OidRelocation {
+                offset: 4,
+                kind: OidRelocationKind::Aarch64Call26ToOid {
+                    target_oid: callee,
+                    addend: 0,
+                },
+            }],
+        };
+        let callee_record = VerifiedAssemblyOidRecord {
+            oid: callee,
+            record_hash: "b".repeat(64),
+            kind: AssemblyRecordKind::Function,
+            target_fingerprint: target.clone(),
+            alignment: 4,
+            entry_offset: 0,
+            frame_terminator: Some(DONE_OID),
+            diagnostics: Vec::new(),
+            machine_code: callee_code,
+            relocations: Vec::new(),
+        };
+        let plan = ServiceAssemblyPlan {
+            format: SERVICE_PLAN_FORMAT,
+            service_identity: "service:native-call-test".into(),
+            service_source_sha256: "c".repeat(64),
+            index_identity_sha256: "d".repeat(64),
+            target_fingerprint: target,
+            entry_oids: vec![caller],
+            required_oids: vec![
+                RequiredOid {
+                    oid: caller,
+                    record_hash: "a".repeat(64),
+                    kind: AssemblyRecordKind::ServiceExport,
+                },
+                RequiredOid {
+                    oid: callee,
+                    record_hash: "b".repeat(64),
+                    kind: AssemblyRecordKind::Function,
+                },
+            ],
+            placement_order: vec![caller, callee],
+            call_graph: BTreeMap::from([(caller, BTreeSet::from([callee]))]),
+            service_data: Vec::new(),
+            data_alignment: 8,
+            dependency_hashes: BTreeMap::new(),
+            compile_options: BTreeMap::new(),
+        };
+        let bin = assemble_service_bin(
+            &plan,
+            &BTreeMap::from([(caller, caller_record), (callee, callee_record)]),
+        )
+        .unwrap();
+        let image = NativeExecutableImage::new(&bin.payload).unwrap();
+        assert!(image.call_bool(bin.placements[&caller].entry).unwrap());
     }
 
     #[cfg(any(
