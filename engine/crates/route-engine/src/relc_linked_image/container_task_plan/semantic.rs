@@ -16,7 +16,7 @@ use super::{
     ContainerTaskSourceSite,
 };
 
-const TASK_HASH_DOMAIN: &[u8] = b"RBE_CTI_TASK_PLAN_V1";
+const TASK_HASH_DOMAIN: &[u8] = b"RBE_CTI_TASK_PLAN_V2";
 
 pub(super) fn symbol_hashes(
     image: &RuntimeImage,
@@ -174,6 +174,18 @@ pub(super) fn task_semantic_hash(
     for node in &graph.nodes {
         feed(&mut hash, &node.id.to_be_bytes());
         feed(&mut hash, &(node.kind as u16).to_be_bytes());
+        match node.binding {
+            Some(binding) => {
+                feed(&mut hash, &[1]);
+                feed(&mut hash, &binding.artifact_index.to_be_bytes());
+                feed(&mut hash, &binding.entry_oid.to_be_bytes());
+                feed(&mut hash, &binding.capability_slot.to_be_bytes());
+                feed(&mut hash, &binding.input_slot.to_be_bytes());
+                feed(&mut hash, &binding.output_slot.to_be_bytes());
+                feed(&mut hash, &binding.cleanup_scope.to_be_bytes());
+            }
+            None => feed(&mut hash, &[0]),
+        }
         for dependency in &node.dependencies {
             feed(&mut hash, &dependency.to_be_bytes());
         }
