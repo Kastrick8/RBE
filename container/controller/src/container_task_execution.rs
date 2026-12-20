@@ -1928,7 +1928,10 @@ mod interruption_tests {
         assert!(execution.is_supported_wasm_graph());
     }
 
-    fn task_with_service_capability_graph() -> Arc<LoadedTaskImage> {
+    fn task_with_service_capability_graph(
+        node_kind: CtiNodeKind,
+        operation: &str,
+    ) -> Arc<LoadedTaskImage> {
         let mut graph = Vec::new();
         graph.extend_from_slice(&CTI_GRAPH_ABI_VERSION.to_be_bytes());
         graph.extend_from_slice(&0u16.to_be_bytes());
@@ -1970,7 +1973,7 @@ mod interruption_tests {
         };
         write_node(
             0,
-            CtiNodeKind::ServiceCall,
+            node_kind,
             &[],
             Some(1),
             Some(2),
@@ -1996,7 +1999,7 @@ mod interruption_tests {
         capabilities.extend_from_slice(&0u16.to_be_bytes());
         capabilities.extend_from_slice(&(CtiNodeKind::ServiceCall as u16).to_be_bytes());
         capabilities.extend_from_slice(&4u16.to_be_bytes());
-        for value in ["ready", "oid-30458"] {
+        for value in ["ready", operation] {
             capabilities.extend_from_slice(&(value.len() as u32).to_be_bytes());
             capabilities.extend_from_slice(value.as_bytes());
         }
@@ -2044,7 +2047,7 @@ mod interruption_tests {
 
     #[test]
     fn service_oid_capability_graph_is_admitted_and_returns_the_broker_payload() {
-        let task = task_with_service_capability_graph();
+        let task = task_with_service_capability_graph(CtiNodeKind::ServiceCall, "oid-30458");
         let mut execution =
             TaskExecution::new(task, b"[]", Duration::from_secs(1)).unwrap();
         assert!(execution.is_supported_host_graph());
@@ -2175,6 +2178,23 @@ mod interruption_tests {
                 ],
             },
         ))
+    }
+
+    #[test]
+    fn quickdb_capability_graph_is_admitted_and_returns_service_local_result() {
+        let task =
+            task_with_service_capability_graph(CtiNodeKind::QuickDb, "quickdb-mightContain");
+        let mut execution =
+            TaskExecution::new(task, br#"["users","kate"]"#, Duration::from_secs(1)).unwrap();
+        assert!(execution.is_supported_host_graph());
+        let output = execution
+            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| {
+                assert_eq!(node.kind, CtiNodeKind::QuickDb);
+                assert_eq!(input, br#"["users","kate"]"#);
+                Ok(b"true".to_vec())
+            })
+            .unwrap();
+        assert_eq!(output, b"true");
     }
 
     #[test]
