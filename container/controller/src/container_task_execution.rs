@@ -1914,6 +1914,150 @@ mod interruption_tests {
         assert!(execution.is_supported_wasm_graph());
     }
 
+    fn task_with_condition_graph() -> Arc<LoadedTaskImage> {
+        let mut graph = Vec::new();
+        graph.extend_from_slice(&CTI_GRAPH_ABI_VERSION.to_be_bytes());
+        graph.extend_from_slice(&0u16.to_be_bytes());
+        graph.extend_from_slice(&0u32.to_be_bytes());
+        graph.extend_from_slice(&5u32.to_be_bytes());
+
+        let mut write_node = |id: u32,
+                              kind: CtiNodeKind,
+                              dependencies: &[u32],
+                              success: Option<u32>,
+                              failure: Option<u32>,
+                              binding: Option<CtiNodeBinding>| {
+            graph.extend_from_slice(&id.to_be_bytes());
+            graph.extend_from_slice(&(kind as u16).to_be_bytes());
+            graph.extend_from_slice(&(dependencies.len() as u16).to_be_bytes());
+            graph.extend_from_slice(&success.unwrap_or(NO_EDGE).to_be_bytes());
+            graph.extend_from_slice(&failure.unwrap_or(NO_EDGE).to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            for dependency in dependencies {
+                graph.extend_from_slice(&dependency.to_be_bytes());
+            }
+            match binding {
+                Some(binding) => {
+                    graph.push(1);
+                    graph.push(0);
+                    graph.extend_from_slice(&binding.artifact_index.to_be_bytes());
+                    graph.extend_from_slice(&binding.entry_oid.to_be_bytes());
+                    graph.extend_from_slice(&binding.capability_slot.to_be_bytes());
+                    graph.extend_from_slice(&binding.input_slot.to_be_bytes());
+                    graph.extend_from_slice(&binding.output_slot.to_be_bytes());
+                    graph.extend_from_slice(&0u16.to_be_bytes());
+                    graph.extend_from_slice(&binding.cleanup_scope.to_be_bytes());
+                }
+                None => graph.extend_from_slice(&[0; 18]),
+            }
+        };
+        write_node(
+            0,
+            CtiNodeKind::WasmBlock,
+            &[],
+            Some(1),
+            None,
+            Some(CtiNodeBinding::wasm(0, 0, 1)),
+        );
+        write_node(
+            1,
+            CtiNodeKind::Condition,
+            &[0],
+            Some(2),
+            Some(3),
+            Some(CtiNodeBinding {
+                artifact_index: CTI_NO_ARTIFACT,
+                entry_oid: 0,
+                capability_slot: CTI_NO_SLOT,
+                input_slot: 1,
+                output_slot: 2,
+                cleanup_scope: CTI_NO_CLEANUP_SCOPE,
+            }),
+        );
+        write_node(
+            2,
+            CtiNodeKind::WasmBlock,
+            &[],
+            Some(4),
+            None,
+            Some(CtiNodeBinding::wasm(0, 2, 3)),
+        );
+        write_node(3, CtiNodeKind::Fail, &[], None, None, None);
+        write_node(
+            4,
+            CtiNodeKind::Return,
+            &[2],
+            None,
+            None,
+            Some(CtiNodeBinding::return_from(3)),
+        );
+
+        let layout = [
+            CTI_PAYLOAD_VERSION.to_be_bytes().as_slice(),
+            0u16.to_be_bytes().as_slice(),
+            1024u32.to_be_bytes().as_slice(),
+            4u16.to_be_bytes().as_slice(),
+            0u16.to_be_bytes().as_slice(),
+        ]
+        .concat();
+        let resource_policy = [
+            CTI_PAYLOAD_VERSION.to_be_bytes().as_slice(),
+            0u16.to_be_bytes().as_slice(),
+            1024u32.to_be_bytes().as_slice(),
+            0u32.to_be_bytes().as_slice(),
+            0u64.to_be_bytes().as_slice(),
+        ]
+        .concat();
+        Arc::new(LoadedTaskImage::from_test_image(
+            container_ipc::ContainerTaskImage {
+                header: CtiHeaderV1 {
+                    flags: 0,
+                    task_oid: 1,
+                    capability_abi: 1,
+                    entry_node: 0,
+                    target_id: 0,
+                    runtime_image_sha256: [0; 32],
+                    task_semantic_sha256: [0; 32],
+                },
+                sections: vec![
+                    CtiSection::required(CtiSectionKind::Graph, graph),
+                    CtiSection::required(
+                        CtiSectionKind::Capabilities,
+                        [CTI_PAYLOAD_VERSION.to_be_bytes(), 0u16.to_be_bytes()].concat(),
+                    ),
+                    CtiSection::required(CtiSectionKind::SlotLayout, layout),
+                    CtiSection::required(CtiSectionKind::ResourcePolicy, resource_policy),
+                ],
+            },
+        ))
+    }
+
+    #[test]
+    fn condition_nodes_route_true_and_false_edges_without_dispatching_wasm() {
+        let task = task_with_condition_graph();
+        let mut true_execution =
+            TaskExecution::new(Arc::clone(&task), b"true", Duration::from_secs(1)).unwrap();
+        assert!(true_execution.is_supported_host_graph());
+        let true_output = true_execution
+            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| match node.id {
+                0 | 2 => Ok(input.to_vec()),
+                other => Err(format!("unexpected dispatched node {other}")),
+            })
+            .unwrap();
+        assert_eq!(true_output, b"true");
+
+        let mut false_execution =
+            TaskExecution::new(task, b"false", Duration::from_secs(1)).unwrap();
+        let error = false_execution
+            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| match node.id {
+                0 | 2 => Ok(input.to_vec()),
+                other => Err(format!("unexpected dispatched node {other}")),
+            })
+            .unwrap_err();
+        assert_eq!(error, "compiled CTI FAIL node reached");
+    }
+
     fn task_with_multi_input_join() -> Arc<LoadedTaskImage> {
         let mut graph = Vec::new();
         graph.extend_from_slice(&CTI_GRAPH_ABI_VERSION.to_be_bytes());
