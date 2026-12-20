@@ -8,11 +8,11 @@ RELC currently emits native fragments only for callable linked REL roots that:
 
 - are a Function, FirstClassFunction, ModuleExport, or ServiceExport;
 - have no parameters;
-- have no linked-symbol dependencies;
+- have no linked-symbol dependencies, or only statically resolved zero-argument calls to exports in the same Service;
 - have no host capability requirements;
-- optimize to one provably equivalent Boolean return.
+- optimize to one provably equivalent Boolean return or one zero-argument call to a statically resolved same-Service export.
 
-Native Service selection is all-or-nothing per Service. Every public export and every lifecycle root must lower; otherwise the entire Service remains evaluator-backed. The current worker ABI dispatches zero-argument Boolean entries. Parameterized lifecycle methods and non-Boolean bodies remain evaluator-backed.
+Native Service selection is all-or-nothing per Service. Every public export and every lifecycle root must lower; otherwise the entire Service remains evaluator-backed. The current worker ABI dispatches zero-argument Boolean entries. x86_64 callers preserve the Boolean result in the integer return register and use ABI-specific stack adjustment (Windows x64 shadow space/alignment or System V alignment). Parameterized lifecycle methods and non-Boolean bodies remain evaluator-backed.
 
 ## Relocation contract already enforced
 
@@ -25,16 +25,22 @@ OID record validation and the Service OID adapter currently recognize:
 
 Patch bounds, overlap, target membership, entry bounds, and target identity are validated before assembly. Unsupported relocation classes must remain hard failures or explicit evaluator fallback; never reinterpret them as a different patch kind.
 
-## Required work before linked calls can lower natively
+## Linked-call lowering now implemented
 
-The current adapter now recognizes the x86_64 near-call encoding, but the compiler does not yet emit linked-call fragments. Completing compiler lowering still needs:
+The compiler resolves a direct `Ident()` call through the current Service's export-name-to-canonical-symbol map. It emits a symbolic call relocation only when the caller's linked `required_symbols` independently contains that exact canonical target. Materialization resolves the symbol against the same binding set, adds the target OID to the dependency closure, and writes a `CALL_TARGET` relocation. Missing or undeclared targets remain evaluator fallback; there is no numeric-OID guessing or zero target.
 
-1. **Call ABI:** argument and return-value classification, register/stack assignment, stack alignment, caller/callee-saved registers, and unwind/exception behavior.
-2. **Call-site encoding:** exact instruction template and patch location for each supported target. The implemented adapter accepts only `E8` followed by a four-byte displacement on x86_64; AArch64 call-site encoding is not implemented.
+The current emitted call subset is deliberately narrow: one zero-argument call returned directly from a zero-argument Boolean function. The x86_64 emitter supports `msvc`, `gnu`, and `musl` ABI stack setup; the adapter verifies the displacement is immediately after `E8`, and the assembler performs the pinned-OID range-checked patch. Calls on other architectures/ABIs remain evaluator-backed.
+
+## Remaining work before broad linked calls can lower natively
+
+The narrow direct-call path is implemented, but general linked calls still need:
+
+1. **Call ABI expansion:** argument and return-value classification, register/stack assignment, caller/callee-saved registers, and unwind/exception behavior beyond the current zero-argument Boolean return subset.
+2. **Call-site encoding expansion:** AArch64 call-site encoding is not implemented; additional x86_64 call forms are not implemented.
 3. **Dependency closure:** every target must be a materialized callable OID in the same pinned generation, and every relocation target must be declared in the source record's dependency set.
 4. **Service-local dispatch:** internal calls must not escape the assembled Service payload or cross into another Service's private address space.
 5. **Failure semantics:** native calls must preserve REL error/return behavior; unsupported callees must force whole-Service evaluator fallback rather than creating a mixed table with unresolved native edges.
-6. **Verification:** adapter and assembler tests for valid/invalid x86_64 call opcodes, forward/backward calls, addends, out-of-range displacements, alignment, duplicate/overlapping patches, missing targets, and target ABI mismatch; worker tests must execute the emitted call chain.
+6. **Verification:** add end-to-end worker execution tests for emitted call chains, plus cross-platform ABI tests and forward/backward range-boundary coverage. Unit coverage now checks symbolic resolution, dependency enforcement, OID materialization, and the x86_64 `E8 rel32` adapter path.
 
 ## Lifecycle and parameter marshalling
 
