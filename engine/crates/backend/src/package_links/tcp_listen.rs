@@ -336,8 +336,7 @@ async fn start_tls(package: &str, owner: &str, payload: &[u8]) -> anyhow::Result
             builder
                 .with_no_client_auth()
                 .with_single_cert(certificates, private_key)
-        })
-    {
+        }) {
         Ok(config) => Arc::new(config),
         Err(error) => {
             drop(slot);
