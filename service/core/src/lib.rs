@@ -1645,7 +1645,6 @@ mod tests {
         ));
     }
 
-
     #[test]
     fn malformed_ipc_classifier_identifies_http_probes() {
         assert_eq!(
