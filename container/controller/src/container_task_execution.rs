@@ -162,7 +162,7 @@ impl CompiledTaskGraph {
                     return Err(format!("node {id} has invalid/duplicate dependencies"));
                 }
             }
-            let binding = if graph_version == CTI_GRAPH_PAYLOAD_VERSION_V2 {
+            let binding = if graph_version == CTI_GRAPH_ABI_VERSION {
                 let present = reader.u8()?;
                 let reserved = reader.u8()?;
                 let artifact_index = reader.u16()?;
@@ -380,13 +380,13 @@ fn validate_graph_bindings(
     slot_count: usize,
     capability_count: usize,
 ) -> Result<(), String> {
-    if graph.graph_abi_version == CTI_GRAPH_PAYLOAD_VERSION_V1 {
+    if graph.graph_abi_version == CTI_GRAPH_ABI_VERSION_V1 {
         if !graph.bindings.is_empty() {
             return Err("CTI GRAPH v1 cannot contain node bindings".into());
         }
         return Ok(());
     }
-    if graph.graph_abi_version != CTI_GRAPH_PAYLOAD_VERSION_V2 {
+    if graph.graph_abi_version != CTI_GRAPH_ABI_VERSION {
         return Err("unsupported CTI GRAPH binding version".into());
     }
 
@@ -1227,7 +1227,7 @@ mod interruption_tests {
 
     fn task_with_bound_wasm_chain() -> Arc<LoadedTaskImage> {
         let mut graph = Vec::new();
-        graph.extend_from_slice(&CTI_GRAPH_PAYLOAD_VERSION_V2.to_be_bytes());
+        graph.extend_from_slice(&CTI_GRAPH_ABI_VERSION.to_be_bytes());
         graph.extend_from_slice(&0u16.to_be_bytes());
         graph.extend_from_slice(&0u32.to_be_bytes());
         graph.extend_from_slice(&3u32.to_be_bytes());
