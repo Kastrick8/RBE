@@ -363,13 +363,26 @@ async fn dispatch_request(
             "invalid logical service operation",
         );
     }
-    let args: Vec<Value> = match serde_json::from_slice(&request.payload) {
-        Ok(args) => args,
-        Err(_) => {
+    let oid_operation = match service_oid_operation(&request.operation) {
+        Ok(operation) => operation,
+        Err(()) => {
             return error(
-                "CAPABILITY_SERVICE_ARGS_INVALID",
-                "service capability payload must be a JSON argument array",
+                "CAPABILITY_HOST_INVALID_OPERATION",
+                "native Service OID operation must be oid- followed by a valid REL OID",
             )
+        }
+    };
+    let args: Vec<Value> = if oid_operation.is_some() && request.payload.is_empty() {
+        Vec::new()
+    } else {
+        match serde_json::from_slice(&request.payload) {
+            Ok(args) => args,
+            Err(_) => {
+                return error(
+                    "CAPABILITY_SERVICE_ARGS_INVALID",
+                    "service capability payload must be a JSON argument array",
+                )
+            }
         }
     };
     let manager = match services.read().await.clone() {
@@ -382,15 +395,9 @@ async fn dispatch_request(
         }
     };
 
-    let service_call = match service_oid_operation(&request.operation) {
-        Ok(Some(oid)) => manager.call_oid(service_name, oid, args).await,
-        Ok(None) => manager.call(service_name, &request.operation, args).await,
-        Err(()) => {
-            return error(
-                "CAPABILITY_HOST_INVALID_OPERATION",
-                "native Service OID operation must be oid- followed by a valid REL OID",
-            )
-        }
+    let service_call = match oid_operation {
+        Some(oid) => manager.call_oid(service_name, oid, args).await,
+        None => manager.call(service_name, &request.operation, args).await,
     };
     let value = match service_call {
         Ok(value) => value,
