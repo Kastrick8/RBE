@@ -2731,10 +2731,7 @@ mod interruption_tests {
             .release_dependents(1)
             .expect("failed dependency must not release dependents");
         assert_eq!(execution.remaining_dependencies.get(&3), Some(&2));
-        assert_eq!(
-            execution.node_states.get(&3),
-            Some(&TaskNodeState::Pending)
-        );
+        assert_eq!(execution.node_states.get(&3), Some(&TaskNodeState::Pending));
         assert!(!execution.ready.contains(&3));
     }
 
