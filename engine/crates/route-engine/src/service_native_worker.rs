@@ -391,7 +391,10 @@ impl NativeServiceExecutor {
     }
 
     pub const fn platform_supported() -> bool {
-        cfg!(all(target_arch = "x86_64", any(unix, windows)))
+        cfg!(any(
+            all(target_arch = "x86_64", any(unix, windows)),
+            all(target_arch = "aarch64", unix)
+        ))
     }
 
     fn call_export(&self, function: &str) -> Result<Value, ServiceExecutionError> {
@@ -516,7 +519,7 @@ impl Drop for NativeExecutableImage {
     }
 }
 
-#[cfg(all(unix, target_arch = "x86_64"))]
+#[cfg(all(unix, any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn platform_allocate_executable(
     payload: &[u8],
 ) -> Result<NativeExecutableImage, NativeServiceExecutorError> {
@@ -564,6 +567,10 @@ fn platform_allocate_executable(
     unsafe {
         std::ptr::copy_nonoverlapping(payload.as_ptr(), mapped.cast::<u8>(), payload.len());
     }
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        synchronize_instruction_cache(mapped.cast(), payload.len());
+    }
     if unsafe { mprotect(mapped, payload.len(), PROT_READ | PROT_EXEC) } != 0 {
         let error = std::io::Error::last_os_error();
         unsafe {
@@ -578,6 +585,44 @@ fn platform_allocate_executable(
         ptr: mapped.cast(),
         len: payload.len(),
     })
+}
+
+#[cfg(all(unix, target_arch = "aarch64"))]
+unsafe fn synchronize_instruction_cache(ptr: *mut u8, len: usize) {
+    use std::arch::asm;
+
+    let ctr: u64;
+    asm!(
+        "mrs {ctr}, ctr_el0",
+        ctr = out(reg) ctr,
+        options(nomem, nostack, preserves_flags)
+    );
+    let data_line = 4usize << ((ctr >> 16) & 0x0f);
+    let instruction_line = 4usize << (ctr & 0x0f);
+    let start = ptr as usize;
+    let end = start.saturating_add(len);
+
+    let mut address = start & !(data_line - 1);
+    while address < end {
+        asm!(
+            "dc cvau, {address}",
+            address = in(reg) address,
+            options(nostack, preserves_flags)
+        );
+        address = address.saturating_add(data_line);
+    }
+    asm!("dsb ish", options(nostack, preserves_flags));
+
+    address = start & !(instruction_line - 1);
+    while address < end {
+        asm!(
+            "ic ivau, {address}",
+            address = in(reg) address,
+            options(nostack, preserves_flags)
+        );
+        address = address.saturating_add(instruction_line);
+    }
+    asm!("dsb ish", "isb", options(nostack, preserves_flags));
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -660,7 +705,10 @@ fn platform_allocate_executable(
     })
 }
 
-#[cfg(not(all(target_arch = "x86_64", any(unix, windows))))]
+#[cfg(not(any(
+    all(target_arch = "x86_64", any(unix, windows)),
+    all(target_arch = "aarch64", unix)
+)))]
 fn platform_allocate_executable(
     _payload: &[u8],
 ) -> Result<NativeExecutableImage, NativeServiceExecutorError> {
@@ -671,7 +719,7 @@ fn platform_allocate_executable(
     )))
 }
 
-#[cfg(all(unix, target_arch = "x86_64"))]
+#[cfg(all(unix, any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn platform_free_executable(ptr: *mut u8, len: usize) {
     use std::ffi::c_void;
 
@@ -697,7 +745,10 @@ fn platform_free_executable(ptr: *mut u8, _len: usize) {
     }
 }
 
-#[cfg(not(all(target_arch = "x86_64", any(unix, windows))))]
+#[cfg(not(any(
+    all(target_arch = "x86_64", any(unix, windows)),
+    all(target_arch = "aarch64", unix)
+)))]
 fn platform_free_executable(_ptr: *mut u8, _len: usize) {}
 
 #[cfg(test)]
@@ -933,13 +984,34 @@ mod tests {
         assert!(error.message().contains("reuses payload offset"));
     }
 
-    #[cfg(all(target_arch = "x86_64", any(unix, windows)))]
+    #[cfg(any(
+        all(target_arch = "x86_64", any(unix, windows)),
+        all(target_arch = "aarch64", unix)
+    ))]
     #[test]
     fn executable_image_runs_canonical_boolean_leafs() {
         let true_image = NativeExecutableImage::new(&[0xB8, 1, 0, 0, 0, 0xC3]).unwrap();
         assert!(true_image.call_bool(0).unwrap());
 
         let false_image = NativeExecutableImage::new(&[0x31, 0xC0, 0xC3]).unwrap();
+        assert!(!false_image.call_bool(0).unwrap());
+    }
+
+    #[cfg(all(target_arch = "aarch64", unix))]
+    #[test]
+    fn executable_image_runs_aarch64_boolean_leafs() {
+        let true_image = NativeExecutableImage::new(&[
+            0x20, 0x00, 0x80, 0xD2, // mov x0, #1
+            0xC0, 0x03, 0x5F, 0xD6, // ret
+        ])
+        .unwrap();
+        assert!(true_image.call_bool(0).unwrap());
+
+        let false_image = NativeExecutableImage::new(&[
+            0x00, 0x00, 0x80, 0xD2, // mov x0, #0
+            0xC0, 0x03, 0x5F, 0xD6, // ret
+        ])
+        .unwrap();
         assert!(!false_image.call_bool(0).unwrap());
     }
 
