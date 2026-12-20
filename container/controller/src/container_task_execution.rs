@@ -1128,6 +1128,103 @@ mod interruption_tests {
         ))
     }
 
+    fn task_with_bound_wasm_chain() -> Arc<LoadedTaskImage> {
+        let mut graph = Vec::new();
+        graph.extend_from_slice(&CTI_GRAPH_PAYLOAD_VERSION_V2.to_be_bytes());
+        graph.extend_from_slice(&0u16.to_be_bytes());
+        graph.extend_from_slice(&0u32.to_be_bytes());
+        graph.extend_from_slice(&3u32.to_be_bytes());
+
+        let mut write_node = |id: u32,
+                              kind: CtiNodeKind,
+                              dependencies: &[u32],
+                              success: Option<u32>,
+                              binding: Option<CtiNodeBinding>| {
+            graph.extend_from_slice(&id.to_be_bytes());
+            graph.extend_from_slice(&(kind as u16).to_be_bytes());
+            graph.extend_from_slice(&(dependencies.len() as u16).to_be_bytes());
+            graph.extend_from_slice(&success.unwrap_or(NO_EDGE).to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            graph.extend_from_slice(&NO_EDGE.to_be_bytes());
+            for dependency in dependencies {
+                graph.extend_from_slice(&dependency.to_be_bytes());
+            }
+            match binding {
+                Some(binding) => {
+                    graph.push(1);
+                    graph.push(0);
+                    graph.extend_from_slice(&binding.artifact_index.to_be_bytes());
+                    graph.extend_from_slice(&binding.entry_oid.to_be_bytes());
+                    graph.extend_from_slice(&binding.capability_slot.to_be_bytes());
+                    graph.extend_from_slice(&binding.input_slot.to_be_bytes());
+                    graph.extend_from_slice(&binding.output_slot.to_be_bytes());
+                    graph.extend_from_slice(&0u16.to_be_bytes());
+                    graph.extend_from_slice(&binding.cleanup_scope.to_be_bytes());
+                }
+                None => graph.extend_from_slice(&[0; 18]),
+            }
+        };
+        write_node(
+            0,
+            CtiNodeKind::WasmBlock,
+            &[],
+            Some(1),
+            Some(CtiNodeBinding::wasm(0, 0, 1)),
+        );
+        write_node(
+            1,
+            CtiNodeKind::WasmBlock,
+            &[0],
+            Some(2),
+            Some(CtiNodeBinding::wasm(0, 1, 2)),
+        );
+        write_node(
+            2,
+            CtiNodeKind::Return,
+            &[1],
+            None,
+            Some(CtiNodeBinding::return_from(2)),
+        );
+
+        let mut layout = Vec::new();
+        layout.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
+        layout.extend_from_slice(&0u16.to_be_bytes());
+        layout.extend_from_slice(&1024u32.to_be_bytes());
+        layout.extend_from_slice(&3u16.to_be_bytes());
+        layout.extend_from_slice(&0u16.to_be_bytes());
+
+        let mut resource_policy = Vec::new();
+        resource_policy.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
+        resource_policy.extend_from_slice(&0u16.to_be_bytes());
+        resource_policy.extend_from_slice(&1024u32.to_be_bytes());
+        resource_policy.extend_from_slice(&0u32.to_be_bytes());
+        resource_policy.extend_from_slice(&0u64.to_be_bytes());
+
+        Arc::new(LoadedTaskImage::from_test_image(
+            container_ipc::ContainerTaskImage {
+                header: CtiHeaderV1 {
+                    flags: 0,
+                    task_oid: 1,
+                    capability_abi: 1,
+                    entry_node: 0,
+                    target_id: 0,
+                    runtime_image_sha256: [0; 32],
+                    task_semantic_sha256: [0; 32],
+                },
+                sections: vec![
+                    CtiSection::required(CtiSectionKind::Graph, graph),
+                    CtiSection::required(
+                        CtiSectionKind::Capabilities,
+                        [CTI_PAYLOAD_VERSION.to_be_bytes(), 0u16.to_be_bytes()].concat(),
+                    ),
+                    CtiSection::required(CtiSectionKind::SlotLayout, layout),
+                    CtiSection::required(CtiSectionKind::ResourcePolicy, resource_policy),
+                ],
+            },
+        ))
+    }
+
     fn task_with_nodes(nodes: Vec<TaskGraphNode>) -> Arc<LoadedTaskImage> {
         let mut graph = Vec::new();
         graph.extend_from_slice(&CTI_PAYLOAD_VERSION.to_be_bytes());
@@ -1718,6 +1815,31 @@ mod interruption_tests {
             .run(&cancelled, |_, _, _| Err("WASM dispatch failed".into()))
             .unwrap_err();
         assert_eq!(error, "WASM dispatch failed");
+    }
+
+    #[test]
+    fn graph_v2_executes_a_wasm_chain_through_declared_slots() {
+        let task = task_with_bound_wasm_chain();
+        let mut execution =
+            TaskExecution::new(task, b"start", Duration::from_secs(60)).unwrap();
+        assert!(execution.is_supported_wasm_graph());
+        let cancelled = AtomicBool::new(false);
+        let mut seen = Vec::new();
+        let output = execution
+            .run(&cancelled, |node, _, input| {
+                seen.push((node.id, input.to_vec()));
+                if node.id == 0 {
+                    Ok(b"middle".to_vec())
+                } else {
+                    Ok([input, b"-end"].concat())
+                }
+            })
+            .unwrap();
+        assert_eq!(
+            seen,
+            vec![(0, b"start".to_vec()), (1, b"middle".to_vec())]
+        );
+        assert_eq!(output, b"middle-end");
     }
 
     #[test]
