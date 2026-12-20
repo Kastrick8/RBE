@@ -760,6 +760,46 @@ impl TaskArena {
     }
 }
 
+pub const CTI_NO_ARTIFACT: u16 = u16::MAX;
+pub const CTI_NO_SLOT: u16 = u16::MAX;
+pub const CTI_NO_CLEANUP_SCOPE: u32 = u32::MAX;
+
+/// Explicit per-node execution bindings carried by GRAPH ABI v2.
+/// Numeric references are indices/identities, never host pointers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CtiNodeBinding {
+    pub artifact_index: u16,
+    pub entry_oid: u16,
+    pub capability_slot: u16,
+    pub input_slot: u16,
+    pub output_slot: u16,
+    pub cleanup_scope: u32,
+}
+
+impl CtiNodeBinding {
+    pub const fn wasm(artifact_index: u16, input_slot: u16, output_slot: u16) -> Self {
+        Self {
+            artifact_index,
+            entry_oid: 0,
+            capability_slot: CTI_NO_SLOT,
+            input_slot,
+            output_slot,
+            cleanup_scope: CTI_NO_CLEANUP_SCOPE,
+        }
+    }
+
+    pub const fn return_from(input_slot: u16) -> Self {
+        Self {
+            artifact_index: CTI_NO_ARTIFACT,
+            entry_oid: 0,
+            capability_slot: CTI_NO_SLOT,
+            input_slot,
+            output_slot: CTI_NO_SLOT,
+            cleanup_scope: CTI_NO_CLEANUP_SCOPE,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u16)]
 pub enum CtiNodeKind {
