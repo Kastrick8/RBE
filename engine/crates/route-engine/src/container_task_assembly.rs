@@ -1133,10 +1133,36 @@ class Route { get(req) { return response.json(package_registry.npmMetadata("mail
             u16::from_be_bytes([graph.data[16], graph.data[17]]),
             engine_core::CtiNodeKind::ServiceCall as u16
         );
+        assert_eq!(u16::from_be_bytes([graph.data[40], graph.data[41]]), 0);
+        assert_eq!(u16::from_be_bytes([graph.data[42], graph.data[43]]), 0);
+
+        let capabilities = image
+            .sections
+            .iter()
+            .find(|section| section.kind == CtiSectionKind::Capabilities.code())
+            .unwrap();
+        assert_eq!(u16::from_be_bytes([capabilities.data[2], capabilities.data[3]]), 1);
+        assert_eq!(u16::from_be_bytes([capabilities.data[4], capabilities.data[5]]), 0);
         assert_eq!(
-            u16::from_be_bytes([graph.data[40], graph.data[41]]),
-            expected_oid
+            u16::from_be_bytes([capabilities.data[6], capabilities.data[7]]),
+            engine_core::CtiNodeKind::ServiceCall as u16
         );
+        assert_eq!(u16::from_be_bytes([capabilities.data[8], capabilities.data[9]]), 4);
+        let mut cursor = 10;
+        let owner_length =
+            u16::from_be_bytes([capabilities.data[cursor], capabilities.data[cursor + 1]]) as usize;
+        cursor += 2;
+        let owner = std::str::from_utf8(&capabilities.data[cursor..cursor + owner_length]).unwrap();
+        cursor += owner_length;
+        let operation_length =
+            u16::from_be_bytes([capabilities.data[cursor], capabilities.data[cursor + 1]]) as usize;
+        cursor += 2;
+        let operation = std::str::from_utf8(
+            &capabilities.data[cursor..cursor + operation_length],
+        )
+        .unwrap();
+        assert_eq!(owner, "ready");
+        assert_eq!(operation, format!("oid-{expected_oid}"));
         assert!(compiled.container_tasks.all_oids_bound());
         std::fs::remove_dir_all(root).unwrap();
     }
