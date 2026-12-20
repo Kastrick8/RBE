@@ -42,8 +42,14 @@ struct ServiceProcess {
 }
 
 enum ServiceOperation {
-    Call { function: String, args: Vec<Value> },
-    CallOid { oid: u16, args: Vec<Value> },
+    Call {
+        function: String,
+        args: Vec<Value>,
+    },
+    CallOid {
+        oid: u16,
+        args: Vec<Value>,
+    },
     QuickDb {
         execution_id: String,
         scope_id: u32,
@@ -54,7 +60,9 @@ enum ServiceOperation {
         execution_id: String,
         scope_id: u32,
     },
-    Event { event: Value },
+    Event {
+        event: Value,
+    },
 }
 
 impl ServiceOperation {
@@ -861,9 +869,11 @@ impl ServiceManager {
                     scope_id,
                     operation,
                     args,
-                } => mother
-                    .quick_db_call(service_name, &execution_id, scope_id, &operation, args)
-                    .await,
+                } => {
+                    mother
+                        .quick_db_call(service_name, &execution_id, scope_id, &operation, args)
+                        .await
+                }
                 ServiceOperation::CleanupScope {
                     execution_id,
                     scope_id,
