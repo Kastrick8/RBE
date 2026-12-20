@@ -459,10 +459,18 @@ async fn dispatch_request(
     };
 
     let service_call = if let Some(scope_id) = cleanup_scope {
-        manager.cleanup_scope(service_name, scope_id).await
+        manager
+            .cleanup_scope(service_name, &request.execution_id, scope_id)
+            .await
     } else if let (Some(scope_id), Some(operation)) = (quick_db_scope, quick_db_operation) {
         manager
-            .quick_db_call(service_name, scope_id, operation, args)
+            .quick_db_call(
+                service_name,
+                &request.execution_id,
+                scope_id,
+                operation,
+                args,
+            )
             .await
     } else if let Some(oid) = oid_operation {
         manager.call_oid(service_name, oid, args).await
