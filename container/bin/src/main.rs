@@ -1450,7 +1450,7 @@ fn handle_connection(
                     message: "container control authentication failed".into(),
                 }
             } else if let Some(graph) = graph_execution(&request.execution_id) {
-                let mut result = graph.result.lock().expect("CTI graph result poisoned");
+                let result = graph.result.lock().expect("CTI graph result poisoned");
                 if result.is_none() {
                     graph.cancelled.store(true, Ordering::Release);
                     emit_event("task_graph_cancel", &request.execution_id);
