@@ -150,7 +150,7 @@ impl ContainerTaskGraph {
     /// A Service-local QuickDB operation is dispatched back into the owning
     /// Service process and paired with an automatic cleanup hook for its
     /// execution-scoped filter allocations.
-    fn service_quick_db(
+    pub fn service_quick_db(
         capability_slot: u16,
         cleanup_capability_slot: u16,
         cleanup_scope: u32,
