@@ -237,6 +237,7 @@ impl ContainerTaskCapabilitySlot {
         }
         let cleanup_slot = first_slot
             .checked_add(1)
+            .filter(|slot| *slot != u16::MAX)
             .ok_or_else(|| "Container Task capability-slot space exhausted".to_string())?;
         let sources = BTreeSet::from([source.clone()]);
         Ok([
