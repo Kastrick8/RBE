@@ -17,7 +17,8 @@ use container_controller::{
     CTI_COMPILER_ABI_VERSION,
 };
 use container_ipc::container_task_image::{
-    cti_sha256, CtiSection, CtiSectionKind, CTI_DEFAULT_ARENA_BYTES, CTI_GRAPH_ABI_VERSION, CTI_MAX_SLOTS,
+    cti_sha256, CtiSection, CtiSectionKind, CTI_DEFAULT_ARENA_BYTES, CTI_GRAPH_ABI_VERSION,
+    CTI_MAX_SLOTS,
 };
 use sha2::{Digest, Sha256};
 
