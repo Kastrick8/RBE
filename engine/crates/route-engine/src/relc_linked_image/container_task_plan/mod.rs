@@ -650,6 +650,36 @@ mod tests {
     }
 
     #[test]
+    fn service_quickdb_capability_pair_binds_operation_and_cleanup() {
+        let source = SourceId::physical(crate::source_registry::RelSourceKind::Service, "quickdb");
+        let slots = ContainerTaskCapabilitySlot::service_quick_db_pair(
+            4,
+            "users".into(),
+            "mightContain",
+            &source,
+        )
+        .unwrap();
+        assert_eq!(slots[0].slot, 4);
+        assert_eq!(slots[0].node_kind, CtiNodeKind::QuickDb);
+        assert_eq!(
+            slots[0].requirement,
+            RuntimeCapabilityRequirement::Service {
+                service: "users".into(),
+                operation: "quickdb-mightContain".into(),
+            }
+        );
+        assert_eq!(slots[1].slot, 5);
+        assert_eq!(slots[1].node_kind, CtiNodeKind::Cleanup);
+        assert_eq!(
+            slots[1].requirement,
+            RuntimeCapabilityRequirement::Service {
+                service: "users".into(),
+                operation: "cleanup".into(),
+            }
+        );
+    }
+
+    #[test]
     fn service_quickdb_graph_synthesizes_a_cleanup_hook() {
         let graph = ContainerTaskGraph::service_quick_db(2, 3, 17);
         assert_eq!(graph.nodes[0].kind, CtiNodeKind::QuickDb);
