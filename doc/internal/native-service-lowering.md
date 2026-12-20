@@ -7,9 +7,9 @@ Status: implemented narrow zero-argument Boolean native calls on x86_64 and AArc
 RELC emits native fragments only for callable linked REL roots that:
 
 - are a Function, FirstClassFunction, ModuleExport, or ServiceExport;
-- have no parameters;
 - have no host capability requirements;
-- optimize to one provably equivalent Boolean return or one zero-argument call to a statically resolved same-Service export.
+- optimize to one provably equivalent Boolean return or one zero-argument call to a statically resolved same-Service export;
+- use zero arguments for exports/private helpers; lifecycle hooks may declare one context parameter only when the compiler proves that parameter is never referenced by the body.
 
 A caller's linked `required_symbols` must independently contain the exact canonical callee. The compiler resolves local export names to canonical symbols, and OID materialization resolves those symbols against the same binding generation. No numeric-OID guessing or zero-target fallback is allowed.
 
@@ -53,8 +53,8 @@ Architecture-specific execution tests are gated to the matching host. The CI mat
 
 The following are not implemented and must continue to select the evaluator rather than producing partially native Services:
 
-1. General argument and return-value marshalling, including typed REL values and register/stack classification.
-2. Parameterized lifecycle hooks and lifecycle context/event marshalling.
+1. General argument and return-value marshalling for exported functions, including typed REL values and register/stack classification.
+2. Lifecycle context/event marshalling when the parameter is used.
 3. Host capability stubs and native QuickDB operations.
 4. Additional call forms beyond direct statically named zero-argument calls.
 5. REL exception/unwind and non-Boolean error propagation across native call frames.
