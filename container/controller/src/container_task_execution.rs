@@ -689,7 +689,11 @@ impl TaskExecution {
             .bindings
             .get(&node.id)
             .ok_or_else(|| format!("CTI CONDITION node {} has no binding", node.id))?;
-        let output = if condition { b"true".as_slice() } else { b"false".as_slice() };
+        let output = if condition {
+            b"true".as_slice()
+        } else {
+            b"false".as_slice()
+        };
         let location = self.arena.push(output).map_err(|error| error.to_string())?;
         let slot = Slot::arena(SlotType::Bytes, location).map_err(|error| error.to_string())?;
         self.slots
@@ -698,8 +702,12 @@ impl TaskExecution {
         self.output = output.to_vec();
         self.finish_node(node.id, TaskNodeState::Completed)?;
         self.release_dependents(node.id)?;
-        let target = if condition { node.success } else { node.failure }
-            .ok_or_else(|| format!("CTI CONDITION node {} has no selected branch", node.id))?;
+        let target = if condition {
+            node.success
+        } else {
+            node.failure
+        }
+        .ok_or_else(|| format!("CTI CONDITION node {} has no selected branch", node.id))?;
         self.arm(target);
         Ok(())
     }
@@ -708,14 +716,12 @@ impl TaskExecution {
         &mut self,
         cancelled: &AtomicBool,
         max_parallelism: usize,
-        dispatch: impl Fn(&TaskGraphNode, &LoadedTaskImage, &[u8]) -> Result<Vec<u8>, String>
-            + Sync,
+        dispatch: impl Fn(&TaskGraphNode, &LoadedTaskImage, &[u8]) -> Result<Vec<u8>, String> + Sync,
     ) -> Result<Vec<u8>, String> {
         let result = self.run_parallel_inner(cancelled, max_parallelism, &dispatch);
-        let mut cleanup_dispatch =
-            |node: &TaskGraphNode, image: &LoadedTaskImage, input: &[u8]| {
-                dispatch(node, image, input)
-            };
+        let mut cleanup_dispatch = |node: &TaskGraphNode, image: &LoadedTaskImage, input: &[u8]| {
+            dispatch(node, image, input)
+        };
         let cleanup = self.run_cleanup_scopes(&mut cleanup_dispatch);
         combine_cleanup_result(result, cleanup)
     }
@@ -807,11 +813,8 @@ impl TaskExecution {
                         .slots
                         .get(source_binding.output_slot as usize)
                         .map_err(|error| error.to_string())?;
-                    let bytes = read_slot_bytes(
-                        &self.slots,
-                        &self.arena,
-                        source_binding.output_slot,
-                    )?;
+                    let bytes =
+                        read_slot_bytes(&self.slots, &self.arena, source_binding.output_slot)?;
                     entries.push(CtiMultiInputEntry {
                         source_node: *source_node,
                         slot_type: source_slot.tag,
@@ -837,8 +840,7 @@ impl TaskExecution {
         &mut self,
         cancelled: &AtomicBool,
         max_parallelism: usize,
-        dispatch: impl Fn(&TaskGraphNode, &LoadedTaskImage, &[u8]) -> Result<Vec<u8>, String>
-            + Sync,
+        dispatch: impl Fn(&TaskGraphNode, &LoadedTaskImage, &[u8]) -> Result<Vec<u8>, String> + Sync,
     ) -> Result<Vec<u8>, String> {
         if max_parallelism == 0 {
             return Err("CTI parallelism must be at least one".into());
@@ -888,11 +890,9 @@ impl TaskExecution {
                                 return Err(error);
                             }
                             let output = match self.graph.bindings.get(&id) {
-                                Some(binding) => read_slot_bytes(
-                                    &self.slots,
-                                    &self.arena,
-                                    binding.input_slot,
-                                )?,
+                                Some(binding) => {
+                                    read_slot_bytes(&self.slots, &self.arena, binding.input_slot)?
+                                }
                                 None => self.output.clone(),
                             };
                             self.finish_node(id, TaskNodeState::Returned)?;
@@ -1494,7 +1494,8 @@ impl TaskExecution {
                             let valid_kind = match node.kind {
                                 CtiNodeKind::CapabilityCall => matches!(
                                     capability.kind,
-                                    CompiledCapabilityKind::PublicHttp | CompiledCapabilityKind::Video
+                                    CompiledCapabilityKind::PublicHttp
+                                        | CompiledCapabilityKind::Video
                                 ),
                                 CtiNodeKind::ServiceCall => {
                                     capability.kind == CompiledCapabilityKind::Service
@@ -1667,9 +1668,8 @@ impl TaskExecution {
             }
         }
         let mut can_finish = BTreeSet::new();
-        let mut pending = VecDeque::from_iter(
-            std::iter::once(return_id).chain(fail_nodes.iter().copied()),
-        );
+        let mut pending =
+            VecDeque::from_iter(std::iter::once(return_id).chain(fail_nodes.iter().copied()));
         while let Some(id) = pending.pop_front() {
             if can_finish.insert(id) {
                 pending.extend(reverse[&id].iter().copied());
@@ -2217,10 +2217,7 @@ mod interruption_tests {
                 sections: vec![
                     CtiSection::required(CtiSectionKind::Graph, graph),
                     CtiSection::required(CtiSectionKind::Capabilities, capabilities),
-                    CtiSection::required(
-                        CtiSectionKind::SlotLayout,
-                        layout,
-                    ),
+                    CtiSection::required(CtiSectionKind::SlotLayout, layout),
                     CtiSection::required(CtiSectionKind::ResourcePolicy, resource_policy),
                 ],
             },
@@ -2236,14 +2233,16 @@ mod interruption_tests {
         let cleanup_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let calls = Arc::clone(&cleanup_calls);
         let output = success
-            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| match node.kind {
-                CtiNodeKind::QuickDb => Ok(b"true".to_vec()),
-                CtiNodeKind::Cleanup => {
-                    assert_eq!(input, &7u32.to_be_bytes());
-                    calls.fetch_add(1, Ordering::Relaxed);
-                    Ok(Vec::new())
+            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| {
+                match node.kind {
+                    CtiNodeKind::QuickDb => Ok(b"true".to_vec()),
+                    CtiNodeKind::Cleanup => {
+                        assert_eq!(input, &7u32.to_be_bytes());
+                        calls.fetch_add(1, Ordering::Relaxed);
+                        Ok(Vec::new())
+                    }
+                    other => Err(format!("unexpected dispatched node {other:?}")),
                 }
-                other => Err(format!("unexpected dispatched node {other:?}")),
             })
             .expect("successful graph should clean up");
         assert_eq!(output, b"true");
@@ -2253,14 +2252,16 @@ mod interruption_tests {
             TaskExecution::new(task, b"[]", Duration::from_secs(1)).expect("valid cleanup CTI");
         let calls = Arc::clone(&cleanup_calls);
         let error = failure
-            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| match node.kind {
-                CtiNodeKind::QuickDb => Err("QuickDB call failed".into()),
-                CtiNodeKind::Cleanup => {
-                    assert_eq!(input, &7u32.to_be_bytes());
-                    calls.fetch_add(1, Ordering::Relaxed);
-                    Ok(Vec::new())
+            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| {
+                match node.kind {
+                    CtiNodeKind::QuickDb => Err("QuickDB call failed".into()),
+                    CtiNodeKind::Cleanup => {
+                        assert_eq!(input, &7u32.to_be_bytes());
+                        calls.fetch_add(1, Ordering::Relaxed);
+                        Ok(Vec::new())
+                    }
+                    other => Err(format!("unexpected dispatched node {other:?}")),
                 }
-                other => Err(format!("unexpected dispatched node {other:?}")),
             })
             .unwrap_err();
         assert_eq!(error, "QuickDB call failed");
@@ -2387,8 +2388,7 @@ mod interruption_tests {
     #[test]
     fn service_oid_capability_graph_is_admitted_and_returns_the_broker_payload() {
         let task = task_with_service_capability_graph(CtiNodeKind::ServiceCall, "oid-30458");
-        let mut execution =
-            TaskExecution::new(task, b"[]", Duration::from_secs(1)).unwrap();
+        let mut execution = TaskExecution::new(task, b"[]", Duration::from_secs(1)).unwrap();
         assert!(execution.is_supported_host_graph());
         let output = execution
             .run_parallel(&AtomicBool::new(false), 2, |node, _, input| {
@@ -2581,9 +2581,27 @@ mod interruption_tests {
                 None => graph.extend_from_slice(&[0; 18]),
             }
         };
-        write_node(0, CtiNodeKind::WasmBlock, &[], None, Some(CtiNodeBinding::wasm(0, 0, 1)));
-        write_node(1, CtiNodeKind::WasmBlock, &[0], None, Some(CtiNodeBinding::wasm(0, 1, 2)));
-        write_node(2, CtiNodeKind::WasmBlock, &[0], None, Some(CtiNodeBinding::wasm(0, 1, 3)));
+        write_node(
+            0,
+            CtiNodeKind::WasmBlock,
+            &[],
+            None,
+            Some(CtiNodeBinding::wasm(0, 0, 1)),
+        );
+        write_node(
+            1,
+            CtiNodeKind::WasmBlock,
+            &[0],
+            None,
+            Some(CtiNodeBinding::wasm(0, 1, 2)),
+        );
+        write_node(
+            2,
+            CtiNodeKind::WasmBlock,
+            &[0],
+            None,
+            Some(CtiNodeBinding::wasm(0, 1, 3)),
+        );
         write_node(
             3,
             CtiNodeKind::WasmBlock,
@@ -2591,7 +2609,13 @@ mod interruption_tests {
             Some(4),
             Some(CtiNodeBinding::wasm(0, CTI_NO_SLOT, 4)),
         );
-        write_node(4, CtiNodeKind::Return, &[3], None, Some(CtiNodeBinding::return_from(4)));
+        write_node(
+            4,
+            CtiNodeKind::Return,
+            &[3],
+            None,
+            Some(CtiNodeBinding::return_from(4)),
+        );
 
         let layout = [
             CTI_PAYLOAD_VERSION.to_be_bytes().as_slice(),
