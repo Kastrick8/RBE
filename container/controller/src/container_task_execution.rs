@@ -1469,8 +1469,8 @@ impl TaskExecution {
     /// host-capability, QuickDB, condition, and cleanup adapters. Direct native
     /// OID ServiceCall nodes use the separate verified native-worker path;
     /// unsupported capability classes (including Storage) remain fail-closed.
-    /// Fan-out and multi-parent joins are supported by the parallel scheduler,
-    /// with joins receiving the versioned source-typed multi-input bundle.
+    /// Fan-out is supported across admitted node kinds; multi-parent joins
+    /// currently use the versioned source-typed bundle only for WASM nodes.
     pub fn is_supported_host_graph(&self) -> bool {
         if self.graph.graph_abi_version != CTI_GRAPH_ABI_VERSION {
             return false;
