@@ -851,7 +851,7 @@ mod tests {
                     record_hash: lifecycle_hash,
                     kind: AssemblyRecordKind::Function,
                     target_fingerprint: target.clone(),
-                    alignment: 1,
+                    alignment: entry_alignment,
                     entry_offset: 0,
                     frame_terminator: Some(DONE_OID),
                     diagnostics: Vec::new(),
