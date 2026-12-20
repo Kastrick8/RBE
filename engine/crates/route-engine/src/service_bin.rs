@@ -475,10 +475,7 @@ fn apply_relocation(
             ensure_patch_bounds(owner, patch, 4)?;
             let target = add_signed(target.entry, addend)?;
             let delta = (target as i128) - (patch as i128);
-            if !patch.is_multiple_of(4)
-                || !target.is_multiple_of(4)
-                || delta & 3 != 0
-            {
+            if !patch.is_multiple_of(4) || !target.is_multiple_of(4) || delta & 3 != 0 {
                 return Err(AssemblyError::RelocationOverflow);
             }
             let immediate = delta / 4;
