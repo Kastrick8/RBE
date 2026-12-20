@@ -304,9 +304,9 @@ fn emit_linked_call(
 
 fn statements_reference_identifier(statements: &[Statement], name: &str) -> bool {
     statements.iter().any(|statement| match statement {
-        Statement::Const { value, .. }
-        | Statement::Return(value)
-        | Statement::Expr(value) => expression_references_identifier(value, name),
+        Statement::Const { value, .. } | Statement::Return(value) | Statement::Expr(value) => {
+            expression_references_identifier(value, name)
+        }
         Statement::If {
             condition,
             then_body,
@@ -558,20 +558,13 @@ mod tests {
         let symbols = BTreeMap::from([("helper".into(), helper_id.into())]);
         let arities = BTreeMap::from([("helper".into(), 1usize)]);
         let lowered = lower_linked_rel_function_with_signatures(
-            &caller,
-            &function,
-            &target,
-            &symbols,
-            &arities,
+            &caller, &function, &target, &symbols, &arities,
         )
         .unwrap();
         let NativeRelLowering::Native(fragment) = lowered else {
             panic!("verified Boolean helper call should lower natively");
         };
-        assert_eq!(
-            fragment.symbolic_calls[0].target_symbol,
-            helper_id
-        );
+        assert_eq!(fragment.symbolic_calls[0].target_symbol, helper_id);
         match target.arch.as_str() {
             "x86_64" => {
                 assert_eq!(fragment.symbolic_calls[0].offset, 10);
