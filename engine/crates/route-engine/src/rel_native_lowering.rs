@@ -498,6 +498,101 @@ mod tests {
     }
 
     #[test]
+    fn private_boolean_helper_returns_its_boolean_argument() {
+        let target = OidTarget::current();
+        let helper = LinkedRelSymbolSpec {
+            canonical_id: "service_demo_function_helper".into(),
+            kind: LinkedRelKind::Function,
+            source_sha256: "a".repeat(64),
+            required_symbols: BTreeSet::new(),
+            capabilities: BTreeSet::new(),
+        };
+        let function = FunctionDef {
+            name: "helper".into(),
+            params: vec!["enabled".into()],
+            body: vec![Statement::Return(Expr::Ident("enabled".into()))],
+        };
+        let lowered = lower_linked_rel_function_with_signatures(
+            &helper,
+            &function,
+            &target,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let NativeRelLowering::Native(fragment) = lowered else {
+            panic!("private Boolean identity helper should lower natively");
+        };
+        match target.arch.as_str() {
+            "x86_64" if target.os == "windows" => {
+                assert_eq!(fragment.machine_code, vec![0x89, 0xC8, 0xC3]);
+            }
+            "x86_64" => assert_eq!(fragment.machine_code, vec![0x89, 0xF8, 0xC3]),
+            "aarch64" => {
+                assert_eq!(fragment.machine_code, 0xD65F_03C0u32.to_le_bytes());
+            }
+            other => panic!("unexpected native target {other}"),
+        }
+        assert!(fragment.symbolic_calls.is_empty());
+    }
+
+    #[test]
+    fn linked_call_marshals_a_boolean_literal_to_private_helper() {
+        let target = OidTarget::current();
+        let helper_id = "service_demo_function_helper";
+        let caller = LinkedRelSymbolSpec {
+            canonical_id: "service_demo_run".into(),
+            kind: LinkedRelKind::ServiceExport,
+            source_sha256: "a".repeat(64),
+            required_symbols: BTreeSet::from([helper_id.into()]),
+            capabilities: BTreeSet::new(),
+        };
+        let function = FunctionDef {
+            name: "run".into(),
+            params: Vec::new(),
+            body: vec![Statement::Return(Expr::Call(
+                Box::new(Expr::Ident("helper".into())),
+                vec![Expr::Bool(true)],
+            ))],
+        };
+        let symbols = BTreeMap::from([("helper".into(), helper_id.into())]);
+        let arities = BTreeMap::from([("helper".into(), 1usize)]);
+        let lowered = lower_linked_rel_function_with_signatures(
+            &caller,
+            &function,
+            &target,
+            &symbols,
+            &arities,
+        )
+        .unwrap();
+        let NativeRelLowering::Native(fragment) = lowered else {
+            panic!("verified Boolean helper call should lower natively");
+        };
+        assert_eq!(
+            fragment.symbolic_calls[0].target_symbol,
+            helper_id
+        );
+        match target.arch.as_str() {
+            "x86_64" => {
+                assert_eq!(fragment.symbolic_calls[0].offset, 10);
+                assert_eq!(
+                    fragment.machine_code[0],
+                    if target.abi == "msvc" { 0xB9 } else { 0xBF }
+                );
+                assert_eq!(&fragment.machine_code[1..5], &[1, 0, 0, 0]);
+            }
+            "aarch64" => {
+                assert_eq!(fragment.symbolic_calls[0].offset, 8);
+                assert_eq!(
+                    u32::from_le_bytes(fragment.machine_code[4..8].try_into().unwrap()),
+                    0xD280_0020
+                );
+            }
+            other => panic!("unexpected native target {other}"),
+        }
+    }
+
+    #[test]
     fn parameters_dependencies_and_capabilities_fallback_explicitly() {
         let target = OidTarget::current();
 
@@ -509,7 +604,7 @@ mod tests {
         assert!(lowered
             .fallback_reason()
             .expect("parameterized function must fallback")
-            .contains("marshalling"));
+            .contains("parameter"));
 
         let mut with_dependency = symbol(LinkedRelKind::ServiceExport);
         with_dependency
