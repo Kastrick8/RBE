@@ -382,7 +382,7 @@ fn build_task(
         .iter()
         .map(|symbol| symbol.source.clone())
         .collect::<BTreeSet<_>>();
-    let required_oid_symbols = required_oid_symbols(image, &reachable, linked);
+    let mut required_oid_symbols = required_oid_symbols(image, &reachable, linked);
     let symbol_sha256s = symbol_hashes(image, &reachable)?;
     let source_sha256s = source_provenance_hashes(image, &reachable_sources, texts)?;
     let mut capability_slots = capability_slots(image, &reachable_sources)?;
@@ -394,6 +394,7 @@ fn build_task(
                 .source(source)
                 .ok_or_else(|| err(format!("missing Runtime Image source {source}")))?;
             let symbol = canonical(&["service", &manifest.logical_name, &root_symbol.name])?;
+            required_oid_symbols.insert(symbol.clone());
             let linked_symbol = linked.get(&symbol).ok_or_else(|| {
                 err(format!(
                     "Service Task {:?} has no linked OID for export {:?}",
