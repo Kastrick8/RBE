@@ -378,7 +378,7 @@ impl CompiledTaskGraph {
 fn validate_graph_bindings(
     graph: &CompiledTaskGraph,
     slot_count: usize,
-    capability_count: usize,
+    capability_slots: &[CompiledCapabilitySlot],
 ) -> Result<(), String> {
     if graph.graph_abi_version == CTI_GRAPH_ABI_VERSION_V1 {
         if !graph.bindings.is_empty() {
@@ -408,13 +408,24 @@ fn validate_graph_bindings(
                 ));
             }
         }
-        if binding.capability_slot != CTI_NO_SLOT
-            && binding.capability_slot as usize >= capability_count
-        {
-            return Err(format!(
-                "CTI GRAPH node {} references missing capability slot {}",
-                node.id, binding.capability_slot
-            ));
+        if binding.capability_slot != CTI_NO_SLOT {
+            let Some(capability) = capability_slots.get(binding.capability_slot as usize) else {
+                return Err(format!(
+                    "CTI GRAPH node {} references missing capability slot {}",
+                    node.id, binding.capability_slot
+                ));
+            };
+            let capability_kind_matches = match node.kind {
+                CtiNodeKind::ServiceCall => capability.kind == CompiledCapabilityKind::Service,
+                CtiNodeKind::CapabilityCall => capability.kind != CompiledCapabilityKind::Service,
+                _ => false,
+            };
+            if !capability_kind_matches {
+                return Err(format!(
+                    "CTI GRAPH node {} binding kind {:?} does not match capability slot {} kind {:?}",
+                    node.id, node.kind, capability.slot, capability.kind
+                ));
+            }
         }
 
         let no_artifact = binding.artifact_index == CTI_NO_ARTIFACT;
@@ -564,7 +575,7 @@ impl TaskExecution {
             }
         }
 
-        validate_graph_bindings(&graph, slot_count, capabilities.slots().len())?;
+        validate_graph_bindings(&graph, slot_count, capabilities.slots())?;
         let mut slots = SlotTable::new(slot_count).map_err(|e| e.to_string())?;
         let mut arena = TaskArena::with_limit(resource_arena_limit).map_err(|e| e.to_string())?;
         let input_ref = arena.push(input).map_err(|e| e.to_string())?;
@@ -1960,14 +1971,21 @@ mod interruption_tests {
             ]),
         };
 
+        let service_slot = CompiledCapabilitySlot {
+            slot: 0,
+            kind: CompiledCapabilityKind::Service,
+            owner: "auth".into(),
+            operation: "call".into(),
+            sources: vec!["service:auth".into()],
+        };
         let capability = graph(CtiNodeBinding::service_capability(0, 0, 1));
-        assert!(validate_graph_bindings(&capability, 2, 1).is_ok());
+        assert!(validate_graph_bindings(&capability, 2, &[service_slot.clone()]).is_ok());
 
         let native_oid = graph(CtiNodeBinding::service_oid(30_458, 0, 1));
-        assert!(validate_graph_bindings(&native_oid, 2, 0).is_ok());
+        assert!(validate_graph_bindings(&native_oid, 2, &[]).is_ok());
 
         let missing_capability = graph(CtiNodeBinding::service_capability(1, 0, 1));
-        assert!(validate_graph_bindings(&missing_capability, 2, 1)
+        assert!(validate_graph_bindings(&missing_capability, 2, &[service_slot])
             .unwrap_err()
             .contains("missing capability slot"));
     }
@@ -1977,7 +1995,7 @@ mod interruption_tests {
         let task = task_with_bound_wasm_chain();
         let mut graph = CompiledTaskGraph::from_task(&task).unwrap();
         graph.bindings.get_mut(&1).unwrap().output_slot = 3;
-        let error = validate_graph_bindings(&graph, 3, 0).unwrap_err();
+        let error = validate_graph_bindings(&graph, 3, &[]).unwrap_err();
         assert!(error.contains("out-of-range Slot 3"));
     }
 
