@@ -422,6 +422,12 @@ async fn dispatch(
             Ok(value) => ok(value),
             Err(error) => execution_error_response(error, false),
         },
+        ServiceRequest::QuickDb { operation, args, .. } => {
+            match executor.quick_db_call(&operation, args).await {
+                Ok(value) => ok(value),
+                Err(error) => execution_error_response(error, false),
+            }
+        }
         ServiceRequest::Shutdown { .. } => {
             match executor
                 .lifecycle(
@@ -447,6 +453,7 @@ fn request_token(request: &ServiceRequest) -> &str {
         ServiceRequest::Health { token }
         | ServiceRequest::Call { token, .. }
         | ServiceRequest::CallOid { token, .. }
+        | ServiceRequest::QuickDb { token, .. }
         | ServiceRequest::Event { token, .. }
         | ServiceRequest::MemoryGet { token, .. }
         | ServiceRequest::MemorySet { token, .. }
