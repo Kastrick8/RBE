@@ -436,6 +436,9 @@ fn validate_graph_bindings(
         let no_capability = binding.capability_slot == CTI_NO_SLOT;
         let no_cleanup = binding.cleanup_scope == CTI_NO_CLEANUP_SCOPE;
         let has_input = binding.input_slot != CTI_NO_SLOT || node.dependencies.len() >= 2;
+        let service_capability = capability_slots
+            .get(binding.capability_slot as usize)
+            .is_some_and(|slot| slot.kind == CompiledCapabilityKind::Service);
         let valid = match node.kind {
             CtiNodeKind::WasmBlock => {
                 !no_artifact
@@ -448,7 +451,7 @@ fn validate_graph_bindings(
             CtiNodeKind::ServiceCall => {
                 no_artifact
                     && ((30_458..=u16::MAX).contains(&binding.entry_oid) && no_capability
-                        || binding.entry_oid == 0 && !no_capability)
+                        || binding.entry_oid == 0 && !no_capability && service_capability)
                     && has_input
                     && binding.output_slot != CTI_NO_SLOT
                     && no_cleanup
@@ -456,7 +459,8 @@ fn validate_graph_bindings(
             CtiNodeKind::QuickDb => {
                 no_artifact
                     && binding.entry_oid == 0
-                    && no_capability
+                    && !no_capability
+                    && service_capability
                     && has_input
                     && binding.output_slot != CTI_NO_SLOT
                     && no_cleanup
@@ -1334,6 +1338,7 @@ impl TaskExecution {
                 CtiNodeKind::WasmBlock
                 | CtiNodeKind::CapabilityCall
                 | CtiNodeKind::ServiceCall
+                | CtiNodeKind::QuickDb
                 | CtiNodeKind::Condition => {
                     let Some(binding) = self.graph.bindings.get(&node.id) else {
                         return false;
@@ -1357,7 +1362,9 @@ impl TaskExecution {
                                 return false;
                             }
                         }
-                        CtiNodeKind::CapabilityCall | CtiNodeKind::ServiceCall => {
+                        CtiNodeKind::CapabilityCall
+                        | CtiNodeKind::ServiceCall
+                        | CtiNodeKind::QuickDb => {
                             if binding.artifact_index != CTI_NO_ARTIFACT
                                 || binding.entry_oid != 0
                                 || binding.capability_slot == CTI_NO_SLOT
@@ -1378,6 +1385,10 @@ impl TaskExecution {
                                 ),
                                 CtiNodeKind::ServiceCall => {
                                     capability.kind == CompiledCapabilityKind::Service
+                                }
+                                CtiNodeKind::QuickDb => {
+                                    capability.kind == CompiledCapabilityKind::Service
+                                        && capability.operation.starts_with("quickdb-")
                                 }
                                 _ => false,
                             };
