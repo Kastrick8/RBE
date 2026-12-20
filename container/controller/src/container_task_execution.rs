@@ -431,8 +431,8 @@ fn validate_graph_bindings(
             }
             CtiNodeKind::ServiceCall => {
                 no_artifact
-                    && (30_458..=u16::MAX).contains(&binding.entry_oid)
-                    && no_capability
+                    && ((30_458..=u16::MAX).contains(&binding.entry_oid) && no_capability
+                        || binding.entry_oid == 0 && !no_capability)
                     && binding.input_slot != CTI_NO_SLOT
                     && binding.output_slot != CTI_NO_SLOT
                     && no_cleanup
