@@ -448,10 +448,10 @@ fn validate_record_relocations(
     let mut ranges = Vec::with_capacity(record.relocations.len());
     for relocation in &record.relocations {
         let width = match &relocation.kind {
-            OidRelocationKind::Rel32ToOid { .. }
-            | OidRelocationKind::Aarch64Call26ToOid { .. } => 4,
-            OidRelocationKind::Abs64ToOid { .. }
-            | OidRelocationKind::Abs64ToData { .. } => 8,
+            OidRelocationKind::Rel32ToOid { .. } | OidRelocationKind::Aarch64Call26ToOid { .. } => {
+                4
+            }
+            OidRelocationKind::Abs64ToOid { .. } | OidRelocationKind::Abs64ToData { .. } => 8,
         };
         let start = relocation.offset as usize;
         let end = start
@@ -1188,12 +1188,7 @@ mod tests {
     fn assembler_rejects_overlapping_relocations_before_patching() {
         let caller = 30_458;
         let callee = 30_459;
-        let mut caller_record = record(
-            caller,
-            AssemblyRecordKind::Function,
-            'a',
-            vec![0x90; 16],
-        );
+        let mut caller_record = record(caller, AssemblyRecordKind::Function, 'a', vec![0x90; 16]);
         caller_record.relocations.extend([
             OidRelocation {
                 offset: 0,
