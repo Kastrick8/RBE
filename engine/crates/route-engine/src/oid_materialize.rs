@@ -129,6 +129,7 @@ pub fn materialize_rel_records(
     let mut records = Vec::with_capacity(bindings.len());
 
     for (canonical_id, binding) in bindings {
+        validate_linked_binding(cache, canonical_id, binding)?;
         let fragment =
             fragments
                 .get(canonical_id)
@@ -208,6 +209,61 @@ pub fn remove_retired_dynamic_records(
         }
     }
     Ok(removed)
+}
+
+fn validate_linked_binding(
+    cache: &OidCache,
+    canonical_id: &str,
+    binding: &LinkedRelBinding,
+) -> Result<(), OidMaterializeError> {
+    if binding.canonical_id != canonical_id {
+        return Err(OidMaterializeError::StaleRelBinding {
+            canonical_id: canonical_id.to_string(),
+            reason: format!(
+                "binding identity names {:?}, not the map key",
+                binding.canonical_id
+            ),
+        });
+    }
+    match cache.index().rel_bindings.get(canonical_id) {
+        Some(indexed_oid) if *indexed_oid == binding.oid => {}
+        Some(indexed_oid) => {
+            return Err(OidMaterializeError::StaleRelBinding {
+                canonical_id: canonical_id.to_string(),
+                reason: format!(
+                    "binding OID {} differs from authoritative index OID {indexed_oid}",
+                    binding.oid
+                ),
+            });
+        }
+        None => {
+            return Err(OidMaterializeError::StaleRelBinding {
+                canonical_id: canonical_id.to_string(),
+                reason: "symbol is absent from the authoritative OID index".into(),
+            });
+        }
+    }
+
+    let spec = crate::oid_link::LinkedRelSymbolSpec {
+        canonical_id: binding.canonical_id.clone(),
+        kind: binding.kind,
+        source_sha256: binding.source_sha256.clone(),
+        required_symbols: binding.required_symbols.clone(),
+        capabilities: binding.capabilities.clone(),
+    };
+    let expected_identity = spec.identity_sha256().map_err(|error| {
+        OidMaterializeError::StaleRelBinding {
+            canonical_id: canonical_id.to_string(),
+            reason: format!("linked symbol identity is invalid: {error}"),
+        }
+    })?;
+    if expected_identity != binding.identity_sha256 {
+        return Err(OidMaterializeError::StaleRelBinding {
+            canonical_id: canonical_id.to_string(),
+            reason: "identity digest does not match the bound symbol metadata".into(),
+        });
+    }
+    Ok(())
 }
 
 fn build_record(
@@ -299,6 +355,10 @@ pub enum OidMaterializeError {
         canonical_id: String,
         dependency: String,
     },
+    StaleRelBinding {
+        canonical_id: String,
+        reason: String,
+    },
     SelfDependency {
         oid: u16,
         name: String,
@@ -314,6 +374,7 @@ impl fmt::Display for OidMaterializeError {
             Self::MissingRelFragment { canonical_id, oid } => write!(formatter, "linked REL symbol {canonical_id:?} owns OID {oid} but native lowering produced no fragment"),
             Self::UnknownRelFragment(canonical_id) => write!(formatter, "native lowering produced fragment for unlinked REL symbol {canonical_id:?}"),
             Self::MissingRelDependency { canonical_id, dependency } => write!(formatter, "linked REL symbol {canonical_id:?} requires missing linked symbol {dependency:?}"),
+            Self::StaleRelBinding { canonical_id, reason } => write!(formatter, "linked REL binding {canonical_id:?} is stale or inconsistent: {reason}"),
             Self::SelfDependency { oid, name } => write!(formatter, "OID {oid} ({name}) lists itself as a materialization dependency"),
         }
     }
