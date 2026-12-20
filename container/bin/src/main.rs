@@ -1024,12 +1024,49 @@ fn submit_compiled_task(
                                     format!("CTI capability node {} has no capability slot", node.id)
                                 })?;
                             let (kind, target) = compiled_capability_identity(slot);
+                            let payload = match node.kind {
+                                container_ipc::CtiNodeKind::QuickDb => {
+                                    if binding.cleanup_scope
+                                        == container_ipc::container_task_image::CTI_NO_CLEANUP_SCOPE
+                                    {
+                                        return Err(format!(
+                                            "CTI QuickDB node {} has no cleanup scope",
+                                            node.id
+                                        ));
+                                    }
+                                    let args: serde_json::Value =
+                                        serde_json::from_slice(input).map_err(|error| {
+                                            format!(
+                                                "CTI QuickDB node {} input is not a JSON argument array: {error}",
+                                                node.id
+                                            )
+                                        })?;
+                                    if !args.is_array() {
+                                        return Err(format!(
+                                            "CTI QuickDB node {} input must be a JSON argument array",
+                                            node.id
+                                        ));
+                                    }
+                                    serde_json::to_vec(&serde_json::json!({
+                                        "scope_id": binding.cleanup_scope,
+                                        "args": args,
+                                    }))
+                                    .map_err(|error| error.to_string())?
+                                }
+                                container_ipc::CtiNodeKind::Cleanup => {
+                                    serde_json::to_vec(&serde_json::json!({
+                                        "scope_id": binding.cleanup_scope,
+                                    }))
+                                    .map_err(|error| error.to_string())?
+                                }
+                                _ => input.to_vec(),
+                            };
                             let call = WorkerCapabilityCall {
                                 call_id: NEXT_CTI_CAPABILITY_CALL.fetch_add(1, Ordering::Relaxed),
                                 kind,
                                 target,
                                 operation: slot.operation.clone(),
-                                payload: input.to_vec(),
+                                payload,
                             };
                             environment_processes.dispatch_graph_capability(
                                 &thread_provenance,
