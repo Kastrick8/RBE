@@ -864,7 +864,7 @@ impl TaskExecution {
         }
     }
 
-    /// A GRAPH v2 WASM DAG is executable when every work node explicitly
+    /// A GRAPH v2 WASM chain is executable when every work node explicitly
     /// binds the shared embedded artifact and its own input/output slots. This
     /// path does not infer Service, QuickDB, or capability authority.
     pub fn is_supported_wasm_graph(&self) -> bool {
@@ -953,7 +953,12 @@ impl TaskExecution {
             reverse_chain.push(current);
             match node.dependencies.len() {
                 0 => break,
-                1 => current = *node.dependencies.iter().next().unwrap(),
+                1 => {
+                    let Some(parent) = node.dependencies.iter().next().copied() else {
+                        return false;
+                    };
+                    current = parent;
+                }
                 _ => return false,
             }
         }
