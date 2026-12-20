@@ -429,6 +429,7 @@ pub fn discover_container_tasks(
                 },
                 image,
                 &linked,
+                &native_selection.native_services,
                 &texts,
             )?);
         }
@@ -482,6 +483,7 @@ fn build_task(
     code: ContainerTaskCodeRef,
     image: &RuntimeImage,
     linked: &BTreeMap<String, &LinkedRelSymbolSpec>,
+    native_services: &BTreeSet<String>,
     texts: &source_map::SourceTextCatalog,
 ) -> Result<ContainerTaskPlan, ContainerTaskDiscoveryError> {
     let reachable = reachable_symbols(image, &root_symbol);
@@ -501,20 +503,26 @@ fn build_task(
                 .source(source)
                 .ok_or_else(|| err(format!("missing Runtime Image source {source}")))?;
             let symbol = canonical(&["service", &manifest.logical_name, &root_symbol.name])?;
-            let operation = if let Some(linked_symbol) = linked.get(&symbol) {
+            let operation = if native_services.contains(&manifest.logical_name) {
+                let linked_symbol = linked.get(&symbol).ok_or_else(|| {
+                    err(format!(
+                        "native Service {:?} export {:?} has no linked OID symbol",
+                        manifest.logical_name, root_symbol.name
+                    ))
+                })?;
                 if !linked_symbol.kind.is_callable() {
                     return Err(err(format!(
-                        "Service Task {:?} resolves to non-callable linked symbol {:?}",
+                        "native Service Task {:?} resolves to non-callable linked symbol {:?}",
                         canonical_id, linked_symbol.kind
                     )));
                 }
                 required_oid_symbols.insert(symbol.clone());
                 format!("oid-symbol:{symbol}")
             } else {
-                // Interpreted Service exports are invoked by their exported
-                // function name. QuickDB remains inside that Service's own
-                // ServiceProgramExecutor; native exports use the OID path.
-                required_oid_symbols.remove(&symbol);
+                // Native selection is whole-Service and all-or-nothing. An
+                // evaluator-backed Service must be called by its export name;
+                // sending an OID to its interpreter would fail closed.
+                required_oid_symbols.clear();
                 root_symbol.name.clone()
             };
             // A ServiceExport CTI is only a brokered entry-point wrapper. The
