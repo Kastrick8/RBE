@@ -689,10 +689,7 @@ mod tests {
             Some(CtiNodeBinding::quick_db(2, 0, 1, 17))
         );
         assert_eq!(graph.nodes[3].kind, CtiNodeKind::Cleanup);
-        assert_eq!(
-            graph.nodes[3].binding,
-            Some(CtiNodeBinding::cleanup(3, 17))
-        );
+        assert_eq!(graph.nodes[3].binding, Some(CtiNodeBinding::cleanup(3, 17)));
     }
 
     #[test]
