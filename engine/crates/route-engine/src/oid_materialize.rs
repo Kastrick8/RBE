@@ -13,8 +13,15 @@ use sha2::{Digest, Sha256};
 use crate::oid_link::{LinkedRelBinding, LinkedRelKind};
 use crate::service_oid::{
     OidCache, OidDiagnostic, OidError, OidRecord, OidRecordKind, OidRelocation,
-    OID_NATIVE_ABI_VERSION, OID_RECORD_FORMAT_VERSION,
+    OidRelocationKind, OID_NATIVE_ABI_VERSION, OID_RECORD_FORMAT_VERSION,
 };
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeSymbolicCall {
+    pub offset: u32,
+    pub target_symbol: String,
+    pub addend: i32,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NativeOidFragment {
@@ -26,6 +33,7 @@ pub struct NativeOidFragment {
     /// are added separately from `LinkedRelBinding.required_symbols`.
     pub required_oids: BTreeSet<u16>,
     pub relocations: Vec<OidRelocation>,
+    pub symbolic_calls: Vec<NativeSymbolicCall>,
     pub diagnostics: Vec<OidDiagnostic>,
     pub machine_code: Vec<u8>,
 }
@@ -38,6 +46,7 @@ impl NativeOidFragment {
             alignment: 1,
             required_oids: BTreeSet::new(),
             relocations: Vec::new(),
+            symbolic_calls: Vec::new(),
             diagnostics: Vec::new(),
             machine_code,
         }
@@ -128,6 +137,7 @@ pub fn materialize_rel_records(
                     oid: binding.oid,
                 })?;
         let mut required = fragment.required_oids.clone();
+        let mut materialized_fragment = fragment.clone();
         for dependency in &binding.required_symbols {
             let target = bindings.get(dependency).ok_or_else(|| {
                 OidMaterializeError::MissingRelDependency {
@@ -137,13 +147,34 @@ pub fn materialize_rel_records(
             })?;
             required.insert(target.oid);
         }
+        for call in &fragment.symbolic_calls {
+            let target = bindings.get(&call.target_symbol).ok_or_else(|| {
+                OidMaterializeError::MissingRelDependency {
+                    canonical_id: canonical_id.clone(),
+                    dependency: call.target_symbol.clone(),
+                }
+            })?;
+            if !binding.required_symbols.contains(&call.target_symbol) {
+                return Err(OidMaterializeError::MissingRelDependency {
+                    canonical_id: canonical_id.clone(),
+                    dependency: call.target_symbol.clone(),
+                });
+            }
+            required.insert(target.oid);
+            materialized_fragment.relocations.push(OidRelocation {
+                kind: OidRelocationKind::CallTarget,
+                offset: call.offset,
+                target_oid: target.oid,
+                addend: call.addend,
+            });
+        }
 
         records.push(build_record(
             cache,
             binding.oid,
             record_kind(binding.kind),
             canonical_id.clone(),
-            fragment,
+            &materialized_fragment,
             required,
         )?);
     }
