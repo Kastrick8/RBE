@@ -13,7 +13,7 @@ use atomic_io::AtomicIo;
 use serde::{Deserialize, Serialize};
 
 use crate::service_oid::{
-    OidCache, OidIndex, OID_DONE, OID_END_PACKAGE, OID_PACKAGE_END, OID_PACKAGE_START,
+    OidCache, OidIndex, OID_END_PACKAGE, OID_PACKAGE_END, OID_PACKAGE_START,
     OID_REL_END, OID_REL_START, OID_RBE_CORE_END, OID_RBE_CORE_START,
     OID_RBE_RESERVED_END, OID_RBE_RESERVED_START,
 };
@@ -208,7 +208,6 @@ pub fn write_feature_info(cache: &OidCache) -> Result<OidFeatureInfo, OidFeature
                 u64::from(OID_RBE_RESERVED_END - OID_RBE_RESERVED_START) + 1,
             ),
             ("EndPackage".into(), 1),
-            ("DoneSentinel".into(), u64::from(OID_DONE == 0)),
         ]),
         package_oids: OidClassCapacity {
             total: package_total,
