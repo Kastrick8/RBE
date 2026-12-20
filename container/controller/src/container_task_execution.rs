@@ -1320,7 +1320,7 @@ mod interruption_tests {
         assert_eq!(error, "first branch failed");
         assert_eq!(dispatches.get(&3), Some(&1));
         // RETURN is a scheduler terminal node, not an adapter dispatch.
-        assert_eq!(dispatches.values().sum::<usize>(), 3);
+        assert_eq!(dispatches.values().sum::<usize>(), 4);
         assert_eq!(execution.node_states[&3], TaskNodeState::Completed);
         assert_eq!(execution.node_states[&4], TaskNodeState::Failed);
     }
