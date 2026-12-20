@@ -88,8 +88,7 @@ impl CompiledCapabilityTable {
             let operation = reader.string(MAX_CAPABILITY_TEXT_BYTES, "capability operation")?;
             let valid_node_kind = node_kind == kind.node_kind()
                 || (kind == CompiledCapabilityKind::Service
-                    && ((node_kind == CtiNodeKind::QuickDb
-                        && operation.starts_with("quickdb-"))
+                    && ((node_kind == CtiNodeKind::QuickDb && operation.starts_with("quickdb-"))
                         || (node_kind == CtiNodeKind::Cleanup && operation == "cleanup")));
             if !valid_node_kind {
                 return Err(format!(
