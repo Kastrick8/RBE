@@ -37,7 +37,9 @@ Native Service exports can be invoked through the authoritative REL OID rather t
 
 The Service OID call path does not widen the native ABI: the current export ABI still accepts zero arguments and returns a Boolean. Non-empty argument lists fail closed. The host bridge accepts an empty payload or a JSON argument array; the native executor rejects non-empty arrays until typed marshalling is implemented.
 
-QuickDB remains Service-local and evaluator-backed. A brokered QuickDB request is routed to the owning Service process, where `ServiceProgramExecutor` operates on that Service's existing `QuickDb` instance. The Controller does not maintain a second QuickDB registry, and native Service selection does not claim QuickDB operations are native.
+Interpreted Service exports are also represented as brokered ServiceCall Tasks, but use the exported function name as the operation instead of an OID. The ServiceManager routes those calls to the existing `ServiceProgramExecutor`, so the full interpreted function body remains inside its owning Service process.
+
+QuickDB remains Service-local and evaluator-backed. A brokered QuickDB request is routed to the owning Service process, where `ServiceProgramExecutor` operates on that Service's existing `QuickDb` instance. CTI QuickDB operations are namespaced by graph execution and cleanup-scope IDs; matching Cleanup nodes automatically drop the filters created by that scope on success, failure, timeout, or cancellation. The Controller does not maintain a second QuickDB registry, and native Service selection does not claim QuickDB operations are native.
 
 ## Relocation contract
 
