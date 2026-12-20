@@ -127,7 +127,7 @@ Production Task submission runs the compiler-authored graph through `TaskExecuti
 
 The graph execution has its own IPC execution ID and retained result state. `AwaitResult` polls the graph result, `Cancel` sets the graph cancellation flag and interrupts the active Environment execution, and completed graph results are retained for a bounded interval. Unknown/expired graph IDs return `NOT_FOUND` rather than remaining pending forever.
 
-GRAPH v2 validates binding presence and node-kind compatibility, Slot bounds, capability-slot bounds, Service OID range, reserved fields, and explicit cleanup-scope identities before execution. Production currently enables only the shared-artifact WASM DAG subset. ServiceCall, QuickDB, CapabilityCall, Condition, and Cleanup records have typed binding shapes, but their trusted production adapters and operation-specific semantics are not yet enabled; those nodes fail closed rather than being treated as WASM or having host authority inferred.
+GRAPH v2 validates binding presence and node-kind compatibility, Slot bounds, capability-slot bounds, Service OID range, reserved fields, and non-sentinel cleanup-scope IDs before execution. Production currently enables only the shared-artifact WASM DAG subset. ServiceCall, QuickDB, CapabilityCall, Condition, and Cleanup records have typed binding shapes, but their trusted production adapters and operation-specific semantics are not yet enabled; those nodes fail closed rather than being treated as WASM or having host authority inferred.
 
 ## CTI capability table validation
 
