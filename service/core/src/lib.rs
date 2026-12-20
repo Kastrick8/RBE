@@ -1303,13 +1303,13 @@ async fn dispatch(
             }
         }
         ServiceRequest::CleanupScope {
-            execution_id, scope_id, ..
-        } => {
-            match executor.cleanup_scope(&execution_id, scope_id).await {
-                Ok(value) => ok(value),
-                Err(error) => execution_error_response(error, false),
-            }
-        }
+            execution_id,
+            scope_id,
+            ..
+        } => match executor.cleanup_scope(&execution_id, scope_id).await {
+            Ok(value) => ok(value),
+            Err(error) => execution_error_response(error, false),
+        },
         ServiceRequest::Shutdown { .. } => {
             match executor
                 .lifecycle(ServiceLifecycle::Stop, lifecycle_context(file))
