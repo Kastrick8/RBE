@@ -919,6 +919,36 @@ mod tests {
     }
 
     #[test]
+    fn quick_db_ipc_adapter_uses_the_owning_service_instance() {
+        let source = r#"
+            :import[quickDB]
+            :service[name = service-local-index]
+            export function setup() {
+                quickDB.create("users", { capacity: 1000 });
+                quickDB.add("users", "kate");
+                quickDB.seal("users");
+                return true;
+            }
+        "#;
+        let program = crate::parse_service_source(source).expect("service parse failed");
+        let executor = ServiceProgramExecutor::new(
+            program,
+            modules_for_test("quick-db-ipc"),
+            ServiceMemory::default(),
+        );
+        block_on_ready(ServiceExecutor::call(&executor, "setup", Vec::new()))
+            .expect("quickDB setup failed");
+
+        let result = block_on_ready(ServiceExecutor::quick_db_call(
+            &executor,
+            "mightContain",
+            vec![serde_json::json!("users"), serde_json::json!("kate")],
+        ))
+        .expect("Service-local QuickDB IPC adapter failed");
+        assert_eq!(result, serde_json::json!(true));
+    }
+
+    #[test]
     fn executes_bound_quick_db_class_facade() {
         let source = r#"
             :import[quickDB]
