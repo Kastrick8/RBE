@@ -920,7 +920,7 @@ impl TaskExecution {
                         }
                     }
                     Err(error) => {
-                        self.failure = Some(error.clone());
+                        self.failure.get_or_insert_with(|| error.clone());
                         self.finish_node(*id, TaskNodeState::Failed)?;
                         self.release_dependents(*id)?;
                         if let Some(target) = node.failure {
