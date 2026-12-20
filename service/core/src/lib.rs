@@ -854,6 +854,11 @@ pub enum ServiceRequest {
         oid: u16,
         args: Vec<Value>,
     },
+    QuickDb {
+        token: String,
+        operation: String,
+        args: Vec<Value>,
+    },
     Event {
         token: String,
         event: Value,
@@ -885,6 +890,7 @@ impl ServiceRequest {
             Self::Health { token }
             | Self::Call { token, .. }
             | Self::CallOid { token, .. }
+            | Self::QuickDb { token, .. }
             | Self::Event { token, .. }
             | Self::MemoryGet { token, .. }
             | Self::MemorySet { token, .. }
@@ -952,6 +958,22 @@ pub trait ServiceExecutor: Send + Sync {
             Err(ServiceExecutionError::new(
                 "SVC4101",
                 format!("native Service OID dispatch is unavailable for OID {oid}"),
+            ))
+        })
+    }
+
+    /// Dispatch an explicitly brokered QuickDB operation inside the owning
+    /// Service process. The default is fail-closed for executors without a
+    /// Service-local QuickDB instance.
+    fn quick_db_call<'a>(
+        &'a self,
+        operation: &'a str,
+        _args: Vec<Value>,
+    ) -> ServiceExecutionFuture<'a> {
+        Box::pin(async move {
+            Err(ServiceExecutionError::new(
+                "SVC4214",
+                format!("Service-local QuickDB operation {operation:?} is unavailable"),
             ))
         })
     }
@@ -1241,6 +1263,12 @@ async fn dispatch(
             Ok(value) => ok(value),
             Err(error) => execution_error_response(error, false),
         },
+        ServiceRequest::QuickDb { operation, args, .. } => {
+            match executor.quick_db_call(&operation, args).await {
+                Ok(value) => ok(value),
+                Err(error) => execution_error_response(error, false),
+            }
+        }
         ServiceRequest::Shutdown { .. } => {
             match executor
                 .lifecycle(ServiceLifecycle::Stop, lifecycle_context(file))
