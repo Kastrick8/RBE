@@ -62,7 +62,9 @@ struct CtiGraphExecution {
 }
 
 static CTI_ACTIVE_TASKS: OnceLock<Mutex<ActiveTaskPinMap>> = OnceLock::new();
-static CTI_GRAPH_EXECUTIONS: OnceLock<Mutex<std::collections::HashMap<String, Arc<CtiGraphExecution>>>> = OnceLock::new();
+static CTI_GRAPH_EXECUTIONS: OnceLock<
+    Mutex<std::collections::HashMap<String, Arc<CtiGraphExecution>>>,
+> = OnceLock::new();
 static NEXT_CTI_GRAPH_EXECUTION: AtomicU64 = AtomicU64::new(1);
 static CTI_PROFILES: OnceLock<TaskExecutionProfileStore> = OnceLock::new();
 
@@ -762,8 +764,9 @@ fn submit_compiled_task(
     broker: &CapabilityBroker,
 ) -> Result<String, (&'static str, String)> {
     let fail = |message: String| ("TASK_EXECUTION_INVALID", message);
-    let mut compiled = TaskExecution::new(Arc::clone(&task), &request.input, Duration::from_secs(60))
-        .map_err(fail)?;
+    let mut compiled =
+        TaskExecution::new(Arc::clone(&task), &request.input, Duration::from_secs(60))
+            .map_err(fail)?;
     if !compiled.is_single_wasm_graph() {
         return Err((
             "TASK_NODE_UNSUPPORTED",
@@ -913,9 +916,7 @@ fn submit_compiled_task(
                         }
                         if dispatched_at.elapsed() >= Duration::from_secs(60) {
                             runtime.cancel(&inner_id);
-                            return Err(
-                                "CTI WASM node exceeded its 60-second dispatch limit".into(),
-                            );
+                            return Err("CTI WASM node exceeded its 60-second dispatch limit".into());
                         }
                     }
                 })
@@ -1194,7 +1195,12 @@ fn handle_connection(
                     request.task_oid,
                 ) {
                     Ok(Some(task)) => {
-                        match submit_compiled_task(task, &request, Arc::clone(&runtime), capability_broker) {
+                        match submit_compiled_task(
+                            task,
+                            &request,
+                            Arc::clone(&runtime),
+                            capability_broker,
+                        ) {
                             Ok(execution_id) => {
                                 emit_event("task_execution_accepted", &execution_id);
                                 Response::Accepted {
@@ -1329,7 +1335,9 @@ fn handle_connection(
                             request_id: request.request_id,
                             execution_id: request.execution_id,
                             code: "EXECUTION_CANCELLED".into(),
-                            message: outcome.error.unwrap_or_else(|| "execution was cancelled".into()),
+                            message: outcome
+                                .error
+                                .unwrap_or_else(|| "execution was cancelled".into()),
                             elapsed_ms: outcome.elapsed_ms,
                         },
                         Some(outcome) if outcome.error.is_some() => Response::ExecutionFailed {
@@ -1488,7 +1496,7 @@ fn handle_connection(
                 Response::Inspection {
                     request_id: request.request_id,
                     body: inspection_body(
-                        runtime,
+                        &runtime,
                         request.execution_id,
                         accepting.load(Ordering::Acquire),
                         environment_processes,
@@ -2108,4 +2116,3 @@ mod cti_graph_execution_tests {
         assert!(cancelled.load(Ordering::Acquire));
     }
 }
-
