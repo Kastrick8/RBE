@@ -513,7 +513,10 @@ fn encode_graph(task: &ContainerTaskPlan) -> Result<Vec<u8>, ContainerTaskAssemb
 
     let valid = nodes.iter().map(|node| node.id).collect::<BTreeSet<_>>();
     let mut out = Vec::new();
-    push_u16(&mut out, CTI_SECTION_PAYLOAD_VERSION);
+    // GRAPH ABI v2 adds an explicit binding record to every node. Older
+    // GRAPH v1 images remain readable by Controller, but the compiler now
+    // emits v2 so execution never infers code/slot ownership from node order.
+    push_u16(&mut out, 2);
     push_u16(&mut out, 0);
     push_u32(&mut out, task.graph.entry_node);
     push_u32(
@@ -561,6 +564,27 @@ fn encode_graph(task: &ContainerTaskPlan) -> Result<Vec<u8>, ContainerTaskAssemb
         push_u32(&mut out, edge(node.cancelled_edge));
         for dependency in node.dependencies {
             push_u32(&mut out, dependency);
+        }
+        match node.binding {
+            Some(binding) => {
+                out.push(1);
+                out.push(0);
+                push_u16(&mut out, binding.artifact_index);
+                push_u16(&mut out, binding.entry_oid);
+                push_u16(&mut out, binding.capability_slot);
+                push_u16(&mut out, binding.input_slot);
+                push_u16(&mut out, binding.output_slot);
+                push_u16(&mut out, 0);
+                push_u32(&mut out, binding.cleanup_scope);
+            }
+            None => {
+                out.push(0);
+                out.push(0);
+                for _ in 0..6 {
+                    push_u16(&mut out, 0);
+                }
+                push_u32(&mut out, 0);
+            }
         }
     }
     Ok(out)
