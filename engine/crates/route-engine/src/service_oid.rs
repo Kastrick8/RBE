@@ -481,11 +481,6 @@ impl OidIndex {
                     "package {key:?} has an invalid SHA-256 artifact identity"
                 )));
             }
-            if owner.exports.is_empty() || owner.owned_oids.is_empty() {
-                return Err(OidError::InvalidIndex(format!(
-                    "package {key:?} must own at least one exported OID"
-                )));
-            }
             let mut exported_oids = BTreeSet::new();
             for oid in &owner.owned_oids {
                 if !(OID_PACKAGE_START..=OID_PACKAGE_END).contains(oid) {
@@ -500,9 +495,12 @@ impl OidIndex {
                 }
             }
             for (export_id, oid) in &owner.exports {
-                if export_id.trim().is_empty() {
+                if export_id.trim().is_empty()
+                    || export_id.len() > 512
+                    || export_id.chars().any(char::is_control)
+                {
                     return Err(OidError::InvalidIndex(format!(
-                        "package {key:?} contains an empty export ID"
+                        "package {key:?} contains an invalid export ID"
                     )));
                 }
                 if !owner.owned_oids.contains(oid) {
