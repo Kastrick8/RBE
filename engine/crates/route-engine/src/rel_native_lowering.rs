@@ -111,7 +111,7 @@ mod tests {
     use crate::ast::BinaryOp;
     use crate::oid_materialize::materialize_rel_records;
     use crate::rel_oid_bridge::reconcile_rel_cache;
-    use crate::service_oid::{OidCache, OidRecordKind};
+    use crate::service_oid::{OidCache, OidRecordKind, OidRelocationKind};
 
     fn symbol(kind: LinkedRelKind) -> LinkedRelSymbolSpec {
         LinkedRelSymbolSpec {
@@ -291,6 +291,67 @@ mod tests {
         )
         .unwrap();
         assert!(lowered.fallback_reason().is_some());
+    }
+
+    #[test]
+    fn symbolic_call_materializes_against_the_same_linked_oid_bindings() {
+        let root = project_root("symbolic-call");
+        let mut cache = OidCache::open_or_rebuild(&root).expect("open OID cache");
+        let mut caller = symbol(LinkedRelKind::ServiceExport);
+        caller.canonical_id = "service_demo_caller".into();
+        caller.required_symbols.insert("service_demo_helper".into());
+        let mut helper = symbol(LinkedRelKind::ServiceExport);
+        helper.canonical_id = "service_demo_helper".into();
+        let desired = vec![caller.clone(), helper.clone()];
+        let report = reconcile_rel_cache(&mut cache, &desired, &BTreeSet::new())
+            .expect("allocate linked Service OIDs");
+        let target = cache.index().target.clone();
+        if target.arch != "x86_64" || !matches!(target.abi.as_str(), "msvc" | "gnu" | "musl") {
+            let _ = std::fs::remove_dir_all(root);
+            return;
+        }
+        let namespace = BTreeMap::from([("helper".into(), helper.canonical_id.clone())]);
+        let caller_fn = FunctionDef {
+            name: "caller".into(),
+            params: Vec::new(),
+            body: vec![Statement::Return(Expr::Call(
+                Box::new(Expr::Ident("helper".into())),
+                Vec::new(),
+            ))],
+        };
+        let NativeRelLowering::Native(caller_fragment) =
+            lower_linked_rel_function_with_symbols(&caller, &caller_fn, &target, &namespace)
+                .expect("lower caller")
+        else {
+            panic!("caller should lower natively");
+        };
+        let NativeRelLowering::Native(helper_fragment) =
+            lower_linked_rel_function(&helper, &bool_function(true), &target)
+                .expect("lower helper")
+        else {
+            panic!("helper should lower natively");
+        };
+        materialize_rel_records(
+            &cache,
+            &report.bindings,
+            &BTreeMap::from([
+                (caller.canonical_id.clone(), caller_fragment),
+                (helper.canonical_id.clone(), helper_fragment),
+            ]),
+        )
+        .expect("resolve symbolic call to allocated OID");
+
+        let record = cache
+            .read_record(report.bindings[&caller.canonical_id].oid)
+            .expect("read caller OID record");
+        assert_eq!(record.relocations.len(), 1);
+        assert_eq!(record.relocations[0].kind, OidRelocationKind::CallTarget);
+        assert_eq!(
+            record.relocations[0].target_oid,
+            report.bindings[&helper.canonical_id].oid
+        );
+        assert!(record.required_oids.contains(&record.relocations[0].target_oid));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
