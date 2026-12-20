@@ -205,7 +205,7 @@ impl ServiceHostCapabilities {
             ));
         }
         let value = self.call_quick_db(None, function, &scoped_args)?;
-        if function == "create" {
+        if matches!(function, "create" | "load" | "rebuild") {
             if let Some(Value::String(name)) = scoped_args.first() {
                 self.quick_db_scopes
                     .lock()
