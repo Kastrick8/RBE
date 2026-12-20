@@ -34,7 +34,7 @@ OID record validation and the Service OID adapter recognize:
 - `CALL_TARGET`: exact x86_64 `E8 rel32` or AArch64 `BL imm26` instruction only. x86_64 points to the four-byte displacement after `E8`; AArch64 points to the aligned four-byte instruction. Both must target a declared dependency.
 - `CONST_ADDRESS` and `JUMP_TABLE`: rejected because v1 does not define sufficient target-specific semantics.
 
-The assembler applies architecture-specific relocation math, validates patch bounds, alignment, opcode, signed displacement range, and pinned target membership. Unsupported relocation classes remain hard failures or explicit evaluator fallback; they are never reinterpreted as another patch kind.
+The assembler applies architecture-specific relocation math, validates patch bounds, alignment, opcode, signed displacement range, and pinned target membership. OID record validation rejects patches that extend beyond their owning machine-code fragment or overlap another relocation before assembly begins. Unsupported relocation classes remain hard failures or explicit evaluator fallback; they are never reinterpreted as another patch kind.
 
 ## End-to-end verification
 
@@ -58,7 +58,6 @@ The following are not implemented and must continue to select the evaluator rath
 3. Host capability stubs and native QuickDB operations.
 4. Additional call forms beyond direct statically named zero-argument calls.
 5. REL exception/unwind and non-Boolean error propagation across native call frames.
-6. Explicit forward/backward relocation boundary tests at the architecture's signed range limits.
 
 Do not silently ignore parameters, substitute default values, or bypass the Controller's authority checks.
 
