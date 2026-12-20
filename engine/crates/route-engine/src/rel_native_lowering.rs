@@ -49,18 +49,29 @@ pub fn lower_linked_rel_function_with_symbols(
             | LinkedRelKind::ModuleExport
             | LinkedRelKind::ServiceExport
     ) {
-        return Ok(fallback(format!("linked REL kind {:?} is not in the native callable subset", symbol.kind)));
+        return Ok(fallback(format!(
+            "linked REL kind {:?} is not in the native callable subset",
+            symbol.kind
+        )));
     }
     if symbol.required_symbols.iter().any(|dependency| {
-        !callable_symbols.values().any(|canonical| canonical == dependency)
+        !callable_symbols
+            .values()
+            .any(|canonical| canonical == dependency)
     }) {
-        return Ok(fallback("linked REL dependencies are outside the resolved same-Service export namespace"));
+        return Ok(fallback(
+            "linked REL dependencies are outside the resolved same-Service export namespace",
+        ));
     }
     if !symbol.capabilities.is_empty() {
-        return Ok(fallback("linked REL callable crosses a host capability; native capability stubs are not implemented"));
+        return Ok(fallback(
+            "linked REL callable crosses a host capability; native capability stubs are not implemented",
+        ));
     }
     if !function.params.is_empty() {
-        return Ok(fallback("linked REL callable has parameters; argument marshalling is not implemented"));
+        return Ok(fallback(
+            "linked REL callable has parameters; argument marshalling is not implemented",
+        ));
     }
 
     let (optimized, _) = optimize_function(function);
@@ -98,13 +109,20 @@ pub fn lower_linked_rel_function_with_symbols(
     fragment.alignment = match target.arch.as_str() {
         "aarch64" => 4,
         "x86_64" => 16,
-        _ => return Ok(fallback(format!("unsupported native target {}", target.label()))),
+        _ => {
+            return Ok(fallback(format!(
+                "unsupported native target {}",
+                target.label()
+            )))
+        }
     };
     Ok(NativeRelLowering::Native(fragment))
 }
 
 fn fallback(reason: impl Into<String>) -> NativeRelLowering {
-    NativeRelLowering::EvaluatorFallback { reason: reason.into() }
+    NativeRelLowering::EvaluatorFallback {
+        reason: reason.into(),
+    }
 }
 
 #[cfg(test)]
@@ -265,14 +283,18 @@ mod tests {
             ))],
         };
         let namespace = BTreeMap::from([("helper".into(), "service_demo_helper".into())]);
-        let lowered = lower_linked_rel_function_with_symbols(&caller, &function, &target, &namespace)
-            .expect("lower linked call");
+        let lowered =
+            lower_linked_rel_function_with_symbols(&caller, &function, &target, &namespace)
+                .expect("lower linked call");
         let NativeRelLowering::Native(fragment) = lowered else {
             panic!("verified zero-argument call should lower natively");
         };
         assert_eq!(fragment.symbolic_calls.len(), 1);
         assert_eq!(fragment.symbolic_calls[0].offset, 5);
-        assert_eq!(fragment.symbolic_calls[0].target_symbol, "service_demo_helper");
+        assert_eq!(
+            fragment.symbolic_calls[0].target_symbol,
+            "service_demo_helper"
+        );
         assert_eq!(fragment.machine_code[4], 0xE8);
         assert_eq!(fragment.machine_code.last(), Some(&0xC3));
     }
@@ -356,7 +378,9 @@ mod tests {
             record.relocations[0].target_oid,
             report.bindings[&helper.canonical_id].oid
         );
-        assert!(record.required_oids.contains(&record.relocations[0].target_oid));
+        assert!(record
+            .required_oids
+            .contains(&record.relocations[0].target_oid));
         let _ = std::fs::remove_dir_all(root);
     }
 
