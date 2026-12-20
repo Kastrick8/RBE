@@ -146,6 +146,73 @@ impl ContainerTaskGraph {
             ],
         }
     }
+
+    /// A Service-local QuickDB operation is dispatched back into the owning
+    /// Service process and paired with an automatic cleanup hook for its
+    /// execution-scoped filter allocations.
+    fn service_quick_db(
+        capability_slot: u16,
+        cleanup_capability_slot: u16,
+        cleanup_scope: u32,
+    ) -> Self {
+        Self {
+            entry_node: 0,
+            nodes: vec![
+                ContainerTaskNode {
+                    id: 0,
+                    kind: CtiNodeKind::QuickDb,
+                    binding: Some(CtiNodeBinding::quick_db(
+                        capability_slot,
+                        0,
+                        1,
+                        cleanup_scope,
+                    )),
+                    entry_oid_symbol: None,
+                    dependencies: BTreeSet::new(),
+                    success_edge: Some(1),
+                    failure_edge: Some(2),
+                    timeout_edge: Some(2),
+                    cancelled_edge: Some(2),
+                },
+                ContainerTaskNode {
+                    id: 1,
+                    kind: CtiNodeKind::Return,
+                    binding: Some(CtiNodeBinding::return_from(1)),
+                    entry_oid_symbol: None,
+                    dependencies: BTreeSet::from([0]),
+                    success_edge: None,
+                    failure_edge: None,
+                    timeout_edge: None,
+                    cancelled_edge: None,
+                },
+                ContainerTaskNode {
+                    id: 2,
+                    kind: CtiNodeKind::Fail,
+                    binding: None,
+                    entry_oid_symbol: None,
+                    dependencies: BTreeSet::new(),
+                    success_edge: None,
+                    failure_edge: None,
+                    timeout_edge: None,
+                    cancelled_edge: None,
+                },
+                ContainerTaskNode {
+                    id: 3,
+                    kind: CtiNodeKind::Cleanup,
+                    binding: Some(CtiNodeBinding::cleanup(
+                        cleanup_capability_slot,
+                        cleanup_scope,
+                    )),
+                    entry_oid_symbol: None,
+                    dependencies: BTreeSet::new(),
+                    success_edge: None,
+                    failure_edge: None,
+                    timeout_edge: None,
+                    cancelled_edge: None,
+                },
+            ],
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -537,6 +604,21 @@ mod tests {
         assert_eq!(graph.nodes[0].failure_edge, Some(2));
         assert_eq!(graph.nodes[1].kind, CtiNodeKind::Return);
         assert_eq!(graph.nodes[2].kind, CtiNodeKind::Fail);
+    }
+
+    #[test]
+    fn service_quickdb_graph_synthesizes_a_cleanup_hook() {
+        let graph = ContainerTaskGraph::service_quick_db(2, 3, 17);
+        assert_eq!(graph.nodes[0].kind, CtiNodeKind::QuickDb);
+        assert_eq!(
+            graph.nodes[0].binding,
+            Some(CtiNodeBinding::quick_db(2, 0, 1, 17))
+        );
+        assert_eq!(graph.nodes[3].kind, CtiNodeKind::Cleanup);
+        assert_eq!(
+            graph.nodes[3].binding,
+            Some(CtiNodeBinding::cleanup(3, 17))
+        );
     }
 
     #[test]
