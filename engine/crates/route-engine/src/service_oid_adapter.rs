@@ -488,6 +488,7 @@ mod tests {
     #[test]
     fn x86_64_call_target_maps_to_a_pinned_rel32_relocation() {
         let mut record = function_record(30_458, vec![30_459]);
+        record.target.arch = "x86_64".into();
         record.machine_code = vec![0xE8, 0, 0, 0, 0, 0xC3];
         record.relocations.push(OidRelocation {
             kind: OidRelocationKind::CallTarget,
@@ -538,6 +539,7 @@ mod tests {
     #[test]
     fn call_target_rejects_non_call_instruction_encoding() {
         let mut record = function_record(30_458, vec![30_459]);
+        record.target.arch = "x86_64".into();
         record.machine_code = vec![0x90, 0, 0, 0, 0, 0xC3];
         record.relocations.push(OidRelocation {
             kind: OidRelocationKind::CallTarget,
