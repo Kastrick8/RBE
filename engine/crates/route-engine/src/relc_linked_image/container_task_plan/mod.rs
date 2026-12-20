@@ -42,6 +42,8 @@ pub struct ContainerTaskNode {
     pub id: u32,
     pub kind: CtiNodeKind,
     pub binding: Option<CtiNodeBinding>,
+    /// Symbolic Service OID resolved transactionally during CTI assembly.
+    pub entry_oid_symbol: Option<String>,
     pub dependencies: BTreeSet<u32>,
     pub success_edge: Option<u32>,
     pub failure_edge: Option<u32>,
@@ -68,6 +70,7 @@ impl ContainerTaskGraph {
                     id: 0,
                     kind: CtiNodeKind::WasmBlock,
                     binding: Some(CtiNodeBinding::wasm(0, 0, 1)),
+                    entry_oid_symbol: None,
                     dependencies: BTreeSet::new(),
                     success_edge: Some(1),
                     failure_edge: Some(2),
@@ -78,6 +81,7 @@ impl ContainerTaskGraph {
                     id: 1,
                     kind: CtiNodeKind::Return,
                     binding: Some(CtiNodeBinding::return_from(1)),
+                    entry_oid_symbol: None,
                     dependencies: BTreeSet::from([0]),
                     success_edge: None,
                     failure_edge: None,
@@ -88,6 +92,52 @@ impl ContainerTaskGraph {
                     id: 2,
                     kind: CtiNodeKind::Fail,
                     binding: None,
+                    entry_oid_symbol: None,
+                    dependencies: BTreeSet::new(),
+                    success_edge: None,
+                    failure_edge: None,
+                    timeout_edge: None,
+                    cancelled_edge: None,
+                },
+            ],
+        }
+    }
+
+    
+    /// A Service export is an OID call, not a synthetic WASM block. Keep the
+    /// canonical symbol here until Phase 3 has reconciled the authoritative OID
+    /// index; assembly then writes the numeric OID into the GRAPH binding.
+    fn service_export(entry_oid_symbol: String) -> Self {
+        Self {
+            entry_node: 0,
+            nodes: vec![
+                ContainerTaskNode {
+                    id: 0,
+                    kind: CtiNodeKind::ServiceCall,
+                    binding: Some(CtiNodeBinding::service_oid(0, 0, 1)),
+                    entry_oid_symbol: Some(entry_oid_symbol),
+                    dependencies: BTreeSet::new(),
+                    success_edge: Some(1),
+                    failure_edge: Some(2),
+                    timeout_edge: Some(2),
+                    cancelled_edge: Some(2),
+                },
+                ContainerTaskNode {
+                    id: 1,
+                    kind: CtiNodeKind::Return,
+                    binding: Some(CtiNodeBinding::return_from(1)),
+                    entry_oid_symbol: None,
+                    dependencies: BTreeSet::from([0]),
+                    success_edge: None,
+                    failure_edge: None,
+                    timeout_edge: None,
+                    cancelled_edge: None,
+                },
+                ContainerTaskNode {
+                    id: 2,
+                    kind: CtiNodeKind::Fail,
+                    binding: None,
+                    entry_oid_symbol: None,
                     dependencies: BTreeSet::new(),
                     success_edge: None,
                     failure_edge: None,
@@ -340,7 +390,28 @@ fn build_task(
     let boundary_hints = boundary_hints(image, &reachable_sources, &capability_slots);
     let (source_files, source_map) = build_source_map(image, &reachable, texts)?;
     let log_events = build_log_dictionary(&canonical_id, &source_map, &boundary_hints)?;
-    let graph = ContainerTaskGraph::conservative();
+    let graph = match kind {
+        ContainerTaskKind::RouteMethod => ContainerTaskGraph::conservative(),
+        ContainerTaskKind::ServiceExport => {
+            let manifest = image
+                .source(source)
+                .ok_or_else(|| err(format!("missing Runtime Image source {source}")))?;
+            let symbol = canonical(&["service", &manifest.logical_name, &root_symbol.name])?;
+            let linked_symbol = linked.get(&symbol).ok_or_else(|| {
+                err(format!(
+                    "Service Task {:?} has no linked OID for export {:?}",
+                    canonical_id, root_symbol.name
+                ))
+            })?;
+            if !linked_symbol.kind.is_callable() {
+                return Err(err(format!(
+                    "Service Task {:?} resolves to non-callable linked symbol {:?}",
+                    canonical_id, linked_symbol.kind
+                )));
+            }
+            ContainerTaskGraph::service_export(symbol)
+        }
+    };
     let semantic_sha256 = task_semantic_hash(
         kind,
         &canonical_id,
@@ -449,6 +520,23 @@ mod tests {
         assert_eq!(graph.nodes[0].kind, CtiNodeKind::WasmBlock);
         assert_eq!(graph.nodes[0].success_edge, Some(1));
         assert_eq!(graph.nodes[0].failure_edge, Some(2));
+        assert_eq!(graph.nodes[1].kind, CtiNodeKind::Return);
+        assert_eq!(graph.nodes[2].kind, CtiNodeKind::Fail);
+    }
+
+    
+    #[test]
+    fn service_export_graph_uses_symbolic_service_oid_call() {
+        let graph = ContainerTaskGraph::service_export("service_auth_login".into());
+        assert_eq!(graph.nodes[0].kind, CtiNodeKind::ServiceCall);
+        assert_eq!(
+            graph.nodes[0].entry_oid_symbol.as_deref(),
+            Some("service_auth_login")
+        );
+        assert_eq!(
+            graph.nodes[0].binding,
+            Some(CtiNodeBinding::service_oid(0, 0, 1))
+        );
         assert_eq!(graph.nodes[1].kind, CtiNodeKind::Return);
         assert_eq!(graph.nodes[2].kind, CtiNodeKind::Fail);
     }
