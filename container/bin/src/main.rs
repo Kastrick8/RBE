@@ -14,7 +14,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -47,8 +47,55 @@ const MONITOR_LOG_KEEP_BYTES: u64 = 4 * 1024 * 1024;
 static EVENT_LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 type ActiveTaskPinMap = std::collections::HashMap<String, (Arc<LoadedTaskImage>, WorkCost, usize)>;
 
+#[derive(Debug, Clone)]
+struct CtiGraphOutcome {
+    output: Vec<u8>,
+    error: Option<String>,
+    elapsed_ms: u64,
+    cancelled: bool,
+}
+
+struct CtiGraphExecution {
+    cancelled: Arc<AtomicBool>,
+    result: Mutex<Option<CtiGraphOutcome>>,
+    started: Instant,
+}
+
 static CTI_ACTIVE_TASKS: OnceLock<Mutex<ActiveTaskPinMap>> = OnceLock::new();
+static CTI_GRAPH_EXECUTIONS: OnceLock<Mutex<std::collections::HashMap<String, Arc<CtiGraphExecution>>>> = OnceLock::new();
+static NEXT_CTI_GRAPH_EXECUTION: AtomicU64 = AtomicU64::new(1);
 static CTI_PROFILES: OnceLock<TaskExecutionProfileStore> = OnceLock::new();
+
+fn graph_executions() -> &'static Mutex<std::collections::HashMap<String, Arc<CtiGraphExecution>>> {
+    CTI_GRAPH_EXECUTIONS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+fn graph_execution(id: &str) -> Option<Arc<CtiGraphExecution>> {
+    graph_executions()
+        .lock()
+        .expect("CTI graph execution table poisoned")
+        .get(id)
+        .cloned()
+}
+
+fn wait_for_graph_result(
+    execution: &CtiGraphExecution,
+    timeout: Duration,
+) -> Option<CtiGraphOutcome> {
+    let started = Instant::now();
+    loop {
+        if let Some(result) = execution
+            .result
+            .lock()
+            .expect("CTI graph result poisoned")
+            .clone()
+        {
+            return Some(result);
+        }
+        let remaining = timeout.checked_sub(started.elapsed())?;
+        thread::sleep(remaining.min(Duration::from_millis(10)));
+    }
+}
 
 fn active_task_pins() -> &'static Mutex<ActiveTaskPinMap> {
     CTI_ACTIVE_TASKS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
@@ -700,16 +747,16 @@ fn resolve_container_task(
 fn submit_compiled_task(
     task: Arc<LoadedTaskImage>,
     request: &container_ipc::ExecuteTaskRequest,
-    runtime: &Runtime,
+    runtime: Arc<Runtime>,
     broker: &CapabilityBroker,
 ) -> Result<String, (&'static str, String)> {
     let fail = |message: String| ("TASK_EXECUTION_INVALID", message);
-    let compiled = TaskExecution::new(Arc::clone(&task), &request.input, Duration::from_secs(60))
+    let mut compiled = TaskExecution::new(Arc::clone(&task), &request.input, Duration::from_secs(60))
         .map_err(fail)?;
     if !compiled.is_single_wasm_graph() {
         return Err((
             "TASK_NODE_UNSUPPORTED",
-            "CTI contains a graph requiring execution adapters not yet available".into(),
+            "CTI contains a graph requiring node bindings or trusted adapters not available in GRAPH v1".into(),
         ));
     }
     if !compiled.capability_slots().is_empty() {
@@ -738,8 +785,6 @@ fn submit_compiled_task(
     let exact_environment = environment.to_string();
     let generation = runtime.environment_generation(environment);
 
-    // Materialization is hash-checked, then bound only to the exact root
-    // compiled identity. The empty manifest provides no host authority.
     runtime
         .register_artifact(&artifact_hash, wasm)
         .map_err(|e| ("TASK_CODE_INVALID", e))?;
@@ -790,25 +835,94 @@ fn submit_compiled_task(
         runtime_image: request.runtime_image.clone(),
         source_id,
         capability_abi: CAPABILITY_ABI_VERSION,
-        environment: exact_environment.clone(),
+        environment: exact_environment,
         generation,
     };
-    let execution_id = runtime
-        .submit_with_policy(
-            environment,
-            artifact_hash,
-            cost,
-            ResourceLimits::default(),
-            SandboxPolicy::default(),
-            Some(provenance),
-            0,
-            request.input.clone(),
-        )
-        .to_string();
-    active_task_pins()
+
+    let execution_id = format!(
+        "cti-{}-{:016x}",
+        std::process::id(),
+        NEXT_CTI_GRAPH_EXECUTION.fetch_add(1, Ordering::Relaxed)
+    );
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let state = Arc::new(CtiGraphExecution {
+        cancelled: Arc::clone(&cancelled),
+        result: Mutex::new(None),
+        started: Instant::now(),
+    });
+    graph_executions()
         .lock()
-        .expect("CTI execution pin table poisoned")
-        .insert(execution_id.clone(), (task, cost, request.input.len()));
+        .expect("CTI graph execution table poisoned")
+        .insert(execution_id.clone(), Arc::clone(&state));
+
+    let thread_execution_id = execution_id.clone();
+    let spawn = thread::Builder::new()
+        .name(format!("rbe-cti-graph-{}", task.task_oid()))
+        .spawn(move || {
+            let started = Instant::now();
+            let result = compiled.run(&cancelled, |node, _image, input| {
+                if node.kind != container_ipc::CtiNodeKind::WasmBlock {
+                    return Err(format!("unsupported CTI node kind {:?}", node.kind));
+                }
+                let inner_id = runtime
+                    .submit_with_policy(
+                        environment,
+                        artifact_hash.clone(),
+                        cost.clone(),
+                        ResourceLimits::default(),
+                        SandboxPolicy::default(),
+                        Some(provenance.clone()),
+                        0,
+                        input.to_vec(),
+                    )
+                    .to_string();
+                active_task_pins()
+                    .lock()
+                    .expect("CTI execution pin table poisoned")
+                    .insert(inner_id.clone(), (Arc::clone(&task), cost.clone(), input.len()));
+
+                let dispatched_at = Instant::now();
+                loop {
+                    if cancelled.load(Ordering::Acquire) {
+                        runtime.cancel(&inner_id);
+                    }
+                    if let Some(outcome) =
+                        runtime.wait_for_result(&inner_id, Duration::from_millis(10))
+                    {
+                        if outcome.cancelled {
+                            return Err(outcome
+                                .error
+                                .unwrap_or_else(|| "execution cancelled".into()));
+                        }
+                        if let Some(error) = outcome.error {
+                            return Err(error);
+                        }
+                        return Ok(outcome.output);
+                    }
+                    if dispatched_at.elapsed() >= Duration::from_secs(60) {
+                        runtime.cancel(&inner_id);
+                        return Err("CTI WASM node exceeded its 60-second dispatch limit".into());
+                    }
+                }
+            });
+            let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+            let was_cancelled = state.cancelled.load(Ordering::Acquire);
+            let outcome = CtiGraphOutcome {
+                output: result.as_ref().ok().cloned().unwrap_or_default(),
+                error: result.err(),
+                elapsed_ms,
+                cancelled: was_cancelled,
+            };
+            *state.result.lock().expect("CTI graph result poisoned") = Some(outcome);
+        });
+    if let Err(error) = spawn {
+        graph_executions()
+            .lock()
+            .expect("CTI graph execution table poisoned")
+            .remove(&thread_execution_id);
+        return Err(("TASK_EXECUTION_START_FAILED", error.to_string()));
+    }
+
     Ok(execution_id)
 }
 
