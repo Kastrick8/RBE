@@ -1252,6 +1252,12 @@ impl TaskExecution {
     }
 
     fn release_dependents(&mut self, completed_id: u32) -> Result<(), String> {
+        // A dependency is satisfied only by successful completion. Failed or
+        // interrupted parents must take their explicit control-flow edge; they
+        // must never make a multi-parent join runnable with missing inputs.
+        if self.node_states.get(&completed_id) != Some(&TaskNodeState::Completed) {
+            return Ok(());
+        }
         let dependents = self
             .dependency_successors
             .get(&completed_id)
@@ -2655,6 +2661,26 @@ mod interruption_tests {
                 ],
             },
         ))
+    }
+
+    #[test]
+    fn failed_dependency_does_not_release_a_multi_parent_join() {
+        let task = task_with_multi_input_join();
+        let mut execution =
+            TaskExecution::new(task, b"", Duration::from_secs(1)).expect("valid join CTI");
+        execution.node_states.insert(1, TaskNodeState::Running);
+        execution
+            .finish_node(1, TaskNodeState::Failed)
+            .expect("node transition");
+        execution
+            .release_dependents(1)
+            .expect("failed dependency must not release dependents");
+        assert_eq!(execution.remaining_dependencies.get(&3), Some(&2));
+        assert_eq!(
+            execution.node_states.get(&3),
+            Some(&TaskNodeState::Pending)
+        );
+        assert!(!execution.ready.contains(&3));
     }
 
     #[test]
