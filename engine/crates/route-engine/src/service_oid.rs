@@ -157,10 +157,7 @@ impl OidTarget {
             ("architecture", self.arch.as_str()),
             ("ABI", self.abi.as_str()),
         ] {
-            if value.trim().is_empty()
-                || value.len() > 64
-                || value.chars().any(char::is_control)
-            {
+            if value.trim().is_empty() || value.len() > 64 || value.chars().any(char::is_control) {
                 return Err(OidError::InvalidIndex(format!(
                     "{context} has an invalid target {label} value"
                 )));
@@ -465,7 +462,10 @@ impl OidIndex {
                 )));
             }
             if owner.artifact_sha256.len() != 64
-                || !owner.artifact_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+                || !owner
+                    .artifact_sha256
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit())
             {
                 return Err(OidError::InvalidIndex(format!(
                     "package {key:?} has an invalid SHA-256 artifact identity"
@@ -825,9 +825,9 @@ impl OidRecord {
                 self.oid
             )));
         }
-        self.target.validate("OID record").map_err(|error| {
-            OidError::InvalidRecord(error.to_string())
-        })?;
+        self.target
+            .validate("OID record")
+            .map_err(|error| OidError::InvalidRecord(error.to_string()))?;
         let known_flags = OID_FLAG_CALLABLE_LEAF
             | OID_FLAG_CORE
             | OID_FLAG_SENTINEL
@@ -889,8 +889,10 @@ impl OidRecord {
                 )))
             }
             OidSlotClass::PackageDynamic | OidSlotClass::RelDynamic => {
-                if matches!(self.kind, OidRecordKind::Sentinel | OidRecordKind::CoreOperation)
-                    || self.flags & (OID_FLAG_CORE | OID_FLAG_SENTINEL) != 0
+                if matches!(
+                    self.kind,
+                    OidRecordKind::Sentinel | OidRecordKind::CoreOperation
+                ) || self.flags & (OID_FLAG_CORE | OID_FLAG_SENTINEL) != 0
                 {
                     return Err(OidError::InvalidRecord(format!(
                         "dynamic OID {} cannot use core/sentinel record identity",
@@ -2092,7 +2094,11 @@ mod tests {
                 vec!["lib_mail_send".into()],
             )
             .unwrap();
-        invalid_hash.packages.get_mut("mail").unwrap().artifact_sha256 = "not-a-hash".into();
+        invalid_hash
+            .packages
+            .get_mut("mail")
+            .unwrap()
+            .artifact_sha256 = "not-a-hash".into();
         assert!(invalid_hash.validate_structure().is_err());
     }
 
