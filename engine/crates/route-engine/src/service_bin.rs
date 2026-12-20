@@ -447,7 +447,7 @@ fn validate_record_relocations(
 ) -> Result<(), AssemblyError> {
     let mut ranges = Vec::with_capacity(record.relocations.len());
     for relocation in &record.relocations {
-        let width = match relocation.kind {
+        let width = match &relocation.kind {
             OidRelocationKind::Rel32ToOid { .. }
             | OidRelocationKind::Aarch64Call26ToOid { .. } => 4,
             OidRelocationKind::Abs64ToOid { .. }
