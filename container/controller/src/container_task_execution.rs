@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use container_ipc::{CtiNodeKind, CtiSectionKind, Slot, SlotTable, SlotType, TaskArena};
 use container_ipc::container_task_image::{
     CtiNodeBinding, CTI_NO_ARTIFACT, CTI_NO_CLEANUP_SCOPE, CTI_NO_SLOT,
 };
+use container_ipc::{CtiNodeKind, CtiSectionKind, Slot, SlotTable, SlotType, TaskArena};
 
 use crate::CompiledCapabilityTable;
 use crate::LoadedTaskImage;
@@ -182,7 +182,10 @@ impl CompiledTaskGraph {
                         && capability_slot == 0
                         && input_slot == 0
                         && output_slot == 0
-                        && cleanup_scope == 0 => None,
+                        && cleanup_scope == 0 =>
+                    {
+                        None
+                    }
                     0 => return Err(format!("node {id} absent binding has non-zero fields")),
                     1 => Some(CtiNodeBinding {
                         artifact_index,
@@ -292,7 +295,12 @@ impl CompiledTaskGraph {
             ));
         }
 
-        Ok(Self { entry, graph_abi_version: graph_version, nodes, bindings })
+        Ok(Self {
+            entry,
+            graph_abi_version: graph_version,
+            nodes,
+            bindings,
+        })
     }
 
     /// Validate the fixed slot/arena contract before a Task enters the
@@ -388,7 +396,10 @@ fn validate_graph_bindings(
             if node.kind == CtiNodeKind::Fail {
                 continue;
             }
-            return Err(format!("CTI GRAPH v2 node {} has no execution binding", node.id));
+            return Err(format!(
+                "CTI GRAPH v2 node {} has no execution binding",
+                node.id
+            ));
         };
         for slot in [binding.input_slot, binding.output_slot] {
             if slot != CTI_NO_SLOT && slot as usize >= slot_count {
@@ -474,18 +485,20 @@ fn validate_graph_bindings(
             ));
         }
     }
-    if graph.bindings.keys().any(|id| !graph.nodes.contains_key(id)) {
+    if graph
+        .bindings
+        .keys()
+        .any(|id| !graph.nodes.contains_key(id))
+    {
         return Err("CTI GRAPH contains a binding for an unknown node".into());
     }
     Ok(())
 }
 
-fn read_slot_bytes(
-    slots: &SlotTable,
-    arena: &TaskArena,
-    index: u16,
-) -> Result<Vec<u8>, String> {
-    let slot = slots.get(index as usize).map_err(|error| error.to_string())?;
+fn read_slot_bytes(slots: &SlotTable, arena: &TaskArena, index: u16) -> Result<Vec<u8>, String> {
+    let slot = slots
+        .get(index as usize)
+        .map_err(|error| error.to_string())?;
     let reference = slot
         .arena_ref()
         .ok_or_else(|| format!("CTI input Slot {index} is not arena-backed"))?;
@@ -663,11 +676,9 @@ impl TaskExecution {
                         return Err(error);
                     }
                     let output = match self.graph.bindings.get(&id) {
-                        Some(binding) => read_slot_bytes(
-                            &self.slots,
-                            &self.arena,
-                            binding.input_slot,
-                        )?,
+                        Some(binding) => {
+                            read_slot_bytes(&self.slots, &self.arena, binding.input_slot)?
+                        }
                         None => self.output.clone(),
                     };
                     self.finish_node(id, TaskNodeState::Returned)?;
@@ -683,11 +694,9 @@ impl TaskExecution {
                 _kind => {
                     let input = match self.graph.bindings.get(&id) {
                         Some(binding) if binding.input_slot == CTI_NO_SLOT => Vec::new(),
-                        Some(binding) => read_slot_bytes(
-                            &self.slots,
-                            &self.arena,
-                            binding.input_slot,
-                        )?,
+                        Some(binding) => {
+                            read_slot_bytes(&self.slots, &self.arena, binding.input_slot)?
+                        }
                         None => self.output.clone(),
                     };
                     let result = dispatch(&node, &self.task, &input).and_then(|output| {
@@ -1859,8 +1868,7 @@ mod interruption_tests {
     #[test]
     fn legacy_graph_v1_is_not_admitted_to_production_dispatch() {
         let task = task_with_edges(None, None, None, CtiNodeKind::Return, false);
-        let execution =
-            TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
+        let execution = TaskExecution::new(task, b"input", Duration::from_secs(60)).unwrap();
         assert!(!execution.is_supported_wasm_graph());
     }
 
