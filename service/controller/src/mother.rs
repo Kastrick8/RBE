@@ -43,6 +43,12 @@ enum ServiceMotherRequest {
         oid: u16,
         args: Vec<Value>,
     },
+    QuickDb {
+        token: String,
+        service: String,
+        operation: String,
+        args: Vec<Value>,
+    },
     Event {
         token: String,
         service: String,
@@ -61,6 +67,7 @@ impl ServiceMotherRequest {
         match self {
             Self::Call { token, .. }
             | Self::CallOid { token, .. }
+            | Self::QuickDb { token, .. }
             | Self::Event { token, .. }
             | Self::Snapshot { token }
             | Self::Shutdown { token } => token,
@@ -162,6 +169,35 @@ impl ServiceMotherClient {
                 token: endpoint.token.to_string(),
                 service: service.to_string(),
                 oid,
+                args,
+            },
+        )
+        .await
+        .map_err(|error| ServiceCallError::Ipc {
+            service: service.to_string(),
+            message: format!("Service Mother IPC failed: {error}"),
+        })?;
+        map_value_response(service, response)
+    }
+
+    pub(crate) async fn quick_db_call(
+        &self,
+        service: &str,
+        operation: &str,
+        args: Vec<Value>,
+    ) -> Result<Value, ServiceCallError> {
+        let endpoint = self
+            .current()
+            .await
+            .ok_or_else(|| ServiceCallError::Unavailable {
+                service: service.to_string(),
+            })?;
+        let response = mother_rpc(
+            endpoint.address,
+            ServiceMotherRequest::QuickDb {
+                token: endpoint.token.to_string(),
+                service: service.to_string(),
+                operation: operation.to_string(),
                 args,
             },
         )
@@ -454,6 +490,12 @@ async fn handle_connection(
         },
         ServiceMotherRequest::CallOid { service, oid, args, .. } => {
             match manager.call_oid(&service, oid, args).await {
+                Ok(value) => ServiceMotherResponse::Value { value },
+                Err(error) => wire_service_error(error),
+            }
+        }
+        ServiceMotherRequest::QuickDb { service, operation, args, .. } => {
+            match manager.quick_db_call(&service, &operation, args).await {
                 Ok(value) => ServiceMotherResponse::Value { value },
                 Err(error) => wire_service_error(error),
             }
