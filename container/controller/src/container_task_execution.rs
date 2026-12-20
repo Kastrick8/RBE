@@ -1436,6 +1436,7 @@ impl TaskExecution {
         let mut work_nodes = BTreeSet::new();
         let mut fail_nodes = BTreeSet::new();
         let mut cleanup_scopes = BTreeSet::new();
+        let mut quickdb_scopes = BTreeSet::new();
         let mut referenced_capabilities = BTreeSet::new();
         let mut output_slots = BTreeSet::new();
         let mut return_node = None;
@@ -1454,7 +1455,10 @@ impl TaskExecution {
                     if (multi_input && binding.input_slot != CTI_NO_SLOT)
                         || (!multi_input && binding.input_slot == CTI_NO_SLOT)
                         || binding.output_slot == CTI_NO_SLOT
-                        || binding.cleanup_scope != CTI_NO_CLEANUP_SCOPE
+                        || (node.kind != CtiNodeKind::QuickDb
+                            && binding.cleanup_scope != CTI_NO_CLEANUP_SCOPE)
+                        || (node.kind == CtiNodeKind::QuickDb
+                            && binding.cleanup_scope == CTI_NO_CLEANUP_SCOPE)
                         || !output_slots.insert(binding.output_slot)
                     {
                         return false;
@@ -1496,6 +1500,7 @@ impl TaskExecution {
                                 CtiNodeKind::QuickDb => {
                                     capability.kind == CompiledCapabilityKind::Service
                                         && capability.operation.starts_with("quickdb-")
+                                        && binding.cleanup_scope != CTI_NO_CLEANUP_SCOPE
                                 }
                                 _ => false,
                             };
@@ -1503,6 +1508,9 @@ impl TaskExecution {
                                 return false;
                             }
                             referenced_capabilities.insert(binding.capability_slot);
+                            if node.kind == CtiNodeKind::QuickDb {
+                                quickdb_scopes.insert(binding.cleanup_scope);
+                            }
                         }
                         CtiNodeKind::Condition => {
                             if binding.artifact_index != CTI_NO_ARTIFACT
@@ -1591,6 +1599,9 @@ impl TaskExecution {
             }
         }
 
+        if quickdb_scopes != cleanup_scopes {
+            return false;
+        }
         let all_capabilities = self
             .capabilities
             .slots()
