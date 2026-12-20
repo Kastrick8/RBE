@@ -9,6 +9,7 @@ mod dashboard;
 mod environment_process;
 mod library_worker_mode;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
@@ -20,7 +21,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use container_controller::{
-    artifact_sha256_matches, CapabilityBroker, CompiledTaskGraph, ContainerTaskLoadError,
+    artifact_sha256_matches, CapabilityBroker, CompiledCapabilityKind, CompiledCapabilitySlot,
+    CompiledTaskGraph, ContainerTaskLoadError,
     ContainerTaskLoader, EnvironmentId, EnvironmentProfile, EnvironmentRegistry,
     ExecutionProvenance, LoadedTaskImage, Runtime, RuntimeConfig, RuntimeImageTaskRegistry,
     TaskExecution, TaskExecutionProfileStore, TaskExecutionSample, TaskProfileKey, WorkCost,
@@ -28,9 +30,11 @@ use container_controller::{
 use container_execute::{CapabilityHost, ExecutionLimits, WasmExecutor};
 use container_ipc::{
     decode_request, read_frame, read_worker_capability_result, read_worker_input, write_frame,
+    CapabilityGrant, CapabilityKind,
     write_worker_capability_call, write_worker_result, Request, Response, WorkerCapabilityCall,
     WorkerCapabilityResult, WorkerResultFrame, CAPABILITY_ABI_VERSION, MAX_ARTIFACT_BYTES,
-    MAX_AWAIT_RESULT_MS, MAX_EXECUTION_INPUT_BYTES, MAX_EXECUTION_OUTPUT_BYTES, PROTOCOL_VERSION,
+    MAX_AWAIT_RESULT_MS, MAX_CAPABILITY_GRANTS_PER_MANIFEST, MAX_CAPABILITY_PAYLOAD_BYTES,
+    MAX_EXECUTION_INPUT_BYTES, MAX_EXECUTION_OUTPUT_BYTES, PROTOCOL_VERSION,
 };
 use resource_limits::ResourceLimits;
 use sandbox_primitives::{install_restricted_seccomp, set_no_new_privileges, SandboxPolicy};
@@ -757,6 +761,59 @@ fn resolve_container_task(
 /// Admit the conservative compiler-emitted single-WASM Task through the
 /// existing isolated Environment/Swamp worker lifecycle. No CTI-declared
 /// capability becomes trusted merely because it appeared in a .bin.
+
+/// Convert the compiler-owned CTI capability table into the exact manifest
+/// consumed by the existing Controller broker. This grants only logical
+/// operations declared by RELC; the worker still has to pass broker
+/// authorization for every individual host call.
+fn lower_cti_capability_grants(
+    slots: &[CompiledCapabilitySlot],
+) -> Result<Vec<CapabilityGrant>, String> {
+    let mut grouped = BTreeMap::<(i32, String), BTreeSet<String>>::new();
+    for slot in slots {
+        let (kind, target) = match slot.kind {
+            CompiledCapabilityKind::PublicHttp => {
+                (CapabilityKind::Network, "public-http".to_string())
+            }
+            CompiledCapabilityKind::Storage => {
+                (CapabilityKind::Storage, format!("storage:{}", slot.owner))
+            }
+            CompiledCapabilityKind::Video => {
+                (CapabilityKind::Video, format!("module:{}", slot.owner))
+            }
+            CompiledCapabilityKind::Service => {
+                (CapabilityKind::Service, format!("service:{}", slot.owner))
+            }
+        };
+        grouped
+            .entry((kind.abi_code(), target))
+            .or_default()
+            .insert(slot.operation.clone());
+    }
+    if grouped.len() > MAX_CAPABILITY_GRANTS_PER_MANIFEST {
+        return Err(format!(
+            "CTI requires {} capability grants; Controller permits at most {}",
+            grouped.len(),
+            MAX_CAPABILITY_GRANTS_PER_MANIFEST
+        ));
+    }
+
+    grouped
+        .into_iter()
+        .map(|((kind_code, target), operations)| {
+            let kind = CapabilityKind::from_abi_code(kind_code)
+                .ok_or_else(|| format!("CTI lowered unknown capability kind {kind_code}"))?;
+            Ok(CapabilityGrant {
+                kind,
+                target,
+                operations: operations.into_iter().collect(),
+                max_request_bytes: MAX_CAPABILITY_PAYLOAD_BYTES as u64,
+                max_response_bytes: MAX_CAPABILITY_PAYLOAD_BYTES as u64,
+            })
+        })
+        .collect()
+}
+
 fn submit_compiled_task(
     task: Arc<LoadedTaskImage>,
     request: &container_ipc::ExecuteTaskRequest,
@@ -767,12 +824,8 @@ fn submit_compiled_task(
     let mut compiled =
         TaskExecution::new(Arc::clone(&task), &request.input, Duration::from_secs(60))
             .map_err(fail)?;
-    if !compiled.capability_slots().is_empty() {
-        return Err((
-            "TASK_CAPABILITY_UNSUPPORTED",
-            "CTI requires privileged capability nodes; Controller will not bypass authority".into(),
-        ));
-    }
+    let grants = lower_cti_capability_grants(compiled.capability_slots())
+        .map_err(|message| ("TASK_CAPABILITY_INVALID", message))?;
     if !compiled.is_supported_wasm_graph() {
         return Err((
             "TASK_NODE_UNSUPPORTED",
@@ -819,7 +872,7 @@ fn submit_compiled_task(
                 source_id: source_id.clone(),
                 capability_abi: CAPABILITY_ABI_VERSION,
                 environment: exact_environment.clone(),
-                grants: Vec::new(),
+                grants,
             },
             generation,
         )
@@ -2092,6 +2145,48 @@ mod execute_task_phase4_tests {
 #[cfg(test)]
 mod cti_graph_execution_tests {
     use super::*;
+
+
+    #[test]
+    fn cti_capability_slots_lower_to_exact_grouped_controller_grants() {
+        let slots = vec![
+            CompiledCapabilitySlot {
+                slot: 0,
+                kind: CompiledCapabilityKind::Service,
+                owner: "auth".into(),
+                operation: "login".into(),
+                sources: vec!["service:gateway".into()],
+            },
+            CompiledCapabilitySlot {
+                slot: 1,
+                kind: CompiledCapabilityKind::Service,
+                owner: "auth".into(),
+                operation: "logout".into(),
+                sources: vec!["service:gateway".into()],
+            },
+            CompiledCapabilitySlot {
+                slot: 2,
+                kind: CompiledCapabilityKind::Storage,
+                owner: "users".into(),
+                operation: "read".into(),
+                sources: vec!["service:gateway".into()],
+            },
+        ];
+        let grants = lower_cti_capability_grants(&slots).unwrap();
+        assert_eq!(grants.len(), 2);
+        let service = grants
+            .iter()
+            .find(|grant| grant.kind == CapabilityKind::Service)
+            .unwrap();
+        assert_eq!(service.target, "service:auth");
+        assert_eq!(service.operations, vec!["login", "logout"]);
+        let storage = grants
+            .iter()
+            .find(|grant| grant.kind == CapabilityKind::Storage)
+            .unwrap();
+        assert_eq!(storage.target, "storage:users");
+        assert_eq!(storage.operations, vec!["read"]);
+    }
 
     #[test]
     fn graph_result_wait_handles_pending_and_completed_states() {
