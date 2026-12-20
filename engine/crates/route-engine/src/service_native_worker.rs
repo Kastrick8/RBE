@@ -527,6 +527,10 @@ impl ServiceExecutor for NativeServiceExecutor {
         })
     }
 
+    fn call_oid<'a>(&'a self, oid: u16, args: Vec<Value>) -> ServiceExecutionFuture<'a> {
+        Box::pin(async move { NativeServiceExecutor::call_oid(self, oid, args) })
+    }
+
     fn lifecycle<'a>(
         &'a self,
         phase: ServiceLifecycle,
