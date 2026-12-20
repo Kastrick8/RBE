@@ -1149,18 +1149,18 @@ class Route { get(req) { return response.json(package_registry.npmMetadata("mail
         );
         assert_eq!(u16::from_be_bytes([capabilities.data[8], capabilities.data[9]]), 4);
         let mut cursor = 10;
-        let owner_length =
-            u16::from_be_bytes([capabilities.data[cursor], capabilities.data[cursor + 1]]) as usize;
-        cursor += 2;
+        let owner_length = u32::from_be_bytes(
+            capabilities.data[cursor..cursor + 4].try_into().unwrap(),
+        ) as usize;
+        cursor += 4;
         let owner = std::str::from_utf8(&capabilities.data[cursor..cursor + owner_length]).unwrap();
         cursor += owner_length;
-        let operation_length =
-            u16::from_be_bytes([capabilities.data[cursor], capabilities.data[cursor + 1]]) as usize;
-        cursor += 2;
-        let operation = std::str::from_utf8(
-            &capabilities.data[cursor..cursor + operation_length],
-        )
-        .unwrap();
+        let operation_length = u32::from_be_bytes(
+            capabilities.data[cursor..cursor + 4].try_into().unwrap(),
+        ) as usize;
+        cursor += 4;
+        let operation =
+            std::str::from_utf8(&capabilities.data[cursor..cursor + operation_length]).unwrap();
         assert_eq!(owner, "ready");
         assert_eq!(operation, format!("oid-{expected_oid}"));
         assert!(compiled.container_tasks.all_oids_bound());
