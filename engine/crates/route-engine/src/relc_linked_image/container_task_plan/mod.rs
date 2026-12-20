@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use engine_core::{CtiNodeKind, TaskEventDictionary, CONTAINER_CAPABILITY_ABI_VERSION};
+use container_ipc::container_task_image::CtiNodeBinding;
 
 use crate::oid_link::LinkedRelSymbolSpec;
 use crate::relc::PhysicalRelSource;
@@ -40,6 +41,7 @@ pub struct ContainerTaskOidRequest {
 pub struct ContainerTaskNode {
     pub id: u32,
     pub kind: CtiNodeKind,
+    pub binding: Option<CtiNodeBinding>,
     pub dependencies: BTreeSet<u32>,
     pub success_edge: Option<u32>,
     pub failure_edge: Option<u32>,
@@ -65,6 +67,7 @@ impl ContainerTaskGraph {
                 ContainerTaskNode {
                     id: 0,
                     kind: CtiNodeKind::WasmBlock,
+                    binding: Some(CtiNodeBinding::wasm(0, 0, 1)),
                     dependencies: BTreeSet::new(),
                     success_edge: Some(1),
                     failure_edge: Some(2),
@@ -74,6 +77,7 @@ impl ContainerTaskGraph {
                 ContainerTaskNode {
                     id: 1,
                     kind: CtiNodeKind::Return,
+                    binding: Some(CtiNodeBinding::return_from(1)),
                     dependencies: BTreeSet::from([0]),
                     success_edge: None,
                     failure_edge: None,
@@ -83,6 +87,7 @@ impl ContainerTaskGraph {
                 ContainerTaskNode {
                     id: 2,
                     kind: CtiNodeKind::Fail,
+                    binding: None,
                     dependencies: BTreeSet::new(),
                     success_edge: None,
                     failure_edge: None,
