@@ -422,8 +422,14 @@ async fn dispatch(
             Ok(value) => ok(value),
             Err(error) => execution_error_response(error, false),
         },
-        ServiceRequest::QuickDb { operation, args, .. } => {
-            match executor.quick_db_call(&operation, args).await {
+        ServiceRequest::QuickDb { scope_id, operation, args, .. } => {
+            match executor.quick_db_call(scope_id, &operation, args).await {
+                Ok(value) => ok(value),
+                Err(error) => execution_error_response(error, false),
+            }
+        }
+        ServiceRequest::CleanupScope { scope_id, .. } => {
+            match executor.cleanup_scope(scope_id).await {
                 Ok(value) => ok(value),
                 Err(error) => execution_error_response(error, false),
             }
@@ -454,6 +460,7 @@ fn request_token(request: &ServiceRequest) -> &str {
         | ServiceRequest::Call { token, .. }
         | ServiceRequest::CallOid { token, .. }
         | ServiceRequest::QuickDb { token, .. }
+        | ServiceRequest::CleanupScope { token, .. }
         | ServiceRequest::Event { token, .. }
         | ServiceRequest::MemoryGet { token, .. }
         | ServiceRequest::MemorySet { token, .. }
