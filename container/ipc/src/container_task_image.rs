@@ -863,6 +863,10 @@ impl CtiNodeBinding {
         Self::service_capability(capability_slot, input_slot, output_slot)
     }
 
+    pub const fn condition(input_slot: u16, output_slot: u16) -> Self {
+        Self::quick_db(input_slot, output_slot)
+    }
+
     pub const fn cleanup(
         cleanup_scope: u32,
         input_slot: u16,
