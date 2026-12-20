@@ -200,9 +200,7 @@ impl ServiceHostCapabilities {
             .collect::<String>();
         let mut scoped_args = args.to_vec();
         if let Some(Value::String(name)) = args.first() {
-            scoped_args[0] = Value::String(format!(
-                "__cti_{execution_tag}_{scope_id}_{name}"
-            ));
+            scoped_args[0] = Value::String(format!("__cti_{execution_tag}_{scope_id}_{name}"));
         }
         let value = self.call_quick_db(None, function, &scoped_args)?;
         if matches!(function, "create" | "load" | "rebuild") {
@@ -218,11 +216,7 @@ impl ServiceHostCapabilities {
         Ok(value)
     }
 
-    fn cleanup_scope(
-        &self,
-        execution_id: &str,
-        scope_id: u32,
-    ) -> Result<(), ModuleEvalError> {
+    fn cleanup_scope(&self, execution_id: &str, scope_id: u32) -> Result<(), ModuleEvalError> {
         let names = self
             .quick_db_scopes
             .lock()
@@ -230,9 +224,7 @@ impl ServiceHostCapabilities {
             .remove(&(execution_id.to_string(), scope_id))
             .unwrap_or_default();
         for name in names {
-            self.quick_db
-                .drop_filter(&name)
-                .map_err(quick_db_error)?;
+            self.quick_db.drop_filter(&name).map_err(quick_db_error)?;
         }
         Ok(())
     }
