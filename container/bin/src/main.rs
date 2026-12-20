@@ -1010,7 +1010,8 @@ fn submit_compiled_task(
                         }
                         container_ipc::CtiNodeKind::CapabilityCall
                         | container_ipc::CtiNodeKind::ServiceCall
-                        | container_ipc::CtiNodeKind::QuickDb => {
+                        | container_ipc::CtiNodeKind::QuickDb
+                        | container_ipc::CtiNodeKind::Cleanup => {
                             let binding = graph_bindings.get(&node.id).ok_or_else(|| {
                                 format!("CTI capability node {} has no binding", node.id)
                             })?;
