@@ -502,6 +502,29 @@ mod tests {
     }
 
     #[test]
+    fn parameterized_public_service_export_stays_evaluator_backed() {
+        let target = OidTarget::current();
+        let export = symbol(LinkedRelKind::ServiceExport);
+        let function = FunctionDef {
+            name: "is_enabled".into(),
+            params: vec!["enabled".into()],
+            body: vec![Statement::Return(Expr::Ident("enabled".into()))],
+        };
+        let lowering = lower_linked_rel_function_with_signatures(
+            &export,
+            &function,
+            &target,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let NativeRelLowering::EvaluatorFallback { reason } = lowering else {
+            panic!("parameterized public Service export must not be emitted without a pinned call arity");
+        };
+        assert!(reason.contains("private Boolean helper parameter"));
+    }
+
+    #[test]
     fn private_boolean_helper_returns_its_boolean_argument() {
         let target = OidTarget::current();
         let helper = LinkedRelSymbolSpec {
