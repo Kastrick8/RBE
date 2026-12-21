@@ -636,7 +636,7 @@ impl NativeExecutableImage {
             Some(argument) => {
                 let function: unsafe extern "C" fn(u64) -> u64 =
                     unsafe { std::mem::transmute(address) };
-                unsafe { function(u64::from(argument)) }
+                unsafe { function(if argument { 1 } else { 0 }) }
             }
             None => {
                 let function: unsafe extern "C" fn() -> u64 =
