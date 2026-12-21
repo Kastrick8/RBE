@@ -233,7 +233,10 @@ impl ServiceHostCapabilities {
                 let mut registry = self.quick_db_scopes.lock().map_err(|_| {
                     eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned")
                 })?;
-                if let Some(scope) = registry.scopes.get_mut(&(execution_id.to_string(), scope_id)) {
+                if let Some(scope) = registry
+                    .scopes
+                    .get_mut(&(execution_id.to_string(), scope_id))
+                {
                     scope.names.insert(name.clone());
                 }
             }
