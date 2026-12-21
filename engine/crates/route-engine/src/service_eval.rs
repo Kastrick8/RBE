@@ -268,6 +268,12 @@ impl ServiceHostCapabilities {
         const MODULE: &str = "quickDB";
         self.ensure_initialized()?;
         if !allow_internal_names {
+            if scope.is_some_and(|scope| scope.starts_with("__cti_internal_")) {
+                return Err(eval_error(
+                    "SVC4215",
+                    "QuickDB class names using the reserved CTI namespace are unavailable to Service code",
+                ));
+            }
             let class_bound = scope.is_some_and(|scope| self.quick_db_classes.contains(scope));
             let explicit_name = match function {
                 "create" | "drop" | "dropFilter" | "drop_filter" => true,
