@@ -431,23 +431,26 @@ impl NativeServiceExecutor {
     /// The current machine-code ABI remains zero-argument Boolean; unsupported
     /// argument shapes fail before entering executable memory.
     pub fn call_oid(&self, oid: u16, args: Vec<Value>) -> Result<Value, ServiceExecutionError> {
-        if !args.is_empty() {
-            return Err(ServiceExecutionError::new(
-                "SVC4100",
-                format!(
-                    "native OID {oid} uses the zero-argument ABI, received {} argument(s)",
-                    args.len()
-                ),
-            ));
-        }
         let entry = self.bootstrap.export_by_oid(oid).ok_or_else(|| {
             ServiceExecutionError::new(
                 "SVC4101",
                 format!("unknown native Service export OID {oid}"),
             )
         })?;
-        self.image
-            .call_bool(entry.entry_offset)
+        let result = match args.as_slice() {
+            [] => self.image.call_bool(entry.entry_offset),
+            [Value::Bool(argument)] => self.image.call_bool_arg(entry.entry_offset, *argument),
+            _ => {
+                return Err(ServiceExecutionError::new(
+                    "SVC4100",
+                    format!(
+                        "native OID {oid} supports zero arguments or one Boolean argument, received {} argument(s) or an unsupported type",
+                        args.len()
+                    ),
+                ))
+            }
+        };
+        result
             .map(Value::Bool)
             .map_err(|error| ServiceExecutionError::new("SVC4100", error.to_string()))
     }
@@ -496,43 +499,40 @@ impl NativeServiceExecutor {
                     node.kind
                 ));
             }
-            if !node_input.is_empty() {
-                return Err("native Service CTI entry uses the zero-argument ABI".into());
-            }
             let oid = entry_oids
                 .get(&node.id)
                 .copied()
                 .ok_or_else(|| format!("native Service CTI node {} has no entry OID", node.id))?;
+            let args = if node_input.is_empty() {
+                Vec::new()
+            } else {
+                serde_json::from_slice::<Vec<Value>>(node_input).map_err(|error| {
+                    format!("native Service CTI input must be a JSON argument array: {error}")
+                })?
+            };
             let value = self
-                .call_oid(oid, Vec::new())
+                .call_oid(oid, args)
                 .map_err(|error| format!("{}: {}", error.code, error.message))?;
             serde_json::to_vec(&value)
                 .map_err(|error| format!("serialize native Service CTI result: {error}"))
         })
     }
 
-    fn call_export(&self, function: &str) -> Result<Value, ServiceExecutionError> {
+    fn call_export(
+        &self,
+        function: &str,
+        args: Vec<Value>,
+    ) -> Result<Value, ServiceExecutionError> {
         let entry = self.bootstrap.export(function).ok_or_else(|| {
             ServiceExecutionError::new("SVC4101", format!("unknown native export {function:?}"))
         })?;
-        self.call_oid(entry.oid, Vec::new())
+        self.call_oid(entry.oid, args)
     }
 }
 
 impl ServiceExecutor for NativeServiceExecutor {
     fn call<'a>(&'a self, function: &'a str, args: Vec<Value>) -> ServiceExecutionFuture<'a> {
-        Box::pin(async move {
-            if !args.is_empty() {
-                return Err(ServiceExecutionError::new(
-                    "SVC4100",
-                    format!(
-                        "native export {function:?} uses the zero-argument ABI, received {} argument(s)",
-                        args.len()
-                    ),
-                ));
-            }
-            self.call_export(function)
-        })
+        Box::pin(async move { self.call_export(function, args) })
     }
 
     fn call_oid<'a>(&'a self, oid: u16, args: Vec<Value>) -> ServiceExecutionFuture<'a> {
@@ -609,6 +609,22 @@ impl NativeExecutableImage {
     }
 
     fn call_bool(&self, offset: usize) -> Result<bool, NativeServiceExecutorError> {
+        self.call_bool_with(offset, None)
+    }
+
+    fn call_bool_arg(
+        &self,
+        offset: usize,
+        argument: bool,
+    ) -> Result<bool, NativeServiceExecutorError> {
+        self.call_bool_with(offset, Some(argument))
+    }
+
+    fn call_bool_with(
+        &self,
+        offset: usize,
+        argument: Option<bool>,
+    ) -> Result<bool, NativeServiceExecutorError> {
         if offset >= self.len {
             return Err(executor_invalid(format!(
                 "native Service entry offset {offset} is outside executable image length {}",
@@ -616,8 +632,18 @@ impl NativeExecutableImage {
             )));
         }
         let address = unsafe { self.ptr.add(offset) }.cast_const();
-        let function: unsafe extern "C" fn() -> u64 = unsafe { std::mem::transmute(address) };
-        let value = unsafe { function() };
+        let value = match argument {
+            Some(argument) => {
+                let function: unsafe extern "C" fn(u64) -> u64 =
+                    unsafe { std::mem::transmute(address) };
+                unsafe { function(u64::from(argument)) }
+            }
+            None => {
+                let function: unsafe extern "C" fn() -> u64 =
+                    unsafe { std::mem::transmute(address) };
+                unsafe { function() }
+            }
+        };
         match value {
             0 => Ok(false),
             1 => Ok(true),
@@ -1525,7 +1551,8 @@ mod tests {
             assembly_hash: "b".repeat(64),
             target_fingerprint: OidTarget::current().label(),
             bin_path: PathBuf::from("test.bin"),
-            payload: vec![0xB8, 1, 0, 0, 0, 0xC3],
+            payload: crate::service_oid::lower_native_bool_argument_return(&OidTarget::current())
+                .expect("native Boolean argument lowering"),
             exports: BTreeMap::from([(
                 "run".into(),
                 VerifiedNativeServiceWorkerEntry {
@@ -1549,8 +1576,23 @@ mod tests {
             Value::Bool(true)
         );
         assert!(executor.call_oid(REL_OID_START + 1, Vec::new()).is_err());
+        assert_eq!(
+            executor
+                .call_oid(REL_OID_START, vec![Value::Bool(true)])
+                .unwrap(),
+            Value::Bool(true)
+        );
+        assert_eq!(
+            executor
+                .call_oid(REL_OID_START, vec![Value::Bool(false)])
+                .unwrap(),
+            Value::Bool(false)
+        );
         assert!(executor
-            .call_oid(REL_OID_START, vec![Value::Bool(true)])
+            .call_oid(REL_OID_START, vec![Value::String("true".into())])
+            .is_err());
+        assert!(executor
+            .call_oid(REL_OID_START, vec![Value::Bool(true), Value::Bool(false)])
             .is_err());
     }
 
