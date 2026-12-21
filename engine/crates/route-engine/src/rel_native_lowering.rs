@@ -96,20 +96,13 @@ pub fn lower_linked_rel_function_with_signatures(
 
     let (mut optimized, _) = optimize_function(function);
     let returns_boolean_parameter = function.params.len() == 1
-        && matches!(
-            symbol.kind,
-            LinkedRelKind::Function | LinkedRelKind::ServiceExport
-        )
+        && symbol.kind == LinkedRelKind::Function
         && matches!(
             optimized.body.as_slice(),
             [Statement::Return(Expr::Ident(name))] if name == &function.params[0]
         );
     if !function.params.is_empty() {
-        if !matches!(
-            symbol.kind,
-            LinkedRelKind::Function | LinkedRelKind::ServiceExport
-        ) || function.params.len() != 1
-        {
+        if symbol.kind != LinkedRelKind::Function || function.params.len() != 1 {
             return Ok(fallback(
                 "native callable supports only one private Boolean helper parameter",
             ));
@@ -506,38 +499,6 @@ mod tests {
             u32::from_le_bytes(fragment.machine_code[4..8].try_into().unwrap()),
             0x9400_0000
         );
-    }
-
-    #[test]
-    fn public_service_export_can_return_one_boolean_argument() {
-        let target = OidTarget::current();
-        let export = symbol(LinkedRelKind::ServiceExport);
-        let function = FunctionDef {
-            name: "is_enabled".into(),
-            params: vec!["enabled".into()],
-            body: vec![Statement::Return(Expr::Ident("enabled".into()))],
-        };
-        let lowering = lower_linked_rel_function_with_signatures(
-            &export,
-            &function,
-            &target,
-            &BTreeMap::new(),
-            &BTreeMap::new(),
-        )
-        .unwrap();
-        let NativeRelLowering::Native(fragment) = lowering else {
-            panic!("Boolean Service export argument should lower natively");
-        };
-        match target.arch.as_str() {
-            "x86_64" if target.os == "windows" => {
-                assert_eq!(fragment.machine_code, vec![0x89, 0xC8, 0xC3]);
-            }
-            "x86_64" => assert_eq!(fragment.machine_code, vec![0x89, 0xF8, 0xC3]),
-            "aarch64" => {
-                assert_eq!(fragment.machine_code, 0xD65F_03C0u32.to_le_bytes());
-            }
-            other => panic!("unexpected test architecture {other}"),
-        }
     }
 
     #[test]
