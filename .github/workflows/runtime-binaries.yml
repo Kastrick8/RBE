@@ -62,9 +62,9 @@ jobs:
             target: x86_64-pc-windows-msvc
           - os: macos-15-intel
             target: x86_64-apple-darwin
-          # Cross-compile the Apple Silicon snapshot from the supported
-          # macOS Intel image; the macos-14 runner is repeatedly cancelled.
-          - os: macos-15-intel
+          # Snapshot verification executes the target backend, so Apple
+          # Silicon must be built and verified on an ARM64 macOS runner.
+          - os: macos-15
             target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
