@@ -62,6 +62,7 @@ Tests cover:
 - x86_64 and AArch64 BL/CALL patching in the Service assembler;
 - execution of assembled caller-to-callee payloads through the native worker on the matching host architecture;
 - canonical Boolean result validation;
+- parameterized public Service exports remain evaluator-backed until exact argument arity is carried in the verified worker bootstrap;
 - rejection of stale linked-binding OIDs and identity digests before record materialization;
 - OID generation overflow rejection without partial ownership mutation;
 - native worker rejection of zero-generation and unaligned AArch64 entry bindings.
