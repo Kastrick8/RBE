@@ -1,6 +1,6 @@
 # Native Service lowering and relocation boundary
 
-Status: implemented narrow zero-argument Boolean native calls on x86_64 and AArch64 Unix. Unsupported semantics remain evaluator-backed.
+Status: implemented zero-argument and single-Boolean-argument Boolean native Service exports on supported x86_64 and AArch64 targets. Unsupported semantics remain evaluator-backed.
 
 ## Current executable subset
 
