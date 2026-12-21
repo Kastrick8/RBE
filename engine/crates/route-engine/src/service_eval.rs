@@ -272,10 +272,9 @@ impl ServiceHostCapabilities {
             let explicit_name = match function {
                 "create" | "drop" | "dropFilter" | "drop_filter" => true,
                 "len" => false,
-                "add" | "addMany" | "add_many" | "load" | "rebuild"
-                | "mightContain" | "might_contain" | "mightHave" | "might_have"
-                | "definitelyMissing" | "definitely_missing" | "missing"
-                | "remove" | "removeKnown" | "remove_known" => {
+                "add" | "addMany" | "add_many" | "load" | "rebuild" | "mightContain"
+                | "might_contain" | "mightHave" | "might_have" | "definitelyMissing"
+                | "definitely_missing" | "missing" | "remove" | "removeKnown" | "remove_known" => {
                     !class_bound || args.len() == 2
                 }
                 "seal" | "isReady" | "is_ready" | "clear" | "stats" => {
