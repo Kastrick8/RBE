@@ -20,8 +20,19 @@ use crate::module_eval::{
 use crate::module_runtime::ModuleProgram;
 use crate::runtime_env::RuntimeEnv;
 
-type QuickDbScopeMap = BTreeMap<(String, u32), BTreeSet<String>>;
-type SharedQuickDbScopes = Arc<Mutex<QuickDbScopeMap>>;
+#[derive(Default)]
+struct QuickDbScope {
+    namespace: u64,
+    names: BTreeSet<String>,
+}
+
+#[derive(Default)]
+struct QuickDbScopeRegistry {
+    next_namespace: u64,
+    scopes: BTreeMap<(String, u32), QuickDbScope>,
+}
+
+type SharedQuickDbScopes = Arc<Mutex<QuickDbScopeRegistry>>;
 
 #[path = "quickdb.rs"]
 mod quickdb;
@@ -69,7 +80,7 @@ impl ServiceHostCapabilities {
             quick_db,
             quick_db_classes,
             quick_db_init_errors,
-            quick_db_scopes: Arc::new(Mutex::new(BTreeMap::new())),
+            quick_db_scopes: Arc::new(Mutex::new(QuickDbScopeRegistry::default())),
             runtime_env,
         }
     }
@@ -190,30 +201,41 @@ impl ServiceHostCapabilities {
         function: &str,
         args: &[Value],
     ) -> Result<Value, ModuleEvalError> {
-        let execution_tag = execution_id
-            .chars()
-            .map(|character| {
-                if character.is_ascii_alphanumeric() {
-                    character
-                } else {
-                    '_'
-                }
-            })
-            .take(64)
-            .collect::<String>();
         let mut scoped_args = args.to_vec();
         if let Some(Value::String(name)) = args.first() {
-            scoped_args[0] = Value::String(format!("__cti_{execution_tag}_{scope_id}_{name}"));
+            let key = (execution_id.to_string(), scope_id);
+            let namespace = {
+                let mut registry = self.quick_db_scopes.lock().map_err(|_| {
+                    eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned")
+                })?;
+                if let Some(scope) = registry.scopes.get(&key) {
+                    scope.namespace
+                } else {
+                    let namespace = registry.next_namespace;
+                    registry.next_namespace = registry.next_namespace.checked_add(1).ok_or_else(
+                        || eval_error("SVC4215", "QuickDB cleanup namespace space exhausted"),
+                    )?;
+                    registry.scopes.insert(
+                        key.clone(),
+                        QuickDbScope {
+                            namespace,
+                            names: BTreeSet::new(),
+                        },
+                    );
+                    namespace
+                }
+            };
+            scoped_args[0] = Value::String(format!("__cti_internal_{namespace}_{name}"));
         }
         let value = self.call_quick_db(None, function, &scoped_args)?;
         if matches!(function, "create" | "load" | "rebuild") {
             if let Some(Value::String(name)) = scoped_args.first() {
-                self.quick_db_scopes
-                    .lock()
-                    .map_err(|_| eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned"))?
-                    .entry((execution_id.to_string(), scope_id))
-                    .or_default()
-                    .insert(name.clone());
+                let mut registry = self.quick_db_scopes.lock().map_err(|_| {
+                    eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned")
+                })?;
+                if let Some(scope) = registry.scopes.get_mut(&(execution_id.to_string(), scope_id)) {
+                    scope.names.insert(name.clone());
+                }
             }
         }
         Ok(value)
@@ -224,7 +246,9 @@ impl ServiceHostCapabilities {
             .quick_db_scopes
             .lock()
             .map_err(|_| eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned"))?
+            .scopes
             .remove(&(execution_id.to_string(), scope_id))
+            .map(|scope| scope.names)
             .unwrap_or_default();
         for name in names {
             self.quick_db.drop_filter(&name).map_err(quick_db_error)?;
@@ -1027,16 +1051,16 @@ mod tests {
             .and_then(|_| call(execution_id, "seal", vec![serde_json::json!("users")]))
         };
 
-        create("cti-test-1", "kate").expect("first QuickDB scope setup failed");
-        create("cti-test-2", "other").expect("second QuickDB scope setup failed");
+        create("graph-run-1", "kate").expect("first QuickDB scope setup failed");
+        create("graph_run_1", "other").expect("second QuickDB scope setup failed");
         let first_result = call(
-            "cti-test-1",
+            "graph-run-1",
             "mightContain",
             vec![serde_json::json!("users"), serde_json::json!("kate")],
         )
         .expect("first Service-local QuickDB lookup failed");
         let second_result = call(
-            "cti-test-2",
+            "graph_run_1",
             "mightContain",
             vec![serde_json::json!("users"), serde_json::json!("other")],
         )
@@ -1044,24 +1068,24 @@ mod tests {
         assert_eq!(first_result, serde_json::json!(true));
         assert_eq!(second_result, serde_json::json!(true));
 
-        block_on_ready(ServiceExecutor::cleanup_scope(&executor, "cti-test-1", 1))
+        block_on_ready(ServiceExecutor::cleanup_scope(&executor, "graph-run-1", 1))
             .expect("first QuickDB cleanup scope failed");
         assert!(call(
-            "cti-test-1",
+            "graph-run-1",
             "mightContain",
             vec![serde_json::json!("users"), serde_json::json!("kate")],
         )
         .is_err());
         assert_eq!(
             call(
-                "cti-test-2",
+                "graph_run_1",
                 "mightContain",
                 vec![serde_json::json!("users"), serde_json::json!("other")],
             )
             .expect("second execution must survive first scope cleanup"),
             serde_json::json!(true)
         );
-        block_on_ready(ServiceExecutor::cleanup_scope(&executor, "cti-test-2", 1))
+        block_on_ready(ServiceExecutor::cleanup_scope(&executor, "graph_run_1", 1))
             .expect("second QuickDB cleanup scope failed");
     }
 
