@@ -205,16 +205,18 @@ impl ServiceHostCapabilities {
         if let Some(Value::String(name)) = args.first() {
             let key = (execution_id.to_string(), scope_id);
             let namespace = {
-                let mut registry = self.quick_db_scopes.lock().map_err(|_| {
-                    eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned")
-                })?;
+                let mut registry = self
+                    .quick_db_scopes
+                    .lock()
+                    .map_err(|_| eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned"))?;
                 if let Some(scope) = registry.scopes.get(&key) {
                     scope.namespace
                 } else {
                     let namespace = registry.next_namespace;
-                    registry.next_namespace = registry.next_namespace.checked_add(1).ok_or_else(
-                        || eval_error("SVC4215", "QuickDB cleanup namespace space exhausted"),
-                    )?;
+                    registry.next_namespace =
+                        registry.next_namespace.checked_add(1).ok_or_else(|| {
+                            eval_error("SVC4215", "QuickDB cleanup namespace space exhausted")
+                        })?;
                     registry.scopes.insert(
                         key.clone(),
                         QuickDbScope {
