@@ -232,9 +232,10 @@ impl ServiceHostCapabilities {
         let value = self.call_quick_db(None, function, &scoped_args)?;
         if matches!(function, "create" | "load" | "rebuild") {
             if let Some(Value::String(name)) = scoped_args.first() {
-                let mut registry = self.quick_db_scopes.lock().map_err(|_| {
-                    eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned")
-                })?;
+                let mut registry = self
+                    .quick_db_scopes
+                    .lock()
+                    .map_err(|_| eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned"))?;
                 if let Some(scope) = registry
                     .scopes
                     .get_mut(&(execution_id.to_string(), scope_id))
