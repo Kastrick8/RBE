@@ -394,8 +394,8 @@ impl std::error::Error for NativeServiceWorkerBootstrapError {}
 /// Native Service executor for the exact Phase-2 ABI currently emitted by RELC.
 ///
 /// Construction consumes only a verified bootstrap and maps its immutable payload
-/// W->X. Public calls are zero-argument Boolean leaves; any other ABI shape fails
-/// closed so unsupported Services stay on the evaluator fallback path.
+/// W->X. Public calls are zero-argument or one-Boolean-argument leaves; any other
+/// ABI shape fails closed so unsupported Services stay on the evaluator fallback path.
 #[derive(Debug)]
 pub struct NativeServiceExecutor {
     bootstrap: VerifiedNativeServiceWorkerBootstrap,
@@ -428,8 +428,8 @@ impl NativeServiceExecutor {
 
     /// Invoke a public native Service export through its stable OID binding.
     /// This is the entry point used by OID-based CTI ServiceCall adapters.
-    /// The current machine-code ABI remains zero-argument Boolean; unsupported
-    /// argument shapes fail before entering executable memory.
+    /// The machine-code ABI accepts zero arguments or one Boolean argument;
+    /// unsupported argument shapes fail before entering executable memory.
     pub fn call_oid(&self, oid: u16, args: Vec<Value>) -> Result<Value, ServiceExecutionError> {
         let entry = self.bootstrap.export_by_oid(oid).ok_or_else(|| {
             ServiceExecutionError::new(
@@ -460,7 +460,7 @@ impl NativeServiceExecutor {
     /// The Task must be pinned to this exact Runtime Image and Service SourceId.
     /// Its graph is validated before dispatch, and its numeric entry OID must
     /// resolve to a public export in this verified native bootstrap. The current
-    /// native ABI still accepts only zero arguments and returns a Boolean.
+    /// native ABI accepts zero arguments or one Boolean argument and returns a Boolean.
     pub fn execute_cti_task(
         &self,
         task: Arc<LoadedTaskImage>,
