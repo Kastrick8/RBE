@@ -204,61 +204,57 @@ impl ServiceHostCapabilities {
         let mut scoped_args = args.to_vec();
         if let Some(Value::String(name)) = args.first() {
             let key = (execution_id.to_string(), scope_id);
-            let namespace = {
-                let mut registry = self
-                    .quick_db_scopes
-                    .lock()
-                    .map_err(|_| eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned"))?;
-                if let Some(scope) = registry.scopes.get(&key) {
-                    scope.namespace
-                } else {
-                    let namespace = registry.next_namespace;
-                    registry.next_namespace =
-                        registry.next_namespace.checked_add(1).ok_or_else(|| {
-                            eval_error("SVC4215", "QuickDB cleanup namespace space exhausted")
-                        })?;
-                    registry.scopes.insert(
-                        key.clone(),
-                        QuickDbScope {
-                            namespace,
-                            names: BTreeSet::new(),
-                        },
-                    );
-                    namespace
-                }
+            // Keep ownership registration atomic with the QuickDB operation.
+            // Cleanup cannot pass this lock between create() and name tracking.
+            let mut registry = self
+                .quick_db_scopes
+                .lock()
+                .map_err(|_| eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned"))?;
+            let namespace = if let Some(scope) = registry.scopes.get(&key) {
+                scope.namespace
+            } else {
+                let namespace = registry.next_namespace;
+                registry.next_namespace =
+                    registry.next_namespace.checked_add(1).ok_or_else(|| {
+                        eval_error("SVC4215", "QuickDB cleanup namespace space exhausted")
+                    })?;
+                registry.scopes.insert(
+                    key.clone(),
+                    QuickDbScope {
+                        namespace,
+                        names: BTreeSet::new(),
+                    },
+                );
+                namespace
             };
-            scoped_args[0] = Value::String(format!("__cti_internal_{namespace}_{name}"));
-        }
-        let value = self.call_quick_db(None, function, &scoped_args)?;
-        if matches!(function, "create" | "load" | "rebuild") {
-            if let Some(Value::String(name)) = scoped_args.first() {
-                let mut registry = self
-                    .quick_db_scopes
-                    .lock()
-                    .map_err(|_| eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned"))?;
-                if let Some(scope) = registry
-                    .scopes
-                    .get_mut(&(execution_id.to_string(), scope_id))
-                {
-                    scope.names.insert(name.clone());
+            let internal_name = format!("__cti_internal_{namespace}_{name}");
+            scoped_args[0] = Value::String(internal_name.clone());
+            let value = self.call_quick_db(None, function, &scoped_args, true)?;
+            if matches!(function, "create" | "load" | "rebuild") {
+                if let Some(scope) = registry.scopes.get_mut(&key) {
+                    scope.names.insert(internal_name);
                 }
             }
+            return Ok(value);
         }
-        Ok(value)
+        self.call_quick_db(None, function, &scoped_args, true)
     }
 
     fn cleanup_scope(&self, execution_id: &str, scope_id: u32) -> Result<(), ModuleEvalError> {
-        let names = self
+        let mut registry = self
             .quick_db_scopes
             .lock()
-            .map_err(|_| eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned"))?
-            .scopes
-            .remove(&(execution_id.to_string(), scope_id))
-            .map(|scope| scope.names)
-            .unwrap_or_default();
-        for name in names {
-            self.quick_db.drop_filter(&name).map_err(quick_db_error)?;
+            .map_err(|_| eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned"))?;
+        let key = (execution_id.to_string(), scope_id);
+        let Some(scope) = registry.scopes.get(&key) else {
+            return Ok(());
+        };
+        // Retain ownership metadata if dropping any filter fails so cleanup can
+        // be retried instead of permanently losing the remaining filter names.
+        for name in &scope.names {
+            self.quick_db.drop_filter(name).map_err(quick_db_error)?;
         }
+        registry.scopes.remove(&key);
         Ok(())
     }
 
@@ -267,9 +263,35 @@ impl ServiceHostCapabilities {
         scope: Option<&str>,
         function: &str,
         args: &[Value],
+        allow_internal_names: bool,
     ) -> Result<Value, ModuleEvalError> {
         const MODULE: &str = "quickDB";
         self.ensure_initialized()?;
+        if !allow_internal_names {
+            let class_bound = scope.is_some_and(|scope| self.quick_db_classes.contains(scope));
+            let explicit_name = match function {
+                "create" | "drop" | "dropFilter" | "drop_filter" => true,
+                "len" => false,
+                "add" | "addMany" | "add_many" | "load" | "rebuild"
+                | "mightContain" | "might_contain" | "mightHave" | "might_have"
+                | "definitelyMissing" | "definitely_missing" | "missing"
+                | "remove" | "removeKnown" | "remove_known" => {
+                    !class_bound || args.len() == 2
+                }
+                "seal" | "isReady" | "is_ready" | "clear" | "stats" => {
+                    !class_bound || args.len() == 1
+                }
+                _ => false,
+            };
+            if explicit_name
+                && matches!(args.first(), Some(Value::String(name)) if name.starts_with("__cti_internal_"))
+            {
+                return Err(eval_error(
+                    "SVC4215",
+                    "QuickDB filter names using the reserved CTI namespace are unavailable to Service code",
+                ));
+            }
+        }
         match function {
             "create" => {
                 expect_arity(MODULE, function, args, 2)?;
@@ -428,7 +450,7 @@ impl HostCapabilityCaller for ServiceHostCapabilities {
         Box::pin(async move {
             let value = match module {
                 "memory" => self.call_memory(function, &args)?,
-                "quickDB" => self.call_quick_db(scope.as_deref(), function, &args)?,
+                "quickDB" => self.call_quick_db(scope.as_deref(), function, &args, false)?,
                 "ENV" => {
                     let env = self.runtime_env.as_ref().ok_or_else(|| {
                         eval_error(
@@ -1015,6 +1037,26 @@ mod tests {
         let ready = block_on_ready(ServiceExecutor::call(&executor, "ready", vec![]))
             .expect("quickDB ready check failed");
         assert_eq!(ready, serde_json::json!(true));
+    }
+
+    #[test]
+    fn quick_db_internal_scope_namespace_is_reserved_from_service_code() {
+        let source = r#"
+            :import[quickDB]
+            :service[name = service-local-index]
+            export function reserve() {
+                return quickDB.create("__cti_internal_0_users", { capacity: 1000 });
+            }
+        "#;
+        let program = crate::parse_service_source(source).expect("service parse failed");
+        let executor = ServiceProgramExecutor::new(
+            program,
+            modules_for_test("quick-db-reserved"),
+            ServiceMemory::default(),
+        );
+        let error = block_on_ready(ServiceExecutor::call(&executor, "reserve", vec![]))
+            .expect_err("Service code must not be able to address CTI-owned filters");
+        assert_eq!(error.code, "SVC4215");
     }
 
     #[test]
