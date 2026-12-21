@@ -8,8 +8,8 @@ RELC emits native fragments only for callable linked REL roots that:
 
 - are a Function, FirstClassFunction, ModuleExport, or ServiceExport;
 - have no host capability requirements;
-- optimize to one provably equivalent Boolean return or one statically resolved same-Service call; public exports and lifecycle roots remain zero-argument, while private Function helpers may accept one Boolean literal argument and return that Boolean unchanged;
-- use zero arguments for exports/private helpers; lifecycle hooks may declare one context parameter only when the compiler proves that parameter is never referenced by the body.
+- optimize to one provably equivalent Boolean return or one statically resolved same-Service call; public Service exports and private Function helpers may accept one Boolean parameter only when it is returned unchanged or provably unused;
+- lifecycle hooks remain zero-argument at the machine-code boundary and may declare one context parameter only when the compiler proves that parameter is never referenced by the body.
 
 A caller's linked `required_symbols` must independently contain the exact canonical callee. The compiler resolves local export names to canonical symbols, and OID materialization resolves those symbols against the same binding generation. No numeric-OID guessing or zero-target fallback is allowed.
 
@@ -20,7 +20,7 @@ Native Service selection remains all-or-nothing per Service. Every public export
 - x86_64 MSVC callers reserve the 32-byte shadow space and maintain 16-byte call alignment.
 - x86_64 GNU/musl callers maintain System V stack alignment.
 - AArch64 Unix callers preserve x29/x30 around BL and maintain 16-byte SP alignment.
-- Boolean results remain in the platform integer return register.
+- A single Boolean argument is passed in the platform's first integer argument register (RCX on Windows x86_64, RDI on System V x86_64, X0 on AArch64); Boolean results remain in the platform integer return register.
 - AArch64 native executable mappings synchronize data and instruction caches before becoming executable.
 
 The worker executes x86_64 Unix/Windows and AArch64 Unix payloads. AArch64 Windows remains evaluator-backed. Bootstrap validation requires a non-zero OID index generation, unique OIDs/entry offsets, in-payload entries, and architecture-appropriate instruction alignment (four bytes on AArch64).
@@ -35,7 +35,7 @@ Native Service exports can be invoked through the authoritative REL OID rather t
 4. ServiceManager routes `CallOid` through Service IPC (or Service Mother). The native Service host passes the OID to `NativeServiceExecutor::call_oid`.
 5. The executor resolves the OID only against verified public exports in the native worker bootstrap. Lifecycle entries and unknown OIDs are rejected.
 
-The Service OID call path does not widen the native ABI: the current export ABI still accepts zero arguments and returns a Boolean. Non-empty argument lists fail closed. The host bridge accepts an empty payload or a JSON argument array; the native executor rejects non-empty arrays until typed marshalling is implemented.
+The Service OID call path accepts either zero arguments or one Boolean argument and returns a Boolean. The host bridge accepts an empty payload or a JSON argument array; unsupported arities and non-Boolean argument types fail closed before entering executable memory.
 
 Interpreted Service exports are also represented as brokered ServiceCall Tasks, but use the exported function name as the operation instead of an OID. The ServiceManager routes those calls to the existing `ServiceProgramExecutor`, so the full interpreted function body remains inside its owning Service process.
 
@@ -72,10 +72,10 @@ Architecture-specific execution tests are gated to the matching host. The CI mat
 
 The native ABI remains deliberately narrow. The following are not implemented and must continue to select the evaluator rather than producing partially native Services:
 
-1. General argument and return-value marshalling beyond the one-Boolean-literal private-helper ABI, including typed REL values and general register/stack classification.
+1. General argument and return-value marshalling beyond one Boolean argument, including typed REL values and general register/stack classification.
 2. Lifecycle context/event marshalling when the parameter is used.
 3. Native host-capability stubs and native QuickDB operations. The interpreted Service QuickDB IPC adapter is Service-local and does not make QuickDB native.
-4. Additional call forms beyond direct statically named zero-argument calls.
+4. Additional call forms beyond direct statically named calls with zero or one Boolean literal argument.
 5. REL exception/unwind and non-Boolean error propagation across native call frames.
 
 Do not silently ignore parameters, substitute default values, or bypass the Controller's authority checks.
