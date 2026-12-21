@@ -1118,6 +1118,8 @@ mod tests {
 
         block_on_ready(ServiceExecutor::cleanup_scope(&executor, "graph-run-1", 1))
             .expect("first QuickDB cleanup scope failed");
+        block_on_ready(ServiceExecutor::cleanup_scope(&executor, "graph-run-1", 1))
+            .expect("repeating QuickDB cleanup should be idempotent");
         assert!(call(
             "graph-run-1",
             "mightContain",
