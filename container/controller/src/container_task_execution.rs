@@ -775,11 +775,23 @@ impl TaskExecution {
             };
             let scope_id = binding.cleanup_scope;
             self.node_states.insert(node.id, TaskNodeState::Running);
-            match dispatch(&node, self.task.as_ref(), &scope_id.to_be_bytes()) {
-                Ok(_) => self.finish_node(node.id, TaskNodeState::Completed)?,
-                Err(error) => {
+            // Cleanup is best-effort across every scope. A panicking adapter
+            // must be converted into a scoped failure so later cleanup nodes
+            // still run and the TaskExecution can report its primary result.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                dispatch(&node, self.task.as_ref(), &scope_id.to_be_bytes())
+            }));
+            match result {
+                Ok(Ok(_)) => self.finish_node(node.id, TaskNodeState::Completed)?,
+                Ok(Err(error)) => {
                     self.finish_node(node.id, TaskNodeState::Failed)?;
                     failures.push(format!("cleanup scope {scope_id}: {error}"));
+                }
+                Err(_) => {
+                    self.finish_node(node.id, TaskNodeState::Failed)?;
+                    failures.push(format!(
+                        "cleanup scope {scope_id}: cleanup adapter panicked"
+                    ));
                 }
             }
         }
@@ -2320,6 +2332,22 @@ mod interruption_tests {
             .unwrap_err();
         assert_eq!(error, "QuickDB call failed");
         assert_eq!(cleanup_calls.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn cleanup_adapter_panic_is_reported_without_unwinding_task_execution() {
+        let task = task_with_cleanup_scope_graph();
+        let mut execution =
+            TaskExecution::new(task, b"[]", Duration::from_secs(1)).expect("valid cleanup CTI");
+        let error = execution
+            .run_parallel(&AtomicBool::new(false), 2, |node, _, _| match node.kind {
+                CtiNodeKind::QuickDb => Ok(b"true".to_vec()),
+                CtiNodeKind::Cleanup => panic!("simulated cleanup adapter panic"),
+                other => Err(format!("unexpected dispatched node {other:?}")),
+            })
+            .expect_err("cleanup adapter panic must fail the task result");
+        assert_eq!(error, "cleanup scope 7: cleanup adapter panicked");
+        assert_eq!(execution.node_states[&3], TaskNodeState::Failed);
     }
 
     fn task_with_service_capability_graph(
