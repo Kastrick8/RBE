@@ -10,7 +10,8 @@
 - `doc/internal/commit-details.md` — this entry.
 
 ### Verification
-- Main RBE CI: pending for the implementation and documentation commits.
+- Container CI run 713 passed on code head `cde174a71af1dded1a69c9074d7604309cb32bd7`: workspace formatting, `cargo check`, Clippy with warnings denied, and the full Container test suite.
+- Main RBE CI run 3375: Engine, Engine AArch64, Windows x86_64 native-platform, and all workspace/package/SDK jobs passed. macOS x86_64 native-platform tests were still running at the time of this entry.
 - Local Rust checks: not run; no local Cargo toolchain is available in this session.
 
 ---
