@@ -2369,19 +2369,24 @@ mod interruption_tests {
         let later_scope_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let calls = Arc::clone(&later_scope_calls);
         let error = execution
-            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| match node.kind {
-                CtiNodeKind::QuickDb => Ok(b"true".to_vec()),
-                CtiNodeKind::Cleanup if input == 8u32.to_be_bytes() => {
-                    panic!("simulated cleanup adapter panic")
+            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| {
+                match node.kind {
+                    CtiNodeKind::QuickDb => Ok(b"true".to_vec()),
+                    CtiNodeKind::Cleanup if input == 8u32.to_be_bytes() => {
+                        panic!("simulated cleanup adapter panic")
+                    }
+                    CtiNodeKind::Cleanup => {
+                        calls.fetch_add(1, Ordering::Relaxed);
+                        Ok(Vec::new())
+                    }
+                    other => Err(format!("unexpected dispatched node {other:?}")),
                 }
-                CtiNodeKind::Cleanup => {
-                    calls.fetch_add(1, Ordering::Relaxed);
-                    Ok(Vec::new())
-                }
-                other => Err(format!("unexpected dispatched node {other:?}")),
             })
             .expect_err("cleanup adapter panic must fail the task result");
-        assert_eq!(error, "CTI cleanup failed: cleanup scope 8: cleanup adapter panicked");
+        assert_eq!(
+            error,
+            "CTI cleanup failed: cleanup scope 8: cleanup adapter panicked"
+        );
         assert_eq!(later_scope_calls.load(Ordering::Relaxed), 1);
         assert_eq!(execution.node_states[&4], TaskNodeState::Failed);
         assert_eq!(execution.node_states[&3], TaskNodeState::Completed);
