@@ -1,3 +1,20 @@
+## 2026-12-22 — Contain CTI Cleanup adapter panics
+
+### Tracking IDs Resolved
+- **A-31 (High — cleanup isolation):** A panic in one Cleanup adapter could unwind TaskExecution before later cleanup scopes were attempted. Cleanup dispatch now uses a panic boundary, records the affected scope as failed, and continues through the remaining hooks. Added a regression test that verifies the panic becomes a returned cleanup error and the Cleanup node is marked failed.
+
+### Files Changed
+- `container/controller/src/container_task_execution.rs` — commit `b2bc5e676eab6becb0bd3506e32b3c3f0fa9ec3d` contains cleanup adapter panics and adds the regression test.
+- `doc/internal/container-integrity.md` — documents cleanup panic isolation.
+- `doc/internal/health-audit.md` — records A-31.
+- `doc/internal/commit-details.md` — this entry.
+
+### Verification
+- Main RBE CI: pending for the implementation and documentation commits.
+- Local Rust checks: not run; no local Cargo toolchain is available in this session.
+
+---
+
 ## 2026-12-10 — Repair CTI regression fixtures and macOS archive test roots
 
 ### Tracking IDs
