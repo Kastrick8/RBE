@@ -2335,19 +2335,56 @@ mod interruption_tests {
     }
 
     #[test]
-    fn cleanup_adapter_panic_is_reported_without_unwinding_task_execution() {
+    fn cleanup_adapter_panic_does_not_prevent_later_scope_cleanup() {
         let task = task_with_cleanup_scope_graph();
         let mut execution =
             TaskExecution::new(task, b"[]", Duration::from_secs(1)).expect("valid cleanup CTI");
+        // Add a second terminal cleanup hook with a higher scope ID so it runs
+        // first and exercises the panic boundary before scope 7 is attempted.
+        execution.graph.nodes.insert(
+            4,
+            TaskGraphNode {
+                id: 4,
+                kind: CtiNodeKind::Cleanup,
+                dependencies: BTreeSet::new(),
+                success: None,
+                failure: None,
+                timeout: None,
+                cancelled: None,
+            },
+        );
+        execution.graph.bindings.insert(
+            4,
+            CtiNodeBinding {
+                artifact_index: CTI_NO_ARTIFACT,
+                entry_oid: 0,
+                capability_slot: 1,
+                input_slot: CTI_NO_SLOT,
+                output_slot: CTI_NO_SLOT,
+                cleanup_scope: 8,
+            },
+        );
+        execution.node_states.insert(4, TaskNodeState::Pending);
+
+        let later_scope_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let calls = Arc::clone(&later_scope_calls);
         let error = execution
-            .run_parallel(&AtomicBool::new(false), 2, |node, _, _| match node.kind {
+            .run_parallel(&AtomicBool::new(false), 2, |node, _, input| match node.kind {
                 CtiNodeKind::QuickDb => Ok(b"true".to_vec()),
-                CtiNodeKind::Cleanup => panic!("simulated cleanup adapter panic"),
+                CtiNodeKind::Cleanup if input == &8u32.to_be_bytes() => {
+                    panic!("simulated cleanup adapter panic")
+                }
+                CtiNodeKind::Cleanup => {
+                    calls.fetch_add(1, Ordering::Relaxed);
+                    Ok(Vec::new())
+                }
                 other => Err(format!("unexpected dispatched node {other:?}")),
             })
             .expect_err("cleanup adapter panic must fail the task result");
-        assert_eq!(error, "cleanup scope 7: cleanup adapter panicked");
-        assert_eq!(execution.node_states[&3], TaskNodeState::Failed);
+        assert_eq!(error, "cleanup scope 8: cleanup adapter panicked");
+        assert_eq!(later_scope_calls.load(Ordering::Relaxed), 1);
+        assert_eq!(execution.node_states[&4], TaskNodeState::Failed);
+        assert_eq!(execution.node_states[&3], TaskNodeState::Completed);
     }
 
     fn task_with_service_capability_graph(
