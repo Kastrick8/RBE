@@ -2371,7 +2371,7 @@ mod interruption_tests {
         let error = execution
             .run_parallel(&AtomicBool::new(false), 2, |node, _, input| match node.kind {
                 CtiNodeKind::QuickDb => Ok(b"true".to_vec()),
-                CtiNodeKind::Cleanup if input == &8u32.to_be_bytes() => {
+                CtiNodeKind::Cleanup if input == 8u32.to_be_bytes() => {
                     panic!("simulated cleanup adapter panic")
                 }
                 CtiNodeKind::Cleanup => {
