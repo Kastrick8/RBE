@@ -2381,7 +2381,7 @@ mod interruption_tests {
                 other => Err(format!("unexpected dispatched node {other:?}")),
             })
             .expect_err("cleanup adapter panic must fail the task result");
-        assert_eq!(error, "cleanup scope 8: cleanup adapter panicked");
+        assert_eq!(error, "CTI cleanup failed: cleanup scope 8: cleanup adapter panicked");
         assert_eq!(later_scope_calls.load(Ordering::Relaxed), 1);
         assert_eq!(execution.node_states[&4], TaskNodeState::Failed);
         assert_eq!(execution.node_states[&3], TaskNodeState::Completed);
