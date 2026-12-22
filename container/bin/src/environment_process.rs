@@ -557,6 +557,57 @@ impl EnvironmentProcessSupervisor {
         Arc::new(move |execution_id| supervisor.cancel_execution(execution_id))
     }
 
+    /// Dispatch a CTI graph-level host capability through the same broker
+    /// and trusted host dispatcher used by isolated WASM workers. Storage is
+    /// intentionally excluded here because its authority is scoped to a live
+    /// Environment worker execution and must use the Environment-owned path.
+    pub fn dispatch_graph_capability(
+        &self,
+        provenance: &ExecutionProvenance,
+        graph_execution_id: &str,
+        call: WorkerCapabilityCall,
+    ) -> Result<Vec<u8>, String> {
+        if call.kind == CapabilityKind::Storage {
+            return Err("CTI Storage nodes require the Environment-owned storage adapter".into());
+        }
+        let authorized = self
+            .capability_broker
+            .authorize(CapabilityCall {
+                runtime_image: &provenance.runtime_image,
+                source_id: &provenance.source_id,
+                environment: &provenance.environment,
+                generation: provenance.generation,
+                kind: call.kind,
+                target: &call.target,
+                operation: &call.operation,
+                request_bytes: call.payload.len(),
+            })
+            .map_err(|error| format!("{}: {}", error.code, error.message))?;
+
+        let request = CapabilityDispatchRequest {
+            execution_id: graph_execution_id.to_string(),
+            runtime_image: provenance.runtime_image.clone(),
+            source_id: provenance.source_id.clone(),
+            capability_abi: provenance.capability_abi,
+            environment: provenance.environment.clone(),
+            generation: provenance.generation,
+            call_id: call.call_id,
+            kind: call.kind,
+            target: call.target,
+            operation: call.operation,
+            payload: call.payload,
+            max_response_bytes: authorized.max_response_bytes,
+        };
+        let payload = (self.capability_dispatcher)(request)
+            .map_err(|error| format!("{}: {}", error.code, error.message))?;
+        if payload.len() > MAX_CAPABILITY_PAYLOAD_BYTES
+            || payload.len() as u64 > authorized.max_response_bytes
+        {
+            return Err("trusted host capability response exceeded its CTI grant".into());
+        }
+        Ok(payload)
+    }
+
     fn cancel_execution(&self, execution_id: &str) -> Result<bool, String> {
         mark_cancelled(&self.cancelled, execution_id)?;
         let owner = self

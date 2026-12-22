@@ -42,8 +42,27 @@ struct ServiceProcess {
 }
 
 enum ServiceOperation {
-    Call { function: String, args: Vec<Value> },
-    Event { event: Value },
+    Call {
+        function: String,
+        args: Vec<Value>,
+    },
+    CallOid {
+        oid: u16,
+        args: Vec<Value>,
+    },
+    QuickDb {
+        execution_id: String,
+        scope_id: u32,
+        operation: String,
+        args: Vec<Value>,
+    },
+    CleanupScope {
+        execution_id: String,
+        scope_id: u32,
+    },
+    Event {
+        event: Value,
+    },
 }
 
 impl ServiceOperation {
@@ -63,6 +82,9 @@ impl ServiceOperation {
                     format!("call:{function}")
                 }
             }
+            Self::CallOid { oid, .. } => format!("call_oid:{oid}"),
+            Self::QuickDb { operation, .. } => format!("quickdb:{operation}"),
+            Self::CleanupScope { scope_id, .. } => format!("cleanup_scope:{scope_id}"),
             Self::Event { .. } => "event".into(),
         }
     }
@@ -73,6 +95,27 @@ impl ServiceOperation {
                 token,
                 function,
                 args,
+            },
+            Self::CallOid { oid, args } => ServiceRequest::CallOid { token, oid, args },
+            Self::QuickDb {
+                execution_id,
+                scope_id,
+                operation,
+                args,
+            } => ServiceRequest::QuickDb {
+                token,
+                execution_id,
+                scope_id,
+                operation,
+                args,
+            },
+            Self::CleanupScope {
+                execution_id,
+                scope_id,
+            } => ServiceRequest::CleanupScope {
+                token,
+                execution_id,
+                scope_id,
             },
             Self::Event { event } => ServiceRequest::Event { token, event },
         }
@@ -747,6 +790,57 @@ impl ServiceManager {
         .await
     }
 
+    /// Invoke a public native Service export by its authoritative REL OID.
+    /// The target Service process validates that the OID is a public export
+    /// in its verified native bootstrap before entering executable memory.
+    pub async fn call_oid(
+        &self,
+        service_name: &str,
+        oid: u16,
+        args: Vec<Value>,
+    ) -> Result<Value, ServiceCallError> {
+        self.invoke(service_name, ServiceOperation::CallOid { oid, args })
+            .await
+    }
+
+    /// Invoke QuickDB inside the owning Service process. This does not
+    /// create a Controller-side database or share state across Services.
+    pub async fn quick_db_call(
+        &self,
+        service_name: &str,
+        execution_id: &str,
+        scope_id: u32,
+        operation: &str,
+        args: Vec<Value>,
+    ) -> Result<Value, ServiceCallError> {
+        self.invoke(
+            service_name,
+            ServiceOperation::QuickDb {
+                execution_id: execution_id.to_string(),
+                scope_id,
+                operation: operation.to_string(),
+                args,
+            },
+        )
+        .await
+    }
+
+    pub async fn cleanup_scope(
+        &self,
+        service_name: &str,
+        execution_id: &str,
+        scope_id: u32,
+    ) -> Result<Value, ServiceCallError> {
+        self.invoke(
+            service_name,
+            ServiceOperation::CleanupScope {
+                execution_id: execution_id.to_string(),
+                scope_id,
+            },
+        )
+        .await
+    }
+
     pub async fn event(&self, service_name: &str, event: Value) -> Result<Value, ServiceCallError> {
         self.invoke(service_name, ServiceOperation::Event { event })
             .await
@@ -766,6 +860,27 @@ impl ServiceManager {
             return match operation {
                 ServiceOperation::Call { function, args } => {
                     mother.call(service_name, &function, args).await
+                }
+                ServiceOperation::CallOid { oid, args } => {
+                    mother.call_oid(service_name, oid, args).await
+                }
+                ServiceOperation::QuickDb {
+                    execution_id,
+                    scope_id,
+                    operation,
+                    args,
+                } => {
+                    mother
+                        .quick_db_call(service_name, &execution_id, scope_id, &operation, args)
+                        .await
+                }
+                ServiceOperation::CleanupScope {
+                    execution_id,
+                    scope_id,
+                } => {
+                    mother
+                        .cleanup_scope(service_name, &execution_id, scope_id)
+                        .await
                 }
                 ServiceOperation::Event { event } => mother.event(service_name, event).await,
             };

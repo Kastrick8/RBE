@@ -212,6 +212,7 @@ pub struct OidRelocation {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum OidRelocationKind {
     Rel32ToOid { target_oid: u16, addend: i64 },
+    Aarch64Call26ToOid { target_oid: u16, addend: i64 },
     Abs64ToOid { target_oid: u16, addend: i64 },
     Abs64ToData { data_offset: u64, addend: i64 },
 }
@@ -272,6 +273,7 @@ impl VerifiedAssemblyOidRecord {
             });
         }
         validate_alignment(self.alignment)?;
+        validate_record_relocations(self)?;
         if self.machine_code.is_empty() {
             if !self.kind.descriptor_only() {
                 return Err(AssemblyError::MissingMachineCode(self.oid));
@@ -440,6 +442,67 @@ pub fn assemble_service_bin(
     })
 }
 
+fn validate_record_relocations(record: &VerifiedAssemblyOidRecord) -> Result<(), AssemblyError> {
+    let mut ranges = Vec::with_capacity(record.relocations.len());
+    for relocation in &record.relocations {
+        let width = match &relocation.kind {
+            OidRelocationKind::Rel32ToOid { .. } | OidRelocationKind::Aarch64Call26ToOid { .. } => {
+                4
+            }
+            OidRelocationKind::Abs64ToOid { .. } | OidRelocationKind::Abs64ToData { .. } => 8,
+        };
+        let start = relocation.offset as usize;
+        let end = start
+            .checked_add(width)
+            .ok_or(AssemblyError::RelocationOverflow)?;
+        if end > record.machine_code.len() {
+            return Err(AssemblyError::RelocationPatchOutOfBounds {
+                patch: start,
+                width,
+                owner_start: 0,
+                owner_len: record.machine_code.len(),
+            });
+        }
+        ranges.push((start, end, relocation.offset));
+    }
+    ranges.sort_unstable_by_key(|range| (range.0, range.1));
+    for pair in ranges.windows(2) {
+        if pair[1].0 < pair[0].1 {
+            return Err(AssemblyError::OverlappingRelocationPatches {
+                oid: record.oid,
+                first: pair[0].2,
+                second: pair[1].2,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn rel32_displacement(
+    target: i128,
+    next_instruction: i128,
+    target_oid: u16,
+) -> Result<i32, AssemblyError> {
+    let delta = target - next_instruction;
+    i32::try_from(delta).map_err(|_| AssemblyError::Rel32OutOfRange { target_oid, delta })
+}
+
+fn aarch64_call26_immediate(
+    target: i128,
+    instruction: i128,
+    target_oid: u16,
+) -> Result<i128, AssemblyError> {
+    let delta = target - instruction;
+    if instruction % 4 != 0 || target % 4 != 0 || delta % 4 != 0 {
+        return Err(AssemblyError::RelocationOverflow);
+    }
+    let immediate = delta / 4;
+    if !(-(1i128 << 25)..(1i128 << 25)).contains(&immediate) {
+        return Err(AssemblyError::Aarch64Call26OutOfRange { target_oid, delta });
+    }
+    Ok(immediate)
+}
+
 fn apply_relocation(
     payload: &mut [u8],
     owner: &OidPlacement,
@@ -462,10 +525,30 @@ fn apply_relocation(
                 .checked_add(4)
                 .ok_or(AssemblyError::RelocationOverflow)?;
             let target = add_signed(target.entry, addend)?;
-            let delta = (target as i128) - (next as i128);
-            let delta = i32::try_from(delta)
-                .map_err(|_| AssemblyError::Rel32OutOfRange { target_oid, delta })?;
+            let delta = rel32_displacement(target as i128, next as i128, target_oid)?;
             payload[patch..patch + 4].copy_from_slice(&delta.to_le_bytes());
+        }
+        OidRelocationKind::Aarch64Call26ToOid { target_oid, addend } => {
+            let target = placements
+                .get(&target_oid)
+                .ok_or(AssemblyError::RelocationTargetMissing(target_oid))?;
+            ensure_patch_bounds(owner, patch, 4)?;
+            let target = add_signed(target.entry, addend)?;
+            let immediate = aarch64_call26_immediate(target as i128, patch as i128, target_oid)?;
+            let instruction = u32::from_le_bytes(
+                payload[patch..patch + 4]
+                    .try_into()
+                    .map_err(|_| AssemblyError::RelocationOverflow)?,
+            );
+            if instruction & 0xFC00_0000 != 0x9400_0000 {
+                return Err(AssemblyError::InvalidCallEncoding {
+                    target_oid,
+                    offset: relocation.offset,
+                    instruction,
+                });
+            }
+            let patched = (instruction & 0xFC00_0000) | ((immediate as i64 as u32) & 0x03FF_FFFF);
+            payload[patch..patch + 4].copy_from_slice(&patched.to_le_bytes());
         }
         OidRelocationKind::Abs64ToOid { target_oid, addend } => {
             let target = placements
@@ -741,8 +824,17 @@ pub enum AssemblyError {
         code: String,
     },
     RelocationTargetMissing(u16),
+    InvalidCallEncoding {
+        target_oid: u16,
+        offset: u32,
+        instruction: u32,
+    },
     RelocationOverflow,
     Rel32OutOfRange {
+        target_oid: u16,
+        delta: i128,
+    },
+    Aarch64Call26OutOfRange {
         target_oid: u16,
         delta: i128,
     },
@@ -751,6 +843,11 @@ pub enum AssemblyError {
         width: usize,
         owner_start: usize,
         owner_len: usize,
+    },
+    OverlappingRelocationPatches {
+        oid: u16,
+        first: u32,
+        second: u32,
     },
     DataRelocationOutOfBounds {
         offset: usize,
@@ -800,9 +897,12 @@ impl fmt::Display for AssemblyError {
             Self::OidDiagnostic { oid, severity, code } => write!(formatter, "OID {oid} assembly stopped by {}-{code}", severity.debug_marker()),
             Self::WarningWithoutExecutablePayload { oid, code } => write!(formatter, "OID {oid} warning -2-{code} cannot continue without executable payload"),
             Self::RelocationTargetMissing(oid) => write!(formatter, "relocation targets unplaced OID {oid}"),
+            Self::InvalidCallEncoding { target_oid, offset, instruction } => write!(formatter, "AArch64 call relocation to OID {target_oid} at {offset} does not point to BL (instruction 0x{instruction:08x})"),
             Self::RelocationOverflow => write!(formatter, "relocation arithmetic overflow"),
             Self::Rel32OutOfRange { target_oid, delta } => write!(formatter, "relative relocation to OID {target_oid} is out of i32 range ({delta})"),
+            Self::Aarch64Call26OutOfRange { target_oid, delta } => write!(formatter, "AArch64 BL relocation to OID {target_oid} is outside the signed imm26 range ({delta} bytes)"),
             Self::RelocationPatchOutOfBounds { patch, width, owner_start, owner_len } => write!(formatter, "relocation patch [{patch}, {}) exceeds owner fragment [{owner_start}, {})", patch + width, owner_start + owner_len),
+            Self::OverlappingRelocationPatches { oid, first, second } => write!(formatter, "OID {oid} has overlapping relocation patches at offsets {first} and {second}"),
             Self::DataRelocationOutOfBounds { offset, len } => write!(formatter, "data relocation offset {offset} exceeds service-data length {len}"),
             Self::Serialization(message) => write!(formatter, "failed to serialize service plan: {message}"),
             Self::Io(message) => write!(formatter, "service bin cache I/O failed: {message}"),
@@ -912,6 +1012,271 @@ mod tests {
         let bin = assemble_service_bin(&plan, &records).unwrap();
         assert_eq!(&bin.payload[1..5], &[0, 0, 0, 0]);
         assert_eq!(bin.placements[&callee].entry, 5);
+    }
+
+    #[test]
+    fn assembler_patches_aarch64_bl_to_pinned_oid_entry() {
+        let caller = 30_458;
+        let callee = 30_459;
+        let mut caller_record = record(
+            caller,
+            AssemblyRecordKind::Function,
+            'a',
+            0x9400_0000u32.to_le_bytes().to_vec(),
+        );
+        caller_record.target_fingerprint = "linux-aarch64-gnu-64le".into();
+        caller_record.alignment = 4;
+        caller_record.relocations.push(OidRelocation {
+            offset: 0,
+            kind: OidRelocationKind::Aarch64Call26ToOid {
+                target_oid: callee,
+                addend: 0,
+            },
+        });
+        let mut callee_record = record(
+            callee,
+            AssemblyRecordKind::Function,
+            'b',
+            0xD65F_03C0u32.to_le_bytes().to_vec(),
+        );
+        callee_record.target_fingerprint = "linux-aarch64-gnu-64le".into();
+        callee_record.alignment = 4;
+        let records = BTreeMap::from([(caller, caller_record), (callee, callee_record)]);
+        let mut plan = plan(
+            vec![
+                required(caller, AssemblyRecordKind::Function, 'a'),
+                required(callee, AssemblyRecordKind::Function, 'b'),
+            ],
+            vec![caller, callee],
+        );
+        plan.target_fingerprint = "linux-aarch64-gnu-64le".into();
+
+        let bin = assemble_service_bin(&plan, &records).unwrap();
+        let patched = u32::from_le_bytes(bin.payload[0..4].try_into().unwrap());
+        assert_eq!(patched, 0x9400_0001);
+        assert_eq!(bin.placements[&callee].entry, 4);
+    }
+
+    #[test]
+    fn assembler_applies_backward_rel32_to_pinned_oid_entry() {
+        let caller = 30_458;
+        let callee = 30_459;
+        let mut caller_record = record(
+            caller,
+            AssemblyRecordKind::Function,
+            'a',
+            vec![0xE8, 0, 0, 0, 0],
+        );
+        caller_record.relocations.push(OidRelocation {
+            offset: 1,
+            kind: OidRelocationKind::Rel32ToOid {
+                target_oid: callee,
+                addend: 0,
+            },
+        });
+        let records = BTreeMap::from([
+            (caller, caller_record),
+            (
+                callee,
+                record(callee, AssemblyRecordKind::Function, 'b', vec![0xC3]),
+            ),
+        ]);
+        let mut plan = plan(
+            vec![
+                required(caller, AssemblyRecordKind::Function, 'a'),
+                required(callee, AssemblyRecordKind::Function, 'b'),
+            ],
+            vec![callee, caller],
+        );
+        plan.entry_oids = vec![caller];
+
+        let bin = assemble_service_bin(&plan, &records).unwrap();
+        assert_eq!(&bin.payload[2..6], &(-6i32).to_le_bytes());
+        assert_eq!(bin.placements[&callee].entry, 0);
+        assert_eq!(bin.placements[&caller].entry, 1);
+    }
+
+    #[test]
+    fn assembler_patches_backward_aarch64_bl_to_pinned_oid_entry() {
+        let caller = 30_458;
+        let callee = 30_459;
+        let mut caller_record = record(
+            caller,
+            AssemblyRecordKind::Function,
+            'a',
+            0x9400_0000u32.to_le_bytes().to_vec(),
+        );
+        caller_record.target_fingerprint = "linux-aarch64-gnu-64le".into();
+        caller_record.alignment = 4;
+        caller_record.relocations.push(OidRelocation {
+            offset: 0,
+            kind: OidRelocationKind::Aarch64Call26ToOid {
+                target_oid: callee,
+                addend: 0,
+            },
+        });
+        let mut callee_record = record(
+            callee,
+            AssemblyRecordKind::Function,
+            'b',
+            0xD65F_03C0u32.to_le_bytes().to_vec(),
+        );
+        callee_record.target_fingerprint = "linux-aarch64-gnu-64le".into();
+        callee_record.alignment = 4;
+        let records = BTreeMap::from([(caller, caller_record), (callee, callee_record)]);
+        let mut plan = plan(
+            vec![
+                required(caller, AssemblyRecordKind::Function, 'a'),
+                required(callee, AssemblyRecordKind::Function, 'b'),
+            ],
+            vec![callee, caller],
+        );
+        plan.entry_oids = vec![caller];
+        plan.target_fingerprint = "linux-aarch64-gnu-64le".into();
+
+        let bin = assemble_service_bin(&plan, &records).unwrap();
+        let patched = u32::from_le_bytes(bin.payload[4..8].try_into().unwrap());
+        assert_eq!(patched, 0x97FF_FFFF);
+        assert_eq!(bin.placements[&callee].entry, 0);
+        assert_eq!(bin.placements[&caller].entry, 4);
+    }
+
+    #[test]
+    fn record_rejects_out_of_bounds_relocation_before_assembly() {
+        let mut item = record(30_458, AssemblyRecordKind::Function, 'a', vec![0x90; 8]);
+        item.relocations.push(OidRelocation {
+            offset: 6,
+            kind: OidRelocationKind::Abs64ToData {
+                data_offset: 0,
+                addend: 0,
+            },
+        });
+        assert!(matches!(
+            validate_record_relocations(&item),
+            Err(AssemblyError::RelocationPatchOutOfBounds { .. })
+        ));
+    }
+
+    #[test]
+    fn record_rejects_overlapping_relocation_patches() {
+        let mut item = record(30_458, AssemblyRecordKind::Function, 'a', vec![0x90; 16]);
+        item.relocations.extend([
+            OidRelocation {
+                offset: 2,
+                kind: OidRelocationKind::Rel32ToOid {
+                    target_oid: 30_459,
+                    addend: 0,
+                },
+            },
+            OidRelocation {
+                offset: 4,
+                kind: OidRelocationKind::Abs64ToData {
+                    data_offset: 0,
+                    addend: 0,
+                },
+            },
+        ]);
+        assert!(matches!(
+            validate_record_relocations(&item),
+            Err(AssemblyError::OverlappingRelocationPatches { .. })
+        ));
+    }
+
+    #[test]
+    fn assembler_rejects_overlapping_relocations_before_patching() {
+        let caller = 30_458;
+        let callee = 30_459;
+        let mut caller_record = record(caller, AssemblyRecordKind::Function, 'a', vec![0x90; 16]);
+        caller_record.relocations.extend([
+            OidRelocation {
+                offset: 0,
+                kind: OidRelocationKind::Rel32ToOid {
+                    target_oid: callee,
+                    addend: 0,
+                },
+            },
+            OidRelocation {
+                offset: 2,
+                kind: OidRelocationKind::Abs64ToData {
+                    data_offset: 0,
+                    addend: 0,
+                },
+            },
+        ]);
+        let records = BTreeMap::from([
+            (caller, caller_record),
+            (
+                callee,
+                record(callee, AssemblyRecordKind::Function, 'b', vec![0xC3]),
+            ),
+        ]);
+        let plan = plan(
+            vec![
+                required(caller, AssemblyRecordKind::Function, 'a'),
+                required(callee, AssemblyRecordKind::Function, 'b'),
+            ],
+            vec![caller, callee],
+        );
+        assert!(matches!(
+            assemble_service_bin(&plan, &records),
+            Err(AssemblyError::OverlappingRelocationPatches { oid, .. }) if oid == caller
+        ));
+    }
+
+    #[test]
+    fn rel32_displacement_accepts_both_signed_boundaries() {
+        assert_eq!(
+            rel32_displacement(i32::MAX as i128, 0, 30_458).unwrap(),
+            i32::MAX
+        );
+        assert_eq!(
+            rel32_displacement(0, i32::MAX as i128 + 1, 30_458).unwrap(),
+            i32::MIN
+        );
+    }
+
+    #[test]
+    fn rel32_displacement_rejects_values_outside_signed_boundaries() {
+        assert!(matches!(
+            rel32_displacement(i32::MAX as i128 + 1, 0, 30_458),
+            Err(AssemblyError::Rel32OutOfRange { .. })
+        ));
+        assert!(matches!(
+            rel32_displacement(0, i32::MAX as i128 + 2, 30_458),
+            Err(AssemblyError::Rel32OutOfRange { .. })
+        ));
+    }
+
+    #[test]
+    fn aarch64_call26_accepts_both_signed_boundaries() {
+        let max_bytes = ((1i128 << 25) - 1) * 4;
+        let min_instruction = (1i128 << 25) * 4;
+        assert_eq!(
+            aarch64_call26_immediate(max_bytes, 0, 30_458).unwrap(),
+            (1i128 << 25) - 1
+        );
+        assert_eq!(
+            aarch64_call26_immediate(0, min_instruction, 30_458).unwrap(),
+            -(1i128 << 25)
+        );
+    }
+
+    #[test]
+    fn aarch64_call26_rejects_out_of_range_and_unaligned_targets() {
+        let max_bytes = ((1i128 << 25) - 1) * 4;
+        let min_bytes = (1i128 << 25) * 4;
+        assert!(matches!(
+            aarch64_call26_immediate(max_bytes + 4, 0, 30_458),
+            Err(AssemblyError::Aarch64Call26OutOfRange { .. })
+        ));
+        assert!(matches!(
+            aarch64_call26_immediate(0, min_bytes + 4, 30_458),
+            Err(AssemblyError::Aarch64Call26OutOfRange { .. })
+        ));
+        assert!(matches!(
+            aarch64_call26_immediate(2, 0, 30_458),
+            Err(AssemblyError::RelocationOverflow)
+        ));
     }
 
     #[test]

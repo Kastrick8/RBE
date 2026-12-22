@@ -82,6 +82,9 @@ pub struct LinkedRelDiscovery {
     /// each Service. This is compiler truth used later to build native dispatch
     /// metadata; consumers must not reverse-parse canonical symbol strings.
     pub service_exports: BTreeMap<String, BTreeMap<String, String>>,
+    /// Reachable private Service helper name -> canonical linked symbol. These
+    /// are OID-bearing dependencies, never public Service Fabric exports.
+    pub service_functions: BTreeMap<String, BTreeMap<String, String>>,
     /// Source-level lifecycle verb -> canonical linked symbol for each Service.
     /// This stays separate from Service Fabric exports so lifecycle hooks never
     /// become remotely callable merely because they are native entry roots.
@@ -192,6 +195,7 @@ pub fn discover_linked_rel_symbols(
     let mut candidate_by_node = BTreeMap::<NodeId, String>::new();
     let mut service_roots = BTreeMap::<String, BTreeSet<String>>::new();
     let mut service_lifecycle = BTreeMap::<String, BTreeMap<String, String>>::new();
+    let mut service_function_candidates = BTreeMap::<String, BTreeMap<String, String>>::new();
     let mut public_modules = BTreeMap::<(String, String), String>::new();
     let mut public_routes = BTreeMap::<(String, String), String>::new();
     let mut public_services = BTreeMap::<(String, String), String>::new();
@@ -343,6 +347,37 @@ pub fn discover_linked_rel_symbols(
                     .iter()
                     .map(|function| function.name.as_str())
                     .collect::<BTreeSet<_>>();
+                for function in &file.functions {
+                    if file.exports.contains(&function.name) {
+                        continue;
+                    }
+                    let canonical = canonical_symbol_id(&[
+                        "service",
+                        &logical_name,
+                        "function",
+                        &function.name,
+                    ])?;
+                    let node = meta
+                        .function_nodes
+                        .get(&function.name)
+                        .expect("declared private Service helper exists")
+                        .clone();
+                    insert_candidate(
+                        &mut candidates,
+                        &mut candidate_by_node,
+                        OidCandidate {
+                            canonical_id: canonical.clone(),
+                            kind: LinkedRelKind::Function,
+                            source_sha256: unit.source_sha256.clone(),
+                            node: Some(node),
+                            descriptor_members: BTreeSet::new(),
+                        },
+                    )?;
+                    service_function_candidates
+                        .entry(logical_name.clone())
+                        .or_default()
+                        .insert(function.name.clone(), canonical);
+                }
                 for export in &file.exports {
                     if !declared.contains(export.as_str()) {
                         return Err(LinkedRelDiscoveryError::MissingExportBody {
@@ -613,6 +648,17 @@ pub fn discover_linked_rel_symbols(
     }
     symbols.sort_by(|left, right| left.canonical_id.cmp(&right.canonical_id));
 
+    let mut service_functions = BTreeMap::<String, BTreeMap<String, String>>::new();
+    for (service, functions) in service_function_candidates {
+        let reachable = functions
+            .into_iter()
+            .filter(|(_, canonical)| reachable_canonical.contains(canonical))
+            .collect::<BTreeMap<_, _>>();
+        if !reachable.is_empty() {
+            service_functions.insert(service, reachable);
+        }
+    }
+
     let mut service_exports = BTreeMap::<String, BTreeMap<String, String>>::new();
     for ((service, export), canonical) in public_services {
         service_exports
@@ -625,6 +671,7 @@ pub fn discover_linked_rel_symbols(
         symbols,
         service_roots,
         service_exports,
+        service_functions,
         service_lifecycle,
         reachable_symbols: reachable_canonical,
     })
@@ -1225,6 +1272,46 @@ mod tests {
         assert!(!ids
             .iter()
             .any(|id| id.contains("helper") || id.contains("unused")));
+    }
+
+    #[test]
+    fn reachable_private_service_helpers_get_oids_but_dead_helpers_do_not() {
+        let service = ServiceProgram {
+            imports: Vec::new(),
+            functions: vec![
+                function("run", vec![Statement::Return(call_ident("helper"))]),
+                function("helper", vec![Statement::Return(Expr::Bool(true))]),
+                function("unused", vec![Statement::Return(Expr::Bool(false))]),
+            ],
+            exports: vec!["run".into()],
+            class_name: None,
+            lifecycle: Vec::new(),
+            classes: Vec::new(),
+        };
+        let discovery = discover_linked_rel_symbols(&[LinkedRelSourceUnit::service(
+            "worker",
+            "service-src",
+            &service,
+        )])
+        .unwrap();
+        let by_id = discovery
+            .symbols
+            .iter()
+            .map(|symbol| (symbol.canonical_id.as_str(), symbol))
+            .collect::<BTreeMap<_, _>>();
+
+        assert!(by_id.contains_key("service_worker_run"));
+        assert!(by_id.contains_key("service_worker_function_helper"));
+        assert!(!by_id.contains_key("service_worker_function_unused"));
+        assert_eq!(
+            by_id["service_worker_run"].required_symbols,
+            BTreeSet::from(["service_worker_function_helper".into()])
+        );
+        assert_eq!(
+            discovery.service_functions["worker"]["helper"],
+            "service_worker_function_helper"
+        );
+        assert!(!discovery.service_functions["worker"].contains_key("unused"));
     }
 
     #[test]

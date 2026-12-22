@@ -7,14 +7,17 @@
 //! executable by `NativeServiceExecutor`.
 //!
 //! The executor is intentionally limited to the native ABI RELC emits today:
-//! zero-argument Boolean leaf Service exports. Unsupported lifecycle/argument
-//! semantics fail closed and remain on the evaluator path until native lowering
-//! explicitly gains parity.
+//! zero-argument Boolean leaf Service exports and lifecycle hooks. Parameterized
+//! lifecycle methods and non-Boolean/non-leaf bodies remain on the evaluator path.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::time::Duration;
 
+use container_controller::{CompiledTaskGraph, LoadedTaskImage, TaskExecution};
 use serde_json::Value;
 use service_controller::{
     ServiceExecutionError, ServiceExecutionFuture, ServiceExecutor, ServiceLifecycle,
@@ -100,6 +103,13 @@ impl VerifiedNativeServiceWorkerBootstrap {
         &self.exports
     }
 
+    /// Resolve only a public export OID. Lifecycle entries are deliberately
+    /// excluded so a CTI ServiceCall cannot invoke a lifecycle hook as a
+    /// normal function call.
+    pub fn export_by_oid(&self, oid: u16) -> Option<&VerifiedNativeServiceWorkerEntry> {
+        self.exports.values().find(|entry| entry.oid == oid)
+    }
+
     pub fn lifecycle_entries(&self) -> &BTreeMap<String, VerifiedNativeServiceWorkerEntry> {
         &self.lifecycle
     }
@@ -138,6 +148,11 @@ pub fn verify_native_service_worker_bootstrap(
         )));
     }
 
+    if bootstrap.oid_index_generation == 0 {
+        return Err(invalid(
+            "native Service worker bootstrap has a zero OID index generation".into(),
+        ));
+    }
     validate_sha256("service plan", &bootstrap.plan_hash)?;
     validate_sha256("service assembly", &bootstrap.assembly_hash)?;
     validate_identity("native target fingerprint", &bootstrap.target_fingerprint)?;
@@ -220,6 +235,11 @@ pub fn verify_native_service_worker_bootstrap(
         )));
     }
 
+    let entry_alignment = if OidTarget::current().arch == "aarch64" {
+        4
+    } else {
+        1
+    };
     let mut seen_oids = BTreeSet::new();
     let mut seen_offsets = BTreeSet::new();
     let exports = verify_entries(
@@ -227,6 +247,7 @@ pub fn verify_native_service_worker_bootstrap(
         "export",
         &bootstrap.exports,
         decoded.payload.len(),
+        entry_alignment,
         &mut seen_oids,
         &mut seen_offsets,
     )?;
@@ -235,6 +256,7 @@ pub fn verify_native_service_worker_bootstrap(
         "lifecycle",
         &bootstrap.lifecycle,
         decoded.payload.len(),
+        entry_alignment,
         &mut seen_oids,
         &mut seen_offsets,
     )?;
@@ -263,6 +285,7 @@ fn verify_entries(
     label: &str,
     entries: &BTreeMap<String, NativeServiceWorkerBootstrapEntry>,
     payload_len: usize,
+    entry_alignment: usize,
     seen_oids: &mut BTreeSet<u16>,
     seen_offsets: &mut BTreeSet<usize>,
 ) -> Result<BTreeMap<String, VerifiedNativeServiceWorkerEntry>, NativeServiceWorkerBootstrapError> {
@@ -291,6 +314,11 @@ fn verify_entries(
         if entry_offset >= payload_len {
             return Err(invalid(format!(
                 "native Service {source_id} {label} {name:?} offset {entry_offset} is outside decoded payload length {payload_len}"
+            )));
+        }
+        if entry_alignment == 0 || entry_offset % entry_alignment != 0 {
+            return Err(invalid(format!(
+                "native Service {source_id} {label} {name:?} offset {entry_offset} is not aligned to {entry_alignment} bytes"
             )));
         }
         if !seen_offsets.insert(entry_offset) {
@@ -366,8 +394,8 @@ impl std::error::Error for NativeServiceWorkerBootstrapError {}
 /// Native Service executor for the exact Phase-2 ABI currently emitted by RELC.
 ///
 /// Construction consumes only a verified bootstrap and maps its immutable payload
-/// W->X. Public calls are zero-argument Boolean leaves; any other ABI shape fails
-/// closed so unsupported Services stay on the evaluator fallback path.
+/// W->X. Public calls are zero-argument or one-Boolean-argument leaves; any other
+/// ABI shape fails closed so unsupported Services stay on the evaluator fallback path.
 #[derive(Debug)]
 pub struct NativeServiceExecutor {
     bootstrap: VerifiedNativeServiceWorkerBootstrap,
@@ -383,12 +411,6 @@ impl NativeServiceExecutor {
                 "native Service executor requires at least one public export".into(),
             ));
         }
-        if !bootstrap.lifecycle_entries().is_empty() {
-            return Err(executor_invalid(
-                "native Service lifecycle ABI is not enabled yet; keep this Service on evaluator fallback"
-                    .into(),
-            ));
-        }
         let image = NativeExecutableImage::new(bootstrap.payload())?;
         Ok(Self { bootstrap, image })
     }
@@ -398,17 +420,102 @@ impl NativeServiceExecutor {
     }
 
     pub const fn platform_supported() -> bool {
-        cfg!(all(target_arch = "x86_64", any(unix, windows)))
+        cfg!(any(
+            all(target_arch = "x86_64", any(unix, windows)),
+            all(target_arch = "aarch64", unix)
+        ))
+    }
+
+    /// Invoke a public native Service export through its stable OID binding.
+    /// This is the entry point used by OID-based CTI ServiceCall adapters.
+    /// The current machine-code ABI remains zero-argument Boolean; unsupported
+    /// argument shapes fail before entering executable memory.
+    pub fn call_oid(&self, oid: u16, args: Vec<Value>) -> Result<Value, ServiceExecutionError> {
+        if !args.is_empty() {
+            return Err(ServiceExecutionError::new(
+                "SVC4100",
+                format!(
+                    "native OID {oid} uses the zero-argument ABI, received {} argument(s)",
+                    args.len()
+                ),
+            ));
+        }
+        let entry = self.bootstrap.export_by_oid(oid).ok_or_else(|| {
+            ServiceExecutionError::new(
+                "SVC4101",
+                format!("unknown native Service export OID {oid}"),
+            )
+        })?;
+        self.image
+            .call_bool(entry.entry_offset)
+            .map(Value::Bool)
+            .map_err(|error| ServiceExecutionError::new("SVC4100", error.to_string()))
+    }
+
+    /// Run the direct ServiceCall CTI emitted for one native Service export.
+    ///
+    /// The Task must be pinned to this exact Runtime Image and Service SourceId.
+    /// Its graph is validated before dispatch, and its numeric entry OID must
+    /// resolve to a public export in this verified native bootstrap. The current
+    /// native ABI still accepts only zero arguments and returns a Boolean.
+    pub fn execute_cti_task(
+        &self,
+        task: Arc<LoadedTaskImage>,
+        input: &[u8],
+        timeout: Duration,
+        cancelled: &AtomicBool,
+    ) -> Result<Vec<u8>, String> {
+        let runtime_image = hex::encode(task.runtime_image_sha256());
+        if runtime_image != self.bootstrap.runtime_image_id() {
+            return Err("native Service CTI Task targets a different Runtime Image".into());
+        }
+        let source_id = CompiledTaskGraph::root_source_id(&task)?;
+        if source_id != self.bootstrap.source_id().as_str() {
+            return Err("native Service CTI Task targets a different Service SourceId".into());
+        }
+
+        let mut execution = TaskExecution::new(task, input, timeout)?;
+        if !execution.is_supported_native_service_graph() {
+            return Err("CTI graph is not the supported direct native ServiceCall shape".into());
+        }
+        let entry_oids = execution
+            .graph
+            .bindings
+            .iter()
+            .filter_map(|(&node_id, binding)| {
+                (execution.graph.nodes.get(&node_id)?.kind
+                    == container_ipc::CtiNodeKind::ServiceCall)
+                    .then_some((node_id, binding.entry_oid))
+            })
+            .collect::<BTreeMap<_, _>>();
+
+        execution.run(cancelled, |node, _task, node_input| {
+            if node.kind != container_ipc::CtiNodeKind::ServiceCall {
+                return Err(format!(
+                    "unsupported native Service CTI node {:?}",
+                    node.kind
+                ));
+            }
+            if !node_input.is_empty() {
+                return Err("native Service CTI entry uses the zero-argument ABI".into());
+            }
+            let oid = entry_oids
+                .get(&node.id)
+                .copied()
+                .ok_or_else(|| format!("native Service CTI node {} has no entry OID", node.id))?;
+            let value = self
+                .call_oid(oid, Vec::new())
+                .map_err(|error| format!("{}: {}", error.code, error.message))?;
+            serde_json::to_vec(&value)
+                .map_err(|error| format!("serialize native Service CTI result: {error}"))
+        })
     }
 
     fn call_export(&self, function: &str) -> Result<Value, ServiceExecutionError> {
         let entry = self.bootstrap.export(function).ok_or_else(|| {
             ServiceExecutionError::new("SVC4101", format!("unknown native export {function:?}"))
         })?;
-        self.image
-            .call_bool(entry.entry_offset)
-            .map(Value::Bool)
-            .map_err(|error| ServiceExecutionError::new("SVC4100", error.to_string()))
+        self.call_oid(entry.oid, Vec::new())
     }
 }
 
@@ -428,22 +535,23 @@ impl ServiceExecutor for NativeServiceExecutor {
         })
     }
 
+    fn call_oid<'a>(&'a self, oid: u16, args: Vec<Value>) -> ServiceExecutionFuture<'a> {
+        Box::pin(async move { NativeServiceExecutor::call_oid(self, oid, args) })
+    }
+
     fn lifecycle<'a>(
         &'a self,
         phase: ServiceLifecycle,
         _argument: Value,
     ) -> ServiceLifecycleFuture<'a> {
         Box::pin(async move {
-            if self.bootstrap.lifecycle(phase.as_str()).is_some() {
-                return Err(ServiceExecutionError::new(
-                    "SVC4100",
-                    format!(
-                        "native lifecycle {:?} is present but the lifecycle native ABI is not enabled",
-                        phase.as_str()
-                    ),
-                ));
-            }
-            Ok(None)
+            let Some(entry) = self.bootstrap.lifecycle(phase.as_str()) else {
+                return Ok(None);
+            };
+            self.image
+                .call_bool(entry.entry_offset)
+                .map(|value| Some(Value::Bool(value)))
+                .map_err(|error| ServiceExecutionError::new("SVC4100", error.to_string()))
         })
     }
 }
@@ -526,7 +634,7 @@ impl Drop for NativeExecutableImage {
     }
 }
 
-#[cfg(all(unix, target_arch = "x86_64"))]
+#[cfg(all(unix, any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn platform_allocate_executable(
     payload: &[u8],
 ) -> Result<NativeExecutableImage, NativeServiceExecutorError> {
@@ -574,6 +682,10 @@ fn platform_allocate_executable(
     unsafe {
         std::ptr::copy_nonoverlapping(payload.as_ptr(), mapped.cast::<u8>(), payload.len());
     }
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        synchronize_instruction_cache(mapped.cast(), payload.len());
+    }
     if unsafe { mprotect(mapped, payload.len(), PROT_READ | PROT_EXEC) } != 0 {
         let error = std::io::Error::last_os_error();
         unsafe {
@@ -588,6 +700,44 @@ fn platform_allocate_executable(
         ptr: mapped.cast(),
         len: payload.len(),
     })
+}
+
+#[cfg(all(unix, target_arch = "aarch64"))]
+unsafe fn synchronize_instruction_cache(ptr: *mut u8, len: usize) {
+    use std::arch::asm;
+
+    let ctr: u64;
+    asm!(
+        "mrs {ctr}, ctr_el0",
+        ctr = out(reg) ctr,
+        options(nomem, nostack, preserves_flags)
+    );
+    let data_line = 4usize << ((ctr >> 16) & 0x0f);
+    let instruction_line = 4usize << (ctr & 0x0f);
+    let start = ptr as usize;
+    let end = start.saturating_add(len);
+
+    let mut address = start & !(data_line - 1);
+    while address < end {
+        asm!(
+            "dc cvau, {address}",
+            address = in(reg) address,
+            options(nostack, preserves_flags)
+        );
+        address = address.saturating_add(data_line);
+    }
+    asm!("dsb ish", options(nostack, preserves_flags));
+
+    address = start & !(instruction_line - 1);
+    while address < end {
+        asm!(
+            "ic ivau, {address}",
+            address = in(reg) address,
+            options(nostack, preserves_flags)
+        );
+        address = address.saturating_add(instruction_line);
+    }
+    asm!("dsb ish", "isb", options(nostack, preserves_flags));
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -670,7 +820,10 @@ fn platform_allocate_executable(
     })
 }
 
-#[cfg(not(all(target_arch = "x86_64", any(unix, windows))))]
+#[cfg(not(any(
+    all(target_arch = "x86_64", any(unix, windows)),
+    all(target_arch = "aarch64", unix)
+)))]
 fn platform_allocate_executable(
     _payload: &[u8],
 ) -> Result<NativeExecutableImage, NativeServiceExecutorError> {
@@ -681,7 +834,7 @@ fn platform_allocate_executable(
     )))
 }
 
-#[cfg(all(unix, target_arch = "x86_64"))]
+#[cfg(all(unix, any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn platform_free_executable(ptr: *mut u8, len: usize) {
     use std::ffi::c_void;
 
@@ -707,15 +860,19 @@ fn platform_free_executable(ptr: *mut u8, _len: usize) {
     }
 }
 
-#[cfg(not(all(target_arch = "x86_64", any(unix, windows))))]
+#[cfg(not(any(
+    all(target_arch = "x86_64", any(unix, windows)),
+    all(target_arch = "aarch64", unix)
+)))]
 fn platform_free_executable(_ptr: *mut u8, _len: usize) {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::service_bin::{
-        assemble_service_bin, encode_cached_service_bin, AssemblyRecordKind, RequiredOid,
-        ServiceAssemblyPlan, VerifiedAssemblyOidRecord, DONE_OID, SERVICE_PLAN_FORMAT,
+        assemble_service_bin, encode_cached_service_bin, AssemblyRecordKind, OidRelocation,
+        OidRelocationKind, RequiredOid, ServiceAssemblyPlan, VerifiedAssemblyOidRecord, DONE_OID,
+        SERVICE_PLAN_FORMAT,
     };
     use crate::source_registry::RelSourceKind;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -735,6 +892,7 @@ mod tests {
     }
 
     fn fixture() -> Fixture {
+        let entry_alignment = if cfg!(target_arch = "aarch64") { 4 } else { 1 };
         let source_id = SourceId::physical(RelSourceKind::Service, "worker").unwrap();
         let target = OidTarget::current().label();
         let export_oid = REL_OID_START;
@@ -775,7 +933,7 @@ mod tests {
                     record_hash: export_hash,
                     kind: AssemblyRecordKind::ServiceExport,
                     target_fingerprint: target.clone(),
-                    alignment: 1,
+                    alignment: entry_alignment,
                     entry_offset: 0,
                     frame_terminator: Some(DONE_OID),
                     diagnostics: Vec::new(),
@@ -790,7 +948,7 @@ mod tests {
                     record_hash: lifecycle_hash,
                     kind: AssemblyRecordKind::Function,
                     target_fingerprint: target.clone(),
-                    alignment: 1,
+                    alignment: entry_alignment,
                     entry_offset: 0,
                     frame_terminator: Some(DONE_OID),
                     diagnostics: Vec::new(),
@@ -859,17 +1017,54 @@ mod tests {
         .unwrap();
         assert_eq!(verified.runtime_image_id(), "image-b");
         assert_eq!(verified.source_id(), &fixture.source_id);
-        assert_eq!(&verified.payload()[..2], &[0xC3, 0xC3]);
         assert_eq!(verified.payload().len() % 8, 0);
-        assert!(verified.payload()[2..].iter().all(|byte| *byte == 0));
-        assert_eq!(
-            verified.export("run").unwrap().entry_offset,
-            usize::try_from(fixture.export_offset).unwrap()
-        );
+        let export_offset = usize::try_from(fixture.export_offset).unwrap();
+        let lifecycle_offset = usize::try_from(fixture.lifecycle_offset).unwrap();
+        let mut expected_payload = vec![0; verified.payload().len()];
+        expected_payload[export_offset] = 0xC3;
+        expected_payload[lifecycle_offset] = 0xC3;
+        assert_eq!(verified.payload(), expected_payload);
+        assert_eq!(verified.export("run").unwrap().entry_offset, export_offset);
         assert_eq!(
             verified.lifecycle("start").unwrap().entry_offset,
-            usize::try_from(fixture.lifecycle_offset).unwrap()
+            lifecycle_offset
         );
+    }
+
+    #[test]
+    fn rejects_zero_oid_index_generation() {
+        let mut fixture = fixture();
+        fixture.bootstrap.oid_index_generation = 0;
+        let error = verify_native_service_worker_bootstrap(
+            fixture.bootstrap.clone(),
+            "image-b",
+            &fixture.source_id,
+        )
+        .unwrap_err();
+        assert!(error.message().contains("zero OID index generation"));
+    }
+
+    #[test]
+    fn rejects_unaligned_aarch64_dispatch_entries() {
+        let fixture = fixture();
+        let entries = BTreeMap::from([(
+            "run".to_string(),
+            NativeServiceWorkerBootstrapEntry {
+                oid: REL_OID_START,
+                entry_offset: 1,
+            },
+        )]);
+        let error = verify_entries(
+            &fixture.source_id,
+            "export",
+            &entries,
+            16,
+            4,
+            &mut BTreeSet::new(),
+            &mut BTreeSet::new(),
+        )
+        .unwrap_err();
+        assert!(error.message().contains("not aligned to 4 bytes"));
     }
 
     #[test]
@@ -945,12 +1140,418 @@ mod tests {
 
     #[cfg(all(target_arch = "x86_64", any(unix, windows)))]
     #[test]
+    fn assembled_x86_64_service_call_executes_through_native_worker() {
+        let target = OidTarget::current().label();
+        let caller = REL_OID_START;
+        let callee = REL_OID_START + 1;
+        let mut caller_code = if cfg!(windows) {
+            vec![
+                0x48, 0x83, 0xEC, 0x28, // reserve shadow space and align stack
+                0xE8, 0, 0, 0, 0, // call callee
+                0x48, 0x83, 0xC4, 0x28, 0xC3,
+            ]
+        } else {
+            vec![
+                0x48, 0x83, 0xEC, 0x08, // align stack
+                0xE8, 0, 0, 0, 0, // call callee
+                0x48, 0x83, 0xC4, 0x08, 0xC3,
+            ]
+        };
+        let caller_record = VerifiedAssemblyOidRecord {
+            oid: caller,
+            record_hash: "a".repeat(64),
+            kind: AssemblyRecordKind::ServiceExport,
+            target_fingerprint: target.clone(),
+            alignment: 16,
+            entry_offset: 0,
+            frame_terminator: Some(DONE_OID),
+            diagnostics: Vec::new(),
+            machine_code: std::mem::take(&mut caller_code),
+            relocations: vec![OidRelocation {
+                offset: 5,
+                kind: OidRelocationKind::Rel32ToOid {
+                    target_oid: callee,
+                    addend: 0,
+                },
+            }],
+        };
+        let callee_record = VerifiedAssemblyOidRecord {
+            oid: callee,
+            record_hash: "b".repeat(64),
+            kind: AssemblyRecordKind::Function,
+            target_fingerprint: target.clone(),
+            alignment: 16,
+            entry_offset: 0,
+            frame_terminator: Some(DONE_OID),
+            diagnostics: Vec::new(),
+            machine_code: vec![0xB8, 1, 0, 0, 0, 0xC3],
+            relocations: Vec::new(),
+        };
+        let plan = ServiceAssemblyPlan {
+            format: SERVICE_PLAN_FORMAT,
+            service_identity: "service:native-call-test".into(),
+            service_source_sha256: "c".repeat(64),
+            index_identity_sha256: "d".repeat(64),
+            target_fingerprint: target,
+            entry_oids: vec![caller],
+            required_oids: vec![
+                RequiredOid {
+                    oid: caller,
+                    record_hash: "a".repeat(64),
+                    kind: AssemblyRecordKind::ServiceExport,
+                },
+                RequiredOid {
+                    oid: callee,
+                    record_hash: "b".repeat(64),
+                    kind: AssemblyRecordKind::Function,
+                },
+            ],
+            placement_order: vec![caller, callee],
+            call_graph: BTreeMap::from([(caller, BTreeSet::from([callee]))]),
+            service_data: Vec::new(),
+            data_alignment: 8,
+            dependency_hashes: BTreeMap::new(),
+            compile_options: BTreeMap::new(),
+        };
+        let bin = assemble_service_bin(
+            &plan,
+            &BTreeMap::from([(caller, caller_record), (callee, callee_record)]),
+        )
+        .unwrap();
+        let image = NativeExecutableImage::new(&bin.payload).unwrap();
+        assert!(image.call_bool(bin.placements[&caller].entry).unwrap());
+    }
+
+    #[cfg(all(target_arch = "aarch64", unix))]
+    #[test]
+    fn assembled_aarch64_service_call_executes_through_native_worker() {
+        let target = OidTarget::current().label();
+        let caller = REL_OID_START;
+        let callee = REL_OID_START + 1;
+        let caller_words = [
+            0xA9BF_7BFDu32, // stp x29, x30, [sp, #-16]!
+            0x9400_0000u32, // bl callee
+            0xA8C1_7BFDu32, // ldp x29, x30, [sp], #16
+            0xD65F_03C0u32, // ret
+        ];
+        let caller_code = caller_words
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect::<Vec<_>>();
+        let callee_code = [0xD280_0020u32, 0xD65F_03C0u32]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect::<Vec<_>>();
+        let caller_record = VerifiedAssemblyOidRecord {
+            oid: caller,
+            record_hash: "a".repeat(64),
+            kind: AssemblyRecordKind::ServiceExport,
+            target_fingerprint: target.clone(),
+            alignment: 4,
+            entry_offset: 0,
+            frame_terminator: Some(DONE_OID),
+            diagnostics: Vec::new(),
+            machine_code: caller_code,
+            relocations: vec![OidRelocation {
+                offset: 4,
+                kind: OidRelocationKind::Aarch64Call26ToOid {
+                    target_oid: callee,
+                    addend: 0,
+                },
+            }],
+        };
+        let callee_record = VerifiedAssemblyOidRecord {
+            oid: callee,
+            record_hash: "b".repeat(64),
+            kind: AssemblyRecordKind::Function,
+            target_fingerprint: target.clone(),
+            alignment: 4,
+            entry_offset: 0,
+            frame_terminator: Some(DONE_OID),
+            diagnostics: Vec::new(),
+            machine_code: callee_code,
+            relocations: Vec::new(),
+        };
+        let plan = ServiceAssemblyPlan {
+            format: SERVICE_PLAN_FORMAT,
+            service_identity: "service:native-call-test".into(),
+            service_source_sha256: "c".repeat(64),
+            index_identity_sha256: "d".repeat(64),
+            target_fingerprint: target,
+            entry_oids: vec![caller],
+            required_oids: vec![
+                RequiredOid {
+                    oid: caller,
+                    record_hash: "a".repeat(64),
+                    kind: AssemblyRecordKind::ServiceExport,
+                },
+                RequiredOid {
+                    oid: callee,
+                    record_hash: "b".repeat(64),
+                    kind: AssemblyRecordKind::Function,
+                },
+            ],
+            placement_order: vec![caller, callee],
+            call_graph: BTreeMap::from([(caller, BTreeSet::from([callee]))]),
+            service_data: Vec::new(),
+            data_alignment: 8,
+            dependency_hashes: BTreeMap::new(),
+            compile_options: BTreeMap::new(),
+        };
+        let bin = assemble_service_bin(
+            &plan,
+            &BTreeMap::from([(caller, caller_record), (callee, callee_record)]),
+        )
+        .unwrap();
+        let image = NativeExecutableImage::new(&bin.payload).unwrap();
+        assert!(image.call_bool(bin.placements[&caller].entry).unwrap());
+    }
+
+    fn assembled_call_image(
+        caller_code: Vec<u8>,
+        callee_code: Vec<u8>,
+        relocation: OidRelocation,
+        alignment: u32,
+    ) -> (NativeExecutableImage, usize) {
+        let target = OidTarget::current().label();
+        let caller = REL_OID_START;
+        let callee = REL_OID_START + 1;
+        let caller_record = VerifiedAssemblyOidRecord {
+            oid: caller,
+            record_hash: "a".repeat(64),
+            kind: AssemblyRecordKind::ServiceExport,
+            target_fingerprint: target.clone(),
+            alignment,
+            entry_offset: 0,
+            frame_terminator: Some(DONE_OID),
+            diagnostics: Vec::new(),
+            machine_code: caller_code,
+            relocations: vec![relocation],
+        };
+        let callee_record = VerifiedAssemblyOidRecord {
+            oid: callee,
+            record_hash: "b".repeat(64),
+            kind: AssemblyRecordKind::Function,
+            target_fingerprint: target.clone(),
+            alignment,
+            entry_offset: 0,
+            frame_terminator: Some(DONE_OID),
+            diagnostics: Vec::new(),
+            machine_code: callee_code,
+            relocations: Vec::new(),
+        };
+        let plan = ServiceAssemblyPlan {
+            format: SERVICE_PLAN_FORMAT,
+            service_identity: "service:native-call-abi-test".into(),
+            service_source_sha256: "c".repeat(64),
+            index_identity_sha256: "d".repeat(64),
+            target_fingerprint: target,
+            entry_oids: vec![caller],
+            required_oids: vec![
+                RequiredOid {
+                    oid: caller,
+                    record_hash: "a".repeat(64),
+                    kind: AssemblyRecordKind::ServiceExport,
+                },
+                RequiredOid {
+                    oid: callee,
+                    record_hash: "b".repeat(64),
+                    kind: AssemblyRecordKind::Function,
+                },
+            ],
+            placement_order: vec![caller, callee],
+            call_graph: BTreeMap::from([(caller, BTreeSet::from([callee]))]),
+            service_data: Vec::new(),
+            data_alignment: 8,
+            dependency_hashes: BTreeMap::new(),
+            compile_options: BTreeMap::new(),
+        };
+        let bin = assemble_service_bin(
+            &plan,
+            &BTreeMap::from([(caller, caller_record), (callee, callee_record)]),
+        )
+        .unwrap();
+        (
+            NativeExecutableImage::new(&bin.payload).unwrap(),
+            bin.placements[&caller].entry,
+        )
+    }
+
+    #[cfg(all(target_arch = "x86_64", any(unix, windows)))]
+    #[test]
+    fn assembled_x86_64_service_call_marshals_boolean_argument() {
+        let mut caller = vec![
+            if cfg!(windows) { 0xB9 } else { 0xBF }, // mov ecx/edi, 1
+            1,
+            0,
+            0,
+            0,
+        ];
+        if cfg!(windows) {
+            caller.extend_from_slice(&[0x48, 0x83, 0xEC, 0x28]);
+        } else {
+            caller.extend_from_slice(&[0x48, 0x83, 0xEC, 0x08]);
+        }
+        caller.extend_from_slice(&[0xE8, 0, 0, 0, 0]);
+        if cfg!(windows) {
+            caller.extend_from_slice(&[0x48, 0x83, 0xC4, 0x28]);
+        } else {
+            caller.extend_from_slice(&[0x48, 0x83, 0xC4, 0x08]);
+        }
+        caller.push(0xC3);
+        let callee = if cfg!(windows) {
+            vec![0x89, 0xC8, 0xC3] // mov eax, ecx; ret
+        } else {
+            vec![0x89, 0xF8, 0xC3] // mov eax, edi; ret
+        };
+        let (image, entry) = assembled_call_image(
+            caller,
+            callee,
+            OidRelocation {
+                offset: 10,
+                kind: OidRelocationKind::Rel32ToOid {
+                    target_oid: REL_OID_START + 1,
+                    addend: 0,
+                },
+            },
+            16,
+        );
+        assert!(image.call_bool(entry).unwrap());
+    }
+
+    #[cfg(all(target_arch = "aarch64", unix))]
+    #[test]
+    fn assembled_aarch64_service_call_marshals_boolean_argument() {
+        let caller = [
+            0xA9BF_7BFDu32, // stp x29, x30, [sp, #-16]!
+            0xD280_0020u32, // mov x0, #1
+            0x9400_0000u32, // bl callee
+            0xA8C1_7BFDu32, // ldp x29, x30, [sp], #16
+            0xD65F_03C0u32, // ret
+        ]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect::<Vec<_>>();
+        let (image, entry) = assembled_call_image(
+            caller,
+            0xD65F_03C0u32.to_le_bytes().to_vec(),
+            OidRelocation {
+                offset: 8,
+                kind: OidRelocationKind::Aarch64Call26ToOid {
+                    target_oid: REL_OID_START + 1,
+                    addend: 0,
+                },
+            },
+            4,
+        );
+        assert!(image.call_bool(entry).unwrap());
+    }
+
+    #[cfg(all(target_arch = "x86_64", any(unix, windows)))]
+    #[test]
     fn executable_image_runs_canonical_boolean_leafs() {
         let true_image = NativeExecutableImage::new(&[0xB8, 1, 0, 0, 0, 0xC3]).unwrap();
         assert!(true_image.call_bool(0).unwrap());
 
         let false_image = NativeExecutableImage::new(&[0x31, 0xC0, 0xC3]).unwrap();
         assert!(!false_image.call_bool(0).unwrap());
+    }
+
+    #[cfg(all(target_arch = "aarch64", unix))]
+    #[test]
+    fn executable_image_runs_aarch64_boolean_leafs() {
+        let true_image = NativeExecutableImage::new(&[
+            0x20, 0x00, 0x80, 0xD2, // mov x0, #1
+            0xC0, 0x03, 0x5F, 0xD6, // ret
+        ])
+        .unwrap();
+        assert!(true_image.call_bool(0).unwrap());
+
+        let false_image = NativeExecutableImage::new(&[
+            0x00, 0x00, 0x80, 0xD2, // mov x0, #0
+            0xC0, 0x03, 0x5F, 0xD6, // ret
+        ])
+        .unwrap();
+        assert!(!false_image.call_bool(0).unwrap());
+    }
+
+    #[cfg(all(target_arch = "x86_64", any(unix, windows)))]
+    #[test]
+    fn native_lifecycle_hook_returns_its_boolean_result() {
+        let source_id = SourceId::physical(RelSourceKind::Service, "lifecycle").unwrap();
+        let bootstrap = VerifiedNativeServiceWorkerBootstrap {
+            runtime_image_id: "image-lifecycle".into(),
+            source_id,
+            oid_index_generation: 1,
+            plan_hash: "a".repeat(64),
+            assembly_hash: "b".repeat(64),
+            target_fingerprint: OidTarget::current().label(),
+            bin_path: PathBuf::from("test.bin"),
+            payload: vec![0xB8, 1, 0, 0, 0, 0xC3, 0x31, 0xC0, 0xC3],
+            exports: BTreeMap::from([(
+                "run".into(),
+                VerifiedNativeServiceWorkerEntry {
+                    oid: REL_OID_START,
+                    entry_offset: 6,
+                },
+            )]),
+            lifecycle: BTreeMap::from([(
+                "start".into(),
+                VerifiedNativeServiceWorkerEntry {
+                    oid: REL_OID_START + 1,
+                    entry_offset: 0,
+                },
+            )]),
+        };
+        let executor = NativeServiceExecutor::new(bootstrap).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let result = runtime
+            .block_on(executor.lifecycle(ServiceLifecycle::Start, Value::Null))
+            .unwrap();
+        assert!(matches!(result, Some(Value::Bool(true))));
+    }
+
+    #[cfg(all(target_arch = "x86_64", any(unix, windows)))]
+    #[test]
+    fn native_service_executor_dispatches_only_public_exports_by_oid() {
+        let source_id = SourceId::physical(RelSourceKind::Service, "oid-call").unwrap();
+        let bootstrap = VerifiedNativeServiceWorkerBootstrap {
+            runtime_image_id: "image-oid-call".into(),
+            source_id,
+            oid_index_generation: 1,
+            plan_hash: "a".repeat(64),
+            assembly_hash: "b".repeat(64),
+            target_fingerprint: OidTarget::current().label(),
+            bin_path: PathBuf::from("test.bin"),
+            payload: vec![0xB8, 1, 0, 0, 0, 0xC3],
+            exports: BTreeMap::from([(
+                "run".into(),
+                VerifiedNativeServiceWorkerEntry {
+                    oid: REL_OID_START,
+                    entry_offset: 0,
+                },
+            )]),
+            lifecycle: BTreeMap::from([(
+                "start".into(),
+                VerifiedNativeServiceWorkerEntry {
+                    oid: REL_OID_START + 1,
+                    entry_offset: 0,
+                },
+            )]),
+        };
+        assert!(bootstrap.export_by_oid(REL_OID_START).is_some());
+        assert!(bootstrap.export_by_oid(REL_OID_START + 1).is_none());
+        let executor = NativeServiceExecutor::new(bootstrap).unwrap();
+        assert_eq!(
+            executor.call_oid(REL_OID_START, Vec::new()).unwrap(),
+            Value::Bool(true)
+        );
+        assert!(executor.call_oid(REL_OID_START + 1, Vec::new()).is_err());
+        assert!(executor
+            .call_oid(REL_OID_START, vec![Value::Bool(true)])
+            .is_err());
     }
 
     #[cfg(all(target_arch = "x86_64", any(unix, windows)))]

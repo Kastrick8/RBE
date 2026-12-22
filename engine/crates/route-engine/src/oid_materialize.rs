@@ -12,9 +12,16 @@ use sha2::{Digest, Sha256};
 
 use crate::oid_link::{LinkedRelBinding, LinkedRelKind};
 use crate::service_oid::{
-    OidCache, OidDiagnostic, OidError, OidRecord, OidRecordKind, OidRelocation,
+    OidCache, OidDiagnostic, OidError, OidRecord, OidRecordKind, OidRelocation, OidRelocationKind,
     OID_NATIVE_ABI_VERSION, OID_RECORD_FORMAT_VERSION,
 };
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeSymbolicCall {
+    pub offset: u32,
+    pub target_symbol: String,
+    pub addend: i64,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NativeOidFragment {
@@ -26,6 +33,7 @@ pub struct NativeOidFragment {
     /// are added separately from `LinkedRelBinding.required_symbols`.
     pub required_oids: BTreeSet<u16>,
     pub relocations: Vec<OidRelocation>,
+    pub symbolic_calls: Vec<NativeSymbolicCall>,
     pub diagnostics: Vec<OidDiagnostic>,
     pub machine_code: Vec<u8>,
 }
@@ -38,6 +46,7 @@ impl NativeOidFragment {
             alignment: 1,
             required_oids: BTreeSet::new(),
             relocations: Vec::new(),
+            symbolic_calls: Vec::new(),
             diagnostics: Vec::new(),
             machine_code,
         }
@@ -120,6 +129,7 @@ pub fn materialize_rel_records(
     let mut records = Vec::with_capacity(bindings.len());
 
     for (canonical_id, binding) in bindings {
+        validate_linked_binding(cache, canonical_id, binding)?;
         let fragment =
             fragments
                 .get(canonical_id)
@@ -128,6 +138,7 @@ pub fn materialize_rel_records(
                     oid: binding.oid,
                 })?;
         let mut required = fragment.required_oids.clone();
+        let mut materialized_fragment = fragment.clone();
         for dependency in &binding.required_symbols {
             let target = bindings.get(dependency).ok_or_else(|| {
                 OidMaterializeError::MissingRelDependency {
@@ -137,13 +148,34 @@ pub fn materialize_rel_records(
             })?;
             required.insert(target.oid);
         }
+        for call in &fragment.symbolic_calls {
+            let target = bindings.get(&call.target_symbol).ok_or_else(|| {
+                OidMaterializeError::MissingRelDependency {
+                    canonical_id: canonical_id.clone(),
+                    dependency: call.target_symbol.clone(),
+                }
+            })?;
+            if !binding.required_symbols.contains(&call.target_symbol) {
+                return Err(OidMaterializeError::MissingRelDependency {
+                    canonical_id: canonical_id.clone(),
+                    dependency: call.target_symbol.clone(),
+                });
+            }
+            required.insert(target.oid);
+            materialized_fragment.relocations.push(OidRelocation {
+                kind: OidRelocationKind::CallTarget,
+                offset: call.offset,
+                target_oid: target.oid,
+                addend: call.addend,
+            });
+        }
 
         records.push(build_record(
             cache,
             binding.oid,
             record_kind(binding.kind),
             canonical_id.clone(),
-            fragment,
+            &materialized_fragment,
             required,
         )?);
     }
@@ -177,6 +209,61 @@ pub fn remove_retired_dynamic_records(
         }
     }
     Ok(removed)
+}
+
+fn validate_linked_binding(
+    cache: &OidCache,
+    canonical_id: &str,
+    binding: &LinkedRelBinding,
+) -> Result<(), OidMaterializeError> {
+    if binding.canonical_id != canonical_id {
+        return Err(OidMaterializeError::StaleRelBinding {
+            canonical_id: canonical_id.to_string(),
+            reason: format!(
+                "binding identity names {:?}, not the map key",
+                binding.canonical_id
+            ),
+        });
+    }
+    match cache.index().rel_bindings.get(canonical_id) {
+        Some(indexed_oid) if *indexed_oid == binding.oid => {}
+        Some(indexed_oid) => {
+            return Err(OidMaterializeError::StaleRelBinding {
+                canonical_id: canonical_id.to_string(),
+                reason: format!(
+                    "binding OID {} differs from authoritative index OID {indexed_oid}",
+                    binding.oid
+                ),
+            });
+        }
+        None => {
+            return Err(OidMaterializeError::StaleRelBinding {
+                canonical_id: canonical_id.to_string(),
+                reason: "symbol is absent from the authoritative OID index".into(),
+            });
+        }
+    }
+
+    let spec = crate::oid_link::LinkedRelSymbolSpec {
+        canonical_id: binding.canonical_id.clone(),
+        kind: binding.kind,
+        source_sha256: binding.source_sha256.clone(),
+        required_symbols: binding.required_symbols.clone(),
+        capabilities: binding.capabilities.clone(),
+    };
+    let expected_identity =
+        spec.identity_sha256()
+            .map_err(|error| OidMaterializeError::StaleRelBinding {
+                canonical_id: canonical_id.to_string(),
+                reason: format!("linked symbol identity is invalid: {error}"),
+            })?;
+    if expected_identity != binding.identity_sha256 {
+        return Err(OidMaterializeError::StaleRelBinding {
+            canonical_id: canonical_id.to_string(),
+            reason: "identity digest does not match the bound symbol metadata".into(),
+        });
+    }
+    Ok(())
 }
 
 fn build_record(
@@ -268,6 +355,10 @@ pub enum OidMaterializeError {
         canonical_id: String,
         dependency: String,
     },
+    StaleRelBinding {
+        canonical_id: String,
+        reason: String,
+    },
     SelfDependency {
         oid: u16,
         name: String,
@@ -283,6 +374,7 @@ impl fmt::Display for OidMaterializeError {
             Self::MissingRelFragment { canonical_id, oid } => write!(formatter, "linked REL symbol {canonical_id:?} owns OID {oid} but native lowering produced no fragment"),
             Self::UnknownRelFragment(canonical_id) => write!(formatter, "native lowering produced fragment for unlinked REL symbol {canonical_id:?}"),
             Self::MissingRelDependency { canonical_id, dependency } => write!(formatter, "linked REL symbol {canonical_id:?} requires missing linked symbol {dependency:?}"),
+            Self::StaleRelBinding { canonical_id, reason } => write!(formatter, "linked REL binding {canonical_id:?} is stale or inconsistent: {reason}"),
             Self::SelfDependency { oid, name } => write!(formatter, "OID {oid} ({name}) lists itself as a materialization dependency"),
         }
     }
@@ -410,6 +502,57 @@ mod tests {
             required
         );
 
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rel_materialization_rejects_stale_oid_and_symbol_identity() {
+        let desired = vec![LinkedRelSymbolSpec {
+            canonical_id: "module_demo_run".into(),
+            kind: LinkedRelKind::Function,
+            source_sha256: sha('a'),
+            required_symbols: BTreeSet::new(),
+            capabilities: BTreeSet::new(),
+        }];
+        let mut index = OidIndex::fresh();
+        let report = reconcile_rel_index(&mut index, &desired, &BTreeSet::new())
+            .expect("reconcile linked REL binding");
+
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock before UNIX epoch")
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("rbe-stale-rel-{}-{nonce}", std::process::id()));
+        let mut cache = OidCache::open_or_rebuild(&root).expect("open OID cache");
+        cache
+            .replace_index(index)
+            .expect("persist authoritative REL index");
+
+        let fragments = BTreeMap::from([(
+            "module_demo_run".to_string(),
+            NativeOidFragment::executable(vec![0xC3]),
+        )]);
+
+        let mut stale_oid = report.bindings.clone();
+        stale_oid.get_mut("module_demo_run").unwrap().oid += 1;
+        assert!(matches!(
+            materialize_rel_records(&cache, &stale_oid, &fragments),
+            Err(OidMaterializeError::StaleRelBinding { .. })
+        ));
+
+        let mut stale_identity = report.bindings.clone();
+        stale_identity
+            .get_mut("module_demo_run")
+            .unwrap()
+            .identity_sha256 = sha('0');
+        assert!(matches!(
+            materialize_rel_records(&cache, &stale_identity, &fragments),
+            Err(OidMaterializeError::StaleRelBinding { .. })
+        ));
+
+        materialize_rel_records(&cache, &report.bindings, &fragments)
+            .expect("current linked binding materializes");
         let _ = std::fs::remove_dir_all(root);
     }
 

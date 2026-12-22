@@ -472,7 +472,9 @@ fn read_array<const N: usize>(bytes: &[u8], offset: usize) -> Result<[u8; N], St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use container_ipc::container_task_image::{CtiSectionKind, CTI_SECTION_REQUIRED};
+    use container_ipc::container_task_image::{
+        CtiNodeKind, CtiSectionKind, CTI_GRAPH_ABI_VERSION_V1, CTI_SECTION_REQUIRED,
+    };
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn sample_sections(dependency_byte: u8) -> Vec<CtiSection> {
@@ -481,10 +483,23 @@ mod tests {
             .map(|kind| CtiSection {
                 kind: kind.code(),
                 flags: CTI_SECTION_REQUIRED,
-                data: if kind == CtiSectionKind::Dependencies {
-                    vec![dependency_byte]
-                } else {
-                    vec![kind.code() as u8]
+                data: match kind {
+                    CtiSectionKind::Graph => {
+                        let mut graph = Vec::new();
+                        graph.extend_from_slice(&CTI_GRAPH_ABI_VERSION_V1.to_be_bytes());
+                        graph.extend_from_slice(&0u16.to_be_bytes());
+                        graph.extend_from_slice(&0u32.to_be_bytes());
+                        graph.extend_from_slice(&1u32.to_be_bytes());
+                        graph.extend_from_slice(&0u32.to_be_bytes());
+                        graph.extend_from_slice(&(CtiNodeKind::Return as u16).to_be_bytes());
+                        graph.extend_from_slice(&0u16.to_be_bytes());
+                        for _ in 0..4 {
+                            graph.extend_from_slice(&u32::MAX.to_be_bytes());
+                        }
+                        graph
+                    }
+                    CtiSectionKind::Dependencies => vec![dependency_byte],
+                    _ => vec![kind.code() as u8],
                 },
             })
             .collect()

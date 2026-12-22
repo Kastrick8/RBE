@@ -151,6 +151,27 @@ pub struct OidTarget {
 }
 
 impl OidTarget {
+    fn validate(&self, context: &str) -> Result<(), OidError> {
+        for (label, value) in [
+            ("OS", self.os.as_str()),
+            ("architecture", self.arch.as_str()),
+            ("ABI", self.abi.as_str()),
+        ] {
+            if value.trim().is_empty() || value.len() > 64 || value.chars().any(char::is_control) {
+                return Err(OidError::InvalidIndex(format!(
+                    "{context} has an invalid target {label} value"
+                )));
+            }
+        }
+        if !matches!(self.pointer_width, 32 | 64) {
+            return Err(OidError::InvalidIndex(format!(
+                "{context} has unsupported target pointer width {}",
+                self.pointer_width
+            )));
+        }
+        Ok(())
+    }
+
     pub fn current() -> Self {
         let abi = if cfg!(target_env = "msvc") {
             "msvc"
@@ -227,6 +248,12 @@ pub struct PackageOidOwner {
     pub exports: BTreeMap<String, u16>,
 }
 
+fn next_generation(current: u64) -> Result<u64, OidError> {
+    current
+        .checked_add(1)
+        .ok_or_else(|| OidError::InvalidIndex("OID index generation is exhausted".into()))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OidIndex {
     pub format_version: u16,
@@ -282,6 +309,8 @@ impl OidIndex {
     /// Assigns a complete package export surface transactionally in-memory.
     /// Phase 3 owns the RPX caller that supplies canonical `lib_<package>...`
     /// export IDs; Phase 1 provides the reusable allocator/ownership primitive.
+    /// Low-level allocator for an unpinned in-memory index. Runtime package
+    /// upgrades must use the pin-aware package OID bridge instead.
     pub fn assign_package_exports(
         &mut self,
         name: impl Into<String>,
@@ -329,38 +358,49 @@ impl OidIndex {
             exports,
         };
         next.packages.insert(name, owner.clone());
-        next.generation = next.generation.saturating_add(1);
+        next.generation = next_generation(next.generation)?;
         next.validate_structure()?;
         *self = next;
         Ok(owner)
     }
 
-    pub fn remove_package(&mut self, name: &str) -> Option<PackageOidOwner> {
-        let removed = self.packages.remove(name);
-        if removed.is_some() {
-            self.generation = self.generation.saturating_add(1);
-        }
-        removed
+    pub fn remove_package(&mut self, name: &str) -> Result<Option<PackageOidOwner>, OidError> {
+        let Some(removed) = self.packages.get(name).cloned() else {
+            return Ok(None);
+        };
+        let generation = next_generation(self.generation)?;
+        self.packages.remove(name);
+        self.generation = generation;
+        Ok(Some(removed))
     }
 
+    /// Low-level allocator for an unpinned in-memory index. Runtime package
+    /// reconciliation must use the pin-aware REL OID bridge instead.
     pub fn assign_rel_binding(&mut self, symbol: impl Into<String>) -> Result<u16, OidError> {
         let symbol = symbol.into();
         if let Some(existing) = self.rel_bindings.get(&symbol) {
             return Ok(*existing);
         }
-        let oid = self.first_free_rel_oid()?;
-        self.rel_bindings.insert(symbol, oid);
-        self.generation = self.generation.saturating_add(1);
-        self.validate_structure()?;
+
+        // Keep failed validation from leaving a partially-mutated in-memory
+        // index that a later caller might accidentally persist.
+        let mut next = self.clone();
+        let oid = next.first_free_rel_oid()?;
+        next.rel_bindings.insert(symbol, oid);
+        next.generation = next_generation(next.generation)?;
+        next.validate_structure()?;
+        *self = next;
         Ok(oid)
     }
 
-    pub fn remove_rel_binding(&mut self, symbol: &str) -> Option<u16> {
-        let removed = self.rel_bindings.remove(symbol);
-        if removed.is_some() {
-            self.generation = self.generation.saturating_add(1);
-        }
-        removed
+    pub fn remove_rel_binding(&mut self, symbol: &str) -> Result<Option<u16>, OidError> {
+        let Some(removed) = self.rel_bindings.get(symbol).copied() else {
+            return Ok(None);
+        };
+        let generation = next_generation(self.generation)?;
+        self.rel_bindings.remove(symbol);
+        self.generation = generation;
+        Ok(Some(removed))
     }
 
     pub fn validate_structure(&self) -> Result<(), OidError> {
@@ -382,6 +422,12 @@ impl OidIndex {
                 self.compiler_abi, OID_COMPILER_ABI
             )));
         }
+        if self.generation == 0 {
+            return Err(OidError::InvalidIndex(
+                "index generation must be non-zero".into(),
+            ));
+        }
+        self.target.validate("OID index")?;
         if self.slots.len() != SLOT_COUNT {
             return Err(OidError::InvalidIndex(format!(
                 "slot map contains {} entries instead of {SLOT_COUNT}",
@@ -409,11 +455,33 @@ impl OidIndex {
                     owner.name
                 )));
             }
-            if owner.version.trim().is_empty() {
+            if owner.name.trim().is_empty()
+                || owner.name.len() > 192
+                || owner.name.chars().any(char::is_control)
+            {
                 return Err(OidError::InvalidIndex(format!(
-                    "package {key:?} has an empty version"
+                    "package {key:?} has an invalid owner name"
                 )));
             }
+            if owner.version.trim().is_empty()
+                || owner.version.len() > 128
+                || owner.version.chars().any(char::is_control)
+            {
+                return Err(OidError::InvalidIndex(format!(
+                    "package {key:?} has an invalid version"
+                )));
+            }
+            if owner.artifact_sha256.len() != 64
+                || !owner
+                    .artifact_sha256
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err(OidError::InvalidIndex(format!(
+                    "package {key:?} has an invalid SHA-256 artifact identity"
+                )));
+            }
+            let mut exported_oids = BTreeSet::new();
             for oid in &owner.owned_oids {
                 if !(OID_PACKAGE_START..=OID_PACKAGE_END).contains(oid) {
                     return Err(OidError::InvalidIndex(format!(
@@ -427,9 +495,12 @@ impl OidIndex {
                 }
             }
             for (export_id, oid) in &owner.exports {
-                if export_id.trim().is_empty() {
+                if export_id.trim().is_empty()
+                    || export_id.len() > 512
+                    || export_id.chars().any(char::is_control)
+                {
                     return Err(OidError::InvalidIndex(format!(
-                        "package {key:?} contains an empty export ID"
+                        "package {key:?} contains an invalid export ID"
                     )));
                 }
                 if !owner.owned_oids.contains(oid) {
@@ -437,14 +508,27 @@ impl OidIndex {
                         "package {key:?} export {export_id:?} points at unowned OID {oid}"
                     )));
                 }
+                if !exported_oids.insert(*oid) {
+                    return Err(OidError::InvalidIndex(format!(
+                        "package {key:?} maps more than one export to OID {oid}"
+                    )));
+                }
+            }
+            if exported_oids != owner.owned_oids {
+                return Err(OidError::InvalidIndex(format!(
+                    "package {key:?} owned OIDs and export bindings are not a one-to-one mapping"
+                )));
             }
         }
 
         let mut rel_oids = BTreeSet::new();
         for (symbol, oid) in &self.rel_bindings {
-            if symbol.trim().is_empty() {
+            if symbol.trim().is_empty()
+                || symbol.len() > 512
+                || symbol.chars().any(char::is_control)
+            {
                 return Err(OidError::InvalidIndex(
-                    "linked REL binding has an empty symbol".into(),
+                    "linked REL binding has an invalid symbol identity".into(),
                 ));
             }
             if !(OID_REL_START..=OID_REL_END).contains(oid) {
@@ -743,10 +827,28 @@ impl OidRecord {
                 self.native_abi_version, OID_NATIVE_ABI_VERSION
             )));
         }
-        if self.name.trim().is_empty() {
+        if self.name.trim().is_empty()
+            || self.name.len() > 512
+            || self.name.chars().any(char::is_control)
+        {
             return Err(OidError::InvalidRecord(format!(
-                "OID {} has an empty name",
+                "OID {} has an invalid record name",
                 self.oid
+            )));
+        }
+        self.target
+            .validate("OID record")
+            .map_err(|error| OidError::InvalidRecord(error.to_string()))?;
+        let known_flags = OID_FLAG_CALLABLE_LEAF
+            | OID_FLAG_CORE
+            | OID_FLAG_SENTINEL
+            | OID_FLAG_BASELINE_CPU
+            | OID_FLAG_RETURNS_BOOL;
+        if self.flags & !known_flags != 0 {
+            return Err(OidError::InvalidRecord(format!(
+                "OID {} contains unknown flag bits {:#x}",
+                self.oid,
+                self.flags & !known_flags
             )));
         }
         if self.alignment == 0 || !self.alignment.is_power_of_two() {
@@ -755,9 +857,12 @@ impl OidRecord {
                 self.oid, self.alignment
             )));
         }
-        if self.entry_offset as usize > self.machine_code.len() {
+        if (self.machine_code.is_empty() && self.entry_offset != 0)
+            || (!self.machine_code.is_empty()
+                && self.entry_offset as usize >= self.machine_code.len())
+        {
             return Err(OidError::InvalidRecord(format!(
-                "OID {} entry offset {} exceeds machine-code length {}",
+                "OID {} entry offset {} is invalid for machine-code length {}",
                 self.oid,
                 self.entry_offset,
                 self.machine_code.len()
@@ -766,37 +871,154 @@ impl OidRecord {
 
         let class = canonical_slot_class(self.oid);
         match class {
+            OidSlotClass::Done | OidSlotClass::EndPackage => {
+                if self.kind != OidRecordKind::Sentinel
+                    || self.flags & OID_FLAG_SENTINEL == 0
+                    || self.flags & OID_FLAG_CORE != 0
+                {
+                    return Err(OidError::InvalidRecord(format!(
+                        "sentinel OID {} must use Sentinel kind/flag only",
+                        self.oid
+                    )));
+                }
+            }
+            OidSlotClass::RbeCore => {
+                if self.kind != OidRecordKind::CoreOperation
+                    || self.flags & OID_FLAG_CORE == 0
+                    || self.flags & OID_FLAG_SENTINEL != 0
+                {
+                    return Err(OidError::InvalidRecord(format!(
+                        "RBE core OID {} must use CoreOperation kind/core flag",
+                        self.oid
+                    )));
+                }
+            }
             OidSlotClass::RbeReserved => {
                 return Err(OidError::InvalidRecord(format!(
                     "OID {} belongs to the RBE-reserved range and cannot execute",
                     self.oid
                 )))
             }
-            OidSlotClass::Done | OidSlotClass::EndPackage => {
-                if self.kind != OidRecordKind::Sentinel {
+            OidSlotClass::PackageDynamic | OidSlotClass::RelDynamic => {
+                if matches!(
+                    self.kind,
+                    OidRecordKind::Sentinel | OidRecordKind::CoreOperation
+                ) || self.flags & (OID_FLAG_CORE | OID_FLAG_SENTINEL) != 0
+                {
                     return Err(OidError::InvalidRecord(format!(
-                        "sentinel OID {} must use Sentinel record kind",
+                        "dynamic OID {} cannot use core/sentinel record identity",
                         self.oid
                     )));
                 }
             }
-            OidSlotClass::RbeCore => {
-                if self.kind != OidRecordKind::CoreOperation {
-                    return Err(OidError::InvalidRecord(format!(
-                        "RBE core OID {} must use CoreOperation record kind",
-                        self.oid
-                    )));
-                }
-            }
-            OidSlotClass::PackageDynamic | OidSlotClass::RelDynamic => {}
         }
 
-        let code_len = self.machine_code.len();
-        for relocation in &self.relocations {
-            if relocation.offset as usize >= code_len {
+        // A dependency is a typed link target, not an arbitrary 16-bit value.
+        // Sentinel/reserved slots cannot be called and a record cannot depend
+        // on itself; materialization must express recursion as local control flow.
+        let mut dependencies = BTreeSet::new();
+        for dependency in &self.required_oids {
+            if *dependency == self.oid {
                 return Err(OidError::InvalidRecord(format!(
-                    "OID {} relocation offset {} exceeds machine-code length {}",
-                    self.oid, relocation.offset, code_len
+                    "OID {} lists itself as a required dependency",
+                    self.oid
+                )));
+            }
+            if matches!(
+                canonical_slot_class(*dependency),
+                OidSlotClass::Done | OidSlotClass::RbeReserved | OidSlotClass::EndPackage
+            ) {
+                return Err(OidError::InvalidRecord(format!(
+                    "OID {} depends on non-executable OID slot {dependency}",
+                    self.oid
+                )));
+            }
+            if !dependencies.insert(*dependency) {
+                return Err(OidError::InvalidRecord(format!(
+                    "OID {} repeats required dependency {dependency}",
+                    self.oid
+                )));
+            }
+        }
+
+        for diagnostic in &self.diagnostics {
+            if diagnostic.code.trim().is_empty()
+                || diagnostic.code.len() > 32
+                || diagnostic.code.chars().any(char::is_control)
+            {
+                return Err(OidError::InvalidRecord(format!(
+                    "OID {} contains an invalid diagnostic code",
+                    self.oid
+                )));
+            }
+        }
+
+        // Validate every relocation width the v1 assembler understands before
+        // it can read or patch bytes. Unsupported relocation classes remain
+        // preserved in the record but are rejected by the assembler adapter.
+        let code_len = self.machine_code.len();
+        let mut patch_ranges = Vec::new();
+        for relocation in &self.relocations {
+            let width = match relocation.kind {
+                OidRelocationKind::Rel32ToOid => {
+                    if !dependencies.contains(&relocation.target_oid) {
+                        return Err(OidError::InvalidRecord(format!(
+                            "OID {} REL32 relocation targets OID {} outside its required dependency closure",
+                            self.oid, relocation.target_oid
+                        )));
+                    }
+                    Some(4usize)
+                }
+                OidRelocationKind::Abs64ToData => {
+                    if relocation.target_oid != 0 {
+                        return Err(OidError::InvalidRecord(format!(
+                            "OID {} ABS64 data relocation must use target OID 0, observed {}",
+                            self.oid, relocation.target_oid
+                        )));
+                    }
+                    Some(8usize)
+                }
+                OidRelocationKind::CallTarget => {
+                    if !dependencies.contains(&relocation.target_oid) {
+                        return Err(OidError::InvalidRecord(format!(
+                            "OID {} call relocation targets OID {} outside its required dependency closure",
+                            self.oid, relocation.target_oid
+                        )));
+                    }
+                    Some(4usize)
+                }
+                OidRelocationKind::ConstAddress | OidRelocationKind::JumpTable => None,
+            };
+            let Some(width) = width else {
+                if relocation.offset as usize >= code_len {
+                    return Err(OidError::InvalidRecord(format!(
+                        "OID {} relocation offset {} exceeds machine-code length {}",
+                        self.oid, relocation.offset, code_len
+                    )));
+                }
+                continue;
+            };
+            let start = relocation.offset as usize;
+            let end = start.checked_add(width).ok_or_else(|| {
+                OidError::InvalidRecord(format!(
+                    "OID {} relocation range overflows at byte {}",
+                    self.oid, relocation.offset
+                ))
+            })?;
+            if end > code_len {
+                return Err(OidError::InvalidRecord(format!(
+                    "OID {} relocation at byte {} needs {width} bytes but machine-code length is {code_len}",
+                    self.oid, relocation.offset
+                )));
+            }
+            patch_ranges.push((start, end));
+        }
+        patch_ranges.sort_unstable();
+        for pair in patch_ranges.windows(2) {
+            if pair[1].0 < pair[0].1 {
+                return Err(OidError::InvalidRecord(format!(
+                    "OID {} has overlapping relocation patches at bytes {} and {}",
+                    self.oid, pair[0].0, pair[1].0
                 )));
             }
         }
@@ -1040,6 +1262,12 @@ impl OidCache {
         &mut self.index
     }
 
+    fn refresh_feature_info(&self) {
+        // Telemetry is best-effort and must never change the result of an
+        // authoritative index/record transaction.
+        let _ = crate::oid_feature_info::write_feature_info(self);
+    }
+
     pub fn persist_index(&self) -> Result<(), OidError> {
         self.index.validate_structure()?;
         let bytes = self.index.to_bytes()?;
@@ -1048,6 +1276,7 @@ impl OidCache {
         } else {
             self.io.write_atomic(&self.root.join("index"), &bytes)?;
         }
+        self.refresh_feature_info();
         Ok(())
     }
 
@@ -1066,6 +1295,7 @@ impl OidCache {
             self.io.write_atomic(&self.root.join("index"), &bytes)?;
         }
         self.index = next;
+        self.refresh_feature_info();
 
         Ok(())
     }
@@ -1138,6 +1368,7 @@ impl OidCache {
             }
             self.io.write_atomic(&path, &bytes)?;
         }
+        self.refresh_feature_info();
         Ok(true)
     }
 
@@ -1151,7 +1382,10 @@ impl OidCache {
         }
         let path = self.record_path(oid);
         match fs::remove_file(path) {
-            Ok(()) => Ok(true),
+            Ok(()) => {
+                self.refresh_feature_info();
+                Ok(true)
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(error) => Err(error.into()),
         }
@@ -1430,13 +1664,25 @@ pub(crate) fn lower_native_bool_return(
     lower_core_machine_code(CoreLowering::ReturnBool(value), target)
 }
 
+/// Lower a private helper that returns its single Boolean argument unchanged.
+/// The caller is responsible for proving and materializing a Boolean argument.
+pub(crate) fn lower_native_bool_argument_return(target: &OidTarget) -> Result<Vec<u8>, OidError> {
+    ensure_supported_native_target(target)?;
+    match target.arch.as_str() {
+        "x86_64" if target.os == "windows" || target.abi == "msvc" => Ok(vec![0x89, 0xC8, 0xC3]), // mov eax, ecx; ret
+        "x86_64" => Ok(vec![0x89, 0xF8, 0xC3]), // mov eax, edi; ret
+        "aarch64" => Ok(0xD65F_03C0u32.to_le_bytes().to_vec()), // x0 already carries the argument/result
+        _ => Err(OidError::UnsupportedTarget(target.label())),
+    }
+}
+
 fn lower_core_machine_code(
     lowering: CoreLowering,
     target: &OidTarget,
 ) -> Result<Vec<u8>, OidError> {
     ensure_supported_native_target(target)?;
     match target.arch.as_str() {
-        "x86_64" => lower_x86_64(lowering, target.os == "windows"),
+        "x86_64" => lower_x86_64(lowering, target.os == "windows" || target.abi == "msvc"),
         "aarch64" => lower_aarch64(lowering),
         _ => Err(OidError::UnsupportedTarget(target.label())),
     }
@@ -1804,6 +2050,43 @@ mod tests {
     }
 
     #[test]
+    fn generation_overflow_rejects_all_oid_ownership_mutations_atomically() {
+        let mut index = OidIndex::fresh();
+        index
+            .assign_package_exports(
+                "mail",
+                "1.0.0",
+                "a".repeat(64),
+                vec!["lib_mail_send".into()],
+            )
+            .unwrap();
+        index.assign_rel_binding("module.demo.run").unwrap();
+        index.generation = u64::MAX;
+        let before = index.clone();
+
+        assert!(index
+            .assign_package_exports(
+                "archive",
+                "1.0.0",
+                "b".repeat(64),
+                vec!["lib_archive".into()],
+            )
+            .is_err());
+        assert!(index.assign_rel_binding("module.archive.run").is_err());
+        assert!(index.remove_package("mail").is_err());
+        assert!(index.remove_rel_binding("module.demo.run").is_err());
+        assert_eq!(index, before);
+    }
+
+    #[test]
+    fn invalid_rel_binding_does_not_mutate_the_index() {
+        let mut index = OidIndex::fresh();
+        let before = index.clone();
+        assert!(index.assign_rel_binding("  ").is_err());
+        assert_eq!(index, before);
+    }
+
+    #[test]
     fn removed_package_oids_return_to_the_reusable_pool() {
         let mut index = OidIndex::fresh();
         index
@@ -1818,7 +2101,7 @@ mod tests {
             index.first_free_package_oid().unwrap(),
             OID_PACKAGE_START + 2
         );
-        index.remove_package("mail");
+        index.remove_package("mail").unwrap();
         assert_eq!(index.first_free_package_oid().unwrap(), OID_PACKAGE_START);
 
         let replacement = index
@@ -1830,6 +2113,80 @@ mod tests {
             )
             .unwrap();
         assert_eq!(replacement.exports["lib_archive"], OID_PACKAGE_START);
+    }
+
+    #[test]
+    fn index_rejects_invalid_target_generation_and_package_identity() {
+        let mut invalid_target = OidIndex::fresh();
+        invalid_target.target.arch = "\n".into();
+        assert!(invalid_target.validate_structure().is_err());
+
+        let mut zero_generation = OidIndex::fresh();
+        zero_generation.generation = 0;
+        assert!(zero_generation.validate_structure().is_err());
+
+        let mut invalid_hash = OidIndex::fresh();
+        invalid_hash
+            .assign_package_exports(
+                "mail",
+                "1.0.0",
+                "a".repeat(64),
+                vec!["lib_mail_send".into()],
+            )
+            .unwrap();
+        invalid_hash
+            .packages
+            .get_mut("mail")
+            .unwrap()
+            .artifact_sha256 = "not-a-hash".into();
+        assert!(invalid_hash.validate_structure().is_err());
+    }
+
+    #[test]
+    fn package_exports_must_map_one_to_one_to_owned_oids() {
+        let mut duplicate = OidIndex::fresh();
+        duplicate
+            .assign_package_exports(
+                "mail",
+                "1.0.0",
+                "a".repeat(64),
+                vec!["lib_mail_send".into()],
+            )
+            .unwrap();
+        duplicate
+            .packages
+            .get_mut("mail")
+            .unwrap()
+            .exports
+            .insert("lib_mail_alias".into(), OID_PACKAGE_START);
+        assert!(duplicate.validate_structure().is_err());
+
+        let mut orphaned = OidIndex::fresh();
+        orphaned
+            .assign_package_exports(
+                "mail",
+                "1.0.0",
+                "a".repeat(64),
+                vec!["lib_mail_send".into()],
+            )
+            .unwrap();
+        orphaned
+            .packages
+            .get_mut("mail")
+            .unwrap()
+            .owned_oids
+            .insert(OID_PACKAGE_START + 1);
+        assert!(orphaned.validate_structure().is_err());
+    }
+
+    #[test]
+    fn dynamic_records_reject_core_flags_and_unknown_flag_bits() {
+        let mut record = rel_record(Vec::new(), Vec::new(), vec![0xC3]);
+        record.flags = OID_FLAG_CORE;
+        assert!(record.validate().is_err());
+
+        record.flags = 1 << 31;
+        assert!(record.validate().is_err());
     }
 
     #[test]
@@ -1856,12 +2213,127 @@ mod tests {
                 severity: OidDiagnosticSeverity::Warning,
                 code: "RELC2000".into(),
             }],
-            machine_code: vec![0x90, 0xC3],
+            machine_code: vec![0xE8, 0x00, 0x00, 0x00, 0x00, 0xC3],
         };
         let bytes = record.to_bytes().unwrap();
         let decoded = OidRecord::from_bytes(&bytes).unwrap();
         assert_eq!(decoded, record);
         assert_eq!(decoded.diagnostics[0].render_control(), "-2-RELC2000");
+    }
+
+    fn rel_record(
+        required_oids: Vec<u16>,
+        relocations: Vec<OidRelocation>,
+        code: Vec<u8>,
+    ) -> OidRecord {
+        OidRecord {
+            format_version: OID_RECORD_FORMAT_VERSION,
+            native_abi_version: OID_NATIVE_ABI_VERSION,
+            oid: OID_REL_START,
+            kind: OidRecordKind::Function,
+            flags: 0,
+            target: OidTarget::current(),
+            name: "module_demo_run".into(),
+            entry_offset: 0,
+            alignment: 1,
+            required_oids,
+            relocations,
+            diagnostics: Vec::new(),
+            machine_code: code,
+        }
+    }
+
+    #[test]
+    fn rejects_non_executable_and_duplicate_required_oids() {
+        for required in [
+            vec![OID_REL_START],
+            vec![OID_DONE],
+            vec![5_027],
+            vec![OID_END_PACKAGE],
+            vec![30_459, 30_459],
+        ] {
+            assert!(rel_record(required, Vec::new(), vec![0xC3])
+                .validate()
+                .is_err());
+        }
+    }
+
+    #[test]
+    fn rel32_relocation_must_target_a_required_oid_and_fit_inside_code() {
+        let relocation = OidRelocation {
+            kind: OidRelocationKind::Rel32ToOid,
+            offset: 0,
+            target_oid: OID_REL_START + 1,
+            addend: 0,
+        };
+        assert!(rel_record(Vec::new(), vec![relocation.clone()], vec![0; 4])
+            .validate()
+            .is_err());
+        assert!(rel_record(
+            vec![OID_REL_START + 1],
+            vec![relocation.clone()],
+            vec![0; 3]
+        )
+        .validate()
+        .is_err());
+        assert!(
+            rel_record(vec![OID_REL_START + 1], vec![relocation], vec![0; 4])
+                .validate()
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn abs64_data_relocation_requires_data_sentinel_and_eight_bytes() {
+        let relocation = OidRelocation {
+            kind: OidRelocationKind::Abs64ToData,
+            offset: 0,
+            target_oid: 0,
+            addend: 0,
+        };
+        assert!(rel_record(Vec::new(), vec![relocation.clone()], vec![0; 7])
+            .validate()
+            .is_err());
+        let mut invalid_target = relocation.clone();
+        invalid_target.target_oid = 1;
+        assert!(rel_record(Vec::new(), vec![invalid_target], vec![0; 8])
+            .validate()
+            .is_err());
+        assert!(rel_record(Vec::new(), vec![relocation], vec![0; 8])
+            .validate()
+            .is_ok());
+    }
+
+    #[test]
+    fn rejects_overlapping_supported_relocation_patches() {
+        let relocations = vec![
+            OidRelocation {
+                kind: OidRelocationKind::Rel32ToOid,
+                offset: 0,
+                target_oid: OID_REL_START + 1,
+                addend: 0,
+            },
+            OidRelocation {
+                kind: OidRelocationKind::Abs64ToData,
+                offset: 2,
+                target_oid: 0,
+                addend: 0,
+            },
+        ];
+        assert!(
+            rel_record(vec![OID_REL_START + 1], relocations, vec![0; 10])
+                .validate()
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn nonempty_machine_code_entry_must_point_inside_the_fragment() {
+        let mut record = rel_record(Vec::new(), Vec::new(), vec![0xC3]);
+        record.entry_offset = 1;
+        assert!(record.validate().is_err());
+        record.entry_offset = 0;
+        assert!(record.validate().is_ok());
     }
 
     #[test]

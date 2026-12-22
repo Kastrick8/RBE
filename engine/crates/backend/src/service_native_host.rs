@@ -418,6 +418,33 @@ async fn dispatch(
             Ok(value) => ok(value),
             Err(error) => execution_error_response(error, false),
         },
+        ServiceRequest::CallOid { oid, args, .. } => match executor.call_oid(oid, args).await {
+            Ok(value) => ok(value),
+            Err(error) => execution_error_response(error, false),
+        },
+        ServiceRequest::QuickDb {
+            execution_id,
+            scope_id,
+            operation,
+            args,
+            ..
+        } => {
+            match executor
+                .quick_db_call(&execution_id, scope_id, &operation, args)
+                .await
+            {
+                Ok(value) => ok(value),
+                Err(error) => execution_error_response(error, false),
+            }
+        }
+        ServiceRequest::CleanupScope {
+            execution_id,
+            scope_id,
+            ..
+        } => match executor.cleanup_scope(&execution_id, scope_id).await {
+            Ok(value) => ok(value),
+            Err(error) => execution_error_response(error, false),
+        },
         ServiceRequest::Shutdown { .. } => {
             match executor
                 .lifecycle(
@@ -442,6 +469,9 @@ fn request_token(request: &ServiceRequest) -> &str {
     match request {
         ServiceRequest::Health { token }
         | ServiceRequest::Call { token, .. }
+        | ServiceRequest::CallOid { token, .. }
+        | ServiceRequest::QuickDb { token, .. }
+        | ServiceRequest::CleanupScope { token, .. }
         | ServiceRequest::Event { token, .. }
         | ServiceRequest::MemoryGet { token, .. }
         | ServiceRequest::MemorySet { token, .. }

@@ -11,6 +11,7 @@ mod source_map;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use container_ipc::container_task_image::CtiNodeBinding;
 use engine_core::{CtiNodeKind, TaskEventDictionary, CONTAINER_CAPABILITY_ABI_VERSION};
 
 use crate::oid_link::LinkedRelSymbolSpec;
@@ -40,6 +41,9 @@ pub struct ContainerTaskOidRequest {
 pub struct ContainerTaskNode {
     pub id: u32,
     pub kind: CtiNodeKind,
+    pub binding: Option<CtiNodeBinding>,
+    /// Symbolic Service OID resolved transactionally during CTI assembly.
+    pub entry_oid_symbol: Option<String>,
     pub dependencies: BTreeSet<u32>,
     pub success_edge: Option<u32>,
     pub failure_edge: Option<u32>,
@@ -65,6 +69,8 @@ impl ContainerTaskGraph {
                 ContainerTaskNode {
                     id: 0,
                     kind: CtiNodeKind::WasmBlock,
+                    binding: Some(CtiNodeBinding::wasm(0, 0, 1)),
+                    entry_oid_symbol: None,
                     dependencies: BTreeSet::new(),
                     success_edge: Some(1),
                     failure_edge: Some(2),
@@ -74,6 +80,8 @@ impl ContainerTaskGraph {
                 ContainerTaskNode {
                     id: 1,
                     kind: CtiNodeKind::Return,
+                    binding: Some(CtiNodeBinding::return_from(1)),
+                    entry_oid_symbol: None,
                     dependencies: BTreeSet::from([0]),
                     success_edge: None,
                     failure_edge: None,
@@ -83,6 +91,119 @@ impl ContainerTaskGraph {
                 ContainerTaskNode {
                     id: 2,
                     kind: CtiNodeKind::Fail,
+                    binding: None,
+                    entry_oid_symbol: None,
+                    dependencies: BTreeSet::new(),
+                    success_edge: None,
+                    failure_edge: None,
+                    timeout_edge: None,
+                    cancelled_edge: None,
+                },
+            ],
+        }
+    }
+
+    /// A Service export is a brokered ServiceCall, not a synthetic WASM
+    /// block. Whole-Service native selection resolves its symbolic OID during
+    /// assembly; evaluator-backed Services retain their exported function name.
+    fn service_export(capability_slot: u16) -> Self {
+        Self {
+            entry_node: 0,
+            nodes: vec![
+                ContainerTaskNode {
+                    id: 0,
+                    kind: CtiNodeKind::ServiceCall,
+                    binding: Some(CtiNodeBinding::service_capability(capability_slot, 0, 1)),
+                    entry_oid_symbol: None,
+                    dependencies: BTreeSet::new(),
+                    success_edge: Some(1),
+                    failure_edge: Some(2),
+                    timeout_edge: Some(2),
+                    cancelled_edge: Some(2),
+                },
+                ContainerTaskNode {
+                    id: 1,
+                    kind: CtiNodeKind::Return,
+                    binding: Some(CtiNodeBinding::return_from(1)),
+                    entry_oid_symbol: None,
+                    dependencies: BTreeSet::from([0]),
+                    success_edge: None,
+                    failure_edge: None,
+                    timeout_edge: None,
+                    cancelled_edge: None,
+                },
+                ContainerTaskNode {
+                    id: 2,
+                    kind: CtiNodeKind::Fail,
+                    binding: None,
+                    entry_oid_symbol: None,
+                    dependencies: BTreeSet::new(),
+                    success_edge: None,
+                    failure_edge: None,
+                    timeout_edge: None,
+                    cancelled_edge: None,
+                },
+            ],
+        }
+    }
+
+    /// A Service-local QuickDB operation is dispatched back into the owning
+    /// Service process and paired with an automatic cleanup hook for its
+    /// execution-scoped filter allocations.
+    pub fn service_quick_db(
+        capability_slot: u16,
+        cleanup_capability_slot: u16,
+        cleanup_scope: u32,
+    ) -> Self {
+        Self {
+            entry_node: 0,
+            nodes: vec![
+                ContainerTaskNode {
+                    id: 0,
+                    kind: CtiNodeKind::QuickDb,
+                    binding: Some(CtiNodeBinding::quick_db_with_capability(
+                        capability_slot,
+                        0,
+                        1,
+                        cleanup_scope,
+                    )),
+                    entry_oid_symbol: None,
+                    dependencies: BTreeSet::new(),
+                    success_edge: Some(1),
+                    failure_edge: Some(2),
+                    timeout_edge: Some(2),
+                    cancelled_edge: Some(2),
+                },
+                ContainerTaskNode {
+                    id: 1,
+                    kind: CtiNodeKind::Return,
+                    binding: Some(CtiNodeBinding::return_from(1)),
+                    entry_oid_symbol: None,
+                    dependencies: BTreeSet::from([0]),
+                    success_edge: None,
+                    failure_edge: None,
+                    timeout_edge: None,
+                    cancelled_edge: None,
+                },
+                ContainerTaskNode {
+                    id: 2,
+                    kind: CtiNodeKind::Fail,
+                    binding: None,
+                    entry_oid_symbol: None,
+                    dependencies: BTreeSet::new(),
+                    success_edge: None,
+                    failure_edge: None,
+                    timeout_edge: None,
+                    cancelled_edge: None,
+                },
+                ContainerTaskNode {
+                    id: 3,
+                    kind: CtiNodeKind::Cleanup,
+                    binding: Some(CtiNodeBinding::cleanup_with_capability(
+                        cleanup_capability_slot,
+                        cleanup_scope,
+                    )),
+                    entry_oid_symbol: None,
                     dependencies: BTreeSet::new(),
                     success_edge: None,
                     failure_edge: None,
@@ -100,6 +221,46 @@ pub struct ContainerTaskCapabilitySlot {
     pub requirement: RuntimeCapabilityRequirement,
     pub node_kind: CtiNodeKind,
     pub sources: BTreeSet<SourceId>,
+}
+
+impl ContainerTaskCapabilitySlot {
+    /// Allocate the paired Service grants required by one scoped QuickDB
+    /// operation: the operation itself and its automatic cleanup hook.
+    pub fn service_quick_db_pair(
+        first_slot: u16,
+        service: String,
+        operation: &str,
+        source: &SourceId,
+    ) -> Result<[Self; 2], String> {
+        if service.is_empty() || operation.is_empty() {
+            return Err("QuickDB Service capability identity cannot be empty".into());
+        }
+        let cleanup_slot = first_slot
+            .checked_add(1)
+            .filter(|slot| *slot != u16::MAX)
+            .ok_or_else(|| "Container Task capability-slot space exhausted".to_string())?;
+        let sources = BTreeSet::from([source.clone()]);
+        Ok([
+            Self {
+                slot: first_slot,
+                requirement: RuntimeCapabilityRequirement::Service {
+                    service: service.clone(),
+                    operation: format!("quickdb-{operation}"),
+                },
+                node_kind: CtiNodeKind::QuickDb,
+                sources: sources.clone(),
+            },
+            Self {
+                slot: cleanup_slot,
+                requirement: RuntimeCapabilityRequirement::Service {
+                    service,
+                    operation: "cleanup".into(),
+                },
+                node_kind: CtiNodeKind::Cleanup,
+                sources,
+            },
+        ])
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -268,6 +429,7 @@ pub fn discover_container_tasks(
                 },
                 image,
                 &linked,
+                &native_selection.native_services,
                 &texts,
             )?);
         }
@@ -296,6 +458,7 @@ pub fn discover_container_tasks(
                 },
                 image,
                 &linked,
+                &native_selection.native_services,
                 &texts,
             )?);
         }
@@ -311,6 +474,38 @@ pub fn discover_container_tasks(
     Ok(ContainerTaskDiscovery { tasks })
 }
 
+fn service_export_operation(
+    service_name: &str,
+    export_name: &str,
+    canonical_symbol: &str,
+    canonical_task: &str,
+    native_services: &BTreeSet<String>,
+    linked: &BTreeMap<String, &LinkedRelSymbolSpec>,
+    required_oid_symbols: &mut BTreeSet<String>,
+) -> Result<String, ContainerTaskDiscoveryError> {
+    if !native_services.contains(service_name) {
+        // Native selection is whole-Service and all-or-nothing. An
+        // evaluator-backed Service must be called by its export name; sending
+        // an OID to its interpreter would fail closed.
+        required_oid_symbols.clear();
+        return Ok(export_name.to_string());
+    }
+
+    let linked_symbol = linked.get(canonical_symbol).ok_or_else(|| {
+        err(format!(
+            "native Service {service_name:?} export {export_name:?} has no linked OID symbol"
+        ))
+    })?;
+    if !linked_symbol.kind.is_callable() {
+        return Err(err(format!(
+            "native Service Task {canonical_task:?} resolves to non-callable linked symbol {:?}",
+            linked_symbol.kind
+        )));
+    }
+    required_oid_symbols.insert(canonical_symbol.to_string());
+    Ok(format!("oid-symbol:{canonical_symbol}"))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_task(
     kind: ContainerTaskKind,
@@ -321,6 +516,7 @@ fn build_task(
     code: ContainerTaskCodeRef,
     image: &RuntimeImage,
     linked: &BTreeMap<String, &LinkedRelSymbolSpec>,
+    native_services: &BTreeSet<String>,
     texts: &source_map::SourceTextCatalog,
 ) -> Result<ContainerTaskPlan, ContainerTaskDiscoveryError> {
     let reachable = reachable_symbols(image, &root_symbol);
@@ -328,14 +524,47 @@ fn build_task(
         .iter()
         .map(|symbol| symbol.source.clone())
         .collect::<BTreeSet<_>>();
-    let required_oid_symbols = required_oid_symbols(image, &reachable, linked);
+    let mut required_oid_symbols = required_oid_symbols(image, &reachable, linked);
     let symbol_sha256s = symbol_hashes(image, &reachable)?;
     let source_sha256s = source_provenance_hashes(image, &reachable_sources, texts)?;
-    let capability_slots = capability_slots(image, &reachable_sources)?;
-    let boundary_hints = boundary_hints(image, &reachable_sources, &capability_slots);
+    let mut capability_slots = capability_slots(image, &reachable_sources)?;
     let (source_files, source_map) = build_source_map(image, &reachable, texts)?;
+    let graph = match kind {
+        ContainerTaskKind::RouteMethod => ContainerTaskGraph::conservative(),
+        ContainerTaskKind::ServiceExport => {
+            let manifest = image
+                .source(source)
+                .ok_or_else(|| err(format!("missing Runtime Image source {source}")))?;
+            let symbol = canonical(&["service", &manifest.logical_name, &root_symbol.name])?;
+            let operation = service_export_operation(
+                &manifest.logical_name,
+                &root_symbol.name,
+                &symbol,
+                &canonical_id,
+                native_services,
+                linked,
+                &mut required_oid_symbols,
+            )?;
+            // A ServiceExport CTI is only a brokered entry-point wrapper. The
+            // owning Service process retains its internal capability policy;
+            // do not leak the source's full requirement set into this wrapper.
+            capability_slots.clear();
+            let capability_slot = u16::try_from(capability_slots.len())
+                .map_err(|_| err("Container Task capability-slot space exhausted"))?;
+            capability_slots.push(ContainerTaskCapabilitySlot {
+                slot: capability_slot,
+                requirement: RuntimeCapabilityRequirement::Service {
+                    service: manifest.logical_name.clone(),
+                    operation,
+                },
+                node_kind: CtiNodeKind::ServiceCall,
+                sources: BTreeSet::from([source.clone()]),
+            });
+            ContainerTaskGraph::service_export(capability_slot)
+        }
+    };
+    let boundary_hints = boundary_hints(image, &reachable_sources, &capability_slots);
     let log_events = build_log_dictionary(&canonical_id, &source_map, &boundary_hints)?;
-    let graph = ContainerTaskGraph::conservative();
     let semantic_sha256 = task_semantic_hash(
         kind,
         &canonical_id,
@@ -429,6 +658,7 @@ pub(super) fn canonical(parts: &[&str]) -> Result<String, ContainerTaskDiscovery
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::oid_link::LinkedRelKind;
 
     #[test]
     fn canonical_task_identity_is_stable() {
@@ -444,6 +674,105 @@ mod tests {
         assert_eq!(graph.nodes[0].kind, CtiNodeKind::WasmBlock);
         assert_eq!(graph.nodes[0].success_edge, Some(1));
         assert_eq!(graph.nodes[0].failure_edge, Some(2));
+        assert_eq!(graph.nodes[1].kind, CtiNodeKind::Return);
+        assert_eq!(graph.nodes[2].kind, CtiNodeKind::Fail);
+    }
+
+    #[test]
+    fn service_quickdb_capability_pair_binds_operation_and_cleanup() {
+        let source =
+            SourceId::physical(crate::source_registry::RelSourceKind::Service, "quickdb").unwrap();
+        let slots = ContainerTaskCapabilitySlot::service_quick_db_pair(
+            4,
+            "users".into(),
+            "mightContain",
+            &source,
+        )
+        .unwrap();
+        assert_eq!(slots[0].slot, 4);
+        assert_eq!(slots[0].node_kind, CtiNodeKind::QuickDb);
+        assert_eq!(
+            slots[0].requirement,
+            RuntimeCapabilityRequirement::Service {
+                service: "users".into(),
+                operation: "quickdb-mightContain".into(),
+            }
+        );
+        assert_eq!(slots[1].slot, 5);
+        assert_eq!(slots[1].node_kind, CtiNodeKind::Cleanup);
+        assert_eq!(
+            slots[1].requirement,
+            RuntimeCapabilityRequirement::Service {
+                service: "users".into(),
+                operation: "cleanup".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn service_quickdb_graph_synthesizes_a_cleanup_hook() {
+        let graph = ContainerTaskGraph::service_quick_db(2, 3, 17);
+        assert_eq!(graph.nodes[0].kind, CtiNodeKind::QuickDb);
+        assert_eq!(
+            graph.nodes[0].binding,
+            Some(CtiNodeBinding::quick_db_with_capability(2, 0, 1, 17))
+        );
+        assert_eq!(graph.nodes[3].kind, CtiNodeKind::Cleanup);
+        assert_eq!(
+            graph.nodes[3].binding,
+            Some(CtiNodeBinding::cleanup_with_capability(3, 17))
+        );
+    }
+
+    #[test]
+    fn service_export_operation_respects_whole_service_native_selection() {
+        let canonical_symbol = "service_users_lookup";
+        let linked_symbol = LinkedRelSymbolSpec {
+            canonical_id: canonical_symbol.into(),
+            kind: LinkedRelKind::ServiceExport,
+            source_sha256: "0".repeat(64),
+            required_symbols: BTreeSet::new(),
+            capabilities: BTreeSet::new(),
+        };
+        let linked = BTreeMap::from([(canonical_symbol.to_string(), &linked_symbol)]);
+        let mut required = BTreeSet::from(["service_users_helper".to_string()]);
+
+        let interpreted = service_export_operation(
+            "users",
+            "lookup",
+            canonical_symbol,
+            "task_service_users_lookup",
+            &BTreeSet::new(),
+            &linked,
+            &mut required,
+        )
+        .unwrap();
+        assert_eq!(interpreted, "lookup");
+        assert!(required.is_empty());
+
+        let native = service_export_operation(
+            "users",
+            "lookup",
+            canonical_symbol,
+            "task_service_users_lookup",
+            &BTreeSet::from(["users".to_string()]),
+            &linked,
+            &mut required,
+        )
+        .unwrap();
+        assert_eq!(native, "oid-symbol:service_users_lookup");
+        assert_eq!(required, BTreeSet::from([canonical_symbol.to_string()]));
+    }
+
+    #[test]
+    fn service_export_graph_uses_brokered_service_oid_call() {
+        let graph = ContainerTaskGraph::service_export(3);
+        assert_eq!(graph.nodes[0].kind, CtiNodeKind::ServiceCall);
+        assert_eq!(graph.nodes[0].entry_oid_symbol, None);
+        assert_eq!(
+            graph.nodes[0].binding,
+            Some(CtiNodeBinding::service_capability(3, 0, 1))
+        );
         assert_eq!(graph.nodes[1].kind, CtiNodeKind::Return);
         assert_eq!(graph.nodes[2].kind, CtiNodeKind::Fail);
     }

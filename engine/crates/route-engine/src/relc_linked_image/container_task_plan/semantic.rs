@@ -16,7 +16,7 @@ use super::{
     ContainerTaskSourceSite,
 };
 
-const TASK_HASH_DOMAIN: &[u8] = b"RBE_CTI_TASK_PLAN_V1";
+const TASK_HASH_DOMAIN: &[u8] = b"RBE_CTI_TASK_PLAN_V2";
 
 pub(super) fn symbol_hashes(
     image: &RuntimeImage,
@@ -174,6 +174,25 @@ pub(super) fn task_semantic_hash(
     for node in &graph.nodes {
         feed(&mut hash, &node.id.to_be_bytes());
         feed(&mut hash, &(node.kind as u16).to_be_bytes());
+        match node.entry_oid_symbol.as_deref() {
+            Some(symbol) => {
+                feed(&mut hash, &[1]);
+                feed(&mut hash, symbol.as_bytes());
+            }
+            None => feed(&mut hash, &[0]),
+        }
+        match node.binding {
+            Some(binding) => {
+                feed(&mut hash, &[1]);
+                feed(&mut hash, &binding.artifact_index.to_be_bytes());
+                feed(&mut hash, &binding.entry_oid.to_be_bytes());
+                feed(&mut hash, &binding.capability_slot.to_be_bytes());
+                feed(&mut hash, &binding.input_slot.to_be_bytes());
+                feed(&mut hash, &binding.output_slot.to_be_bytes());
+                feed(&mut hash, &binding.cleanup_scope.to_be_bytes());
+            }
+            None => feed(&mut hash, &[0]),
+        }
         for dependency in &node.dependencies {
             feed(&mut hash, &dependency.to_be_bytes());
         }
@@ -411,4 +430,58 @@ fn hash_capability_requirement(hash: &mut Sha256, requirement: &RuntimeCapabilit
 fn feed(hash: &mut Sha256, bytes: &[u8]) {
     hash.update((bytes.len() as u64).to_be_bytes());
     hash.update(bytes);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::source_registry::RelSourceKind;
+    use container_ipc::container_task_image::CtiNodeBinding;
+
+    #[test]
+    fn task_semantic_identity_includes_node_bindings() {
+        let source = SourceId::physical(RelSourceKind::Route, "demo").unwrap();
+        let root = SymbolId::new(source.clone(), "Route.get");
+        let hash_for = |binding| {
+            let graph = ContainerTaskGraph {
+                entry_node: 0,
+                nodes: vec![super::super::ContainerTaskNode {
+                    id: 0,
+                    kind: engine_core::CtiNodeKind::WasmBlock,
+                    binding: Some(binding),
+                    entry_oid_symbol: None,
+                    dependencies: BTreeSet::new(),
+                    success_edge: None,
+                    failure_edge: None,
+                    timeout_edge: None,
+                    cancelled_edge: None,
+                }],
+            };
+            task_semantic_hash(
+                ContainerTaskKind::RouteMethod,
+                "task_route_demo_get",
+                &source,
+                &root,
+                &graph,
+                &[],
+                &[],
+                &BTreeSet::new(),
+                &BTreeMap::new(),
+                &ContainerTaskCodeRef {
+                    artifact_sha256: Some("a".repeat(64)),
+                    interpreter_fallback: None,
+                },
+                &TaskEventDictionary::new(Vec::new()).unwrap(),
+                &[],
+                &[],
+                &BTreeMap::new(),
+            )
+        };
+
+        assert_ne!(
+            hash_for(CtiNodeBinding::wasm(0, 0, 1)),
+            hash_for(CtiNodeBinding::wasm(0, 0, 2)),
+            "changing a node output binding must invalidate the Task identity"
+        );
+    }
 }

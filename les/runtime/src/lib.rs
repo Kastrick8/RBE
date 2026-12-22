@@ -42,7 +42,11 @@ mod test_tempdir {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!(
+        // macOS commonly exposes the temporary directory through /var,
+        // which is a symlink to /private/var. Archive path validation rejects
+        // symlink components, so tests must start from the canonical temp root.
+        let temp_root = std::fs::canonicalize(std::env::temp_dir())?;
+        let path = temp_root.join(format!(
             "rbe-install-runtime-test-{}-{nonce}-{}",
             std::process::id(),
             NEXT_TEMP_DIR.fetch_add(1, Ordering::Relaxed)

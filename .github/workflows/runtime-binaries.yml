@@ -62,7 +62,9 @@ jobs:
             target: x86_64-pc-windows-msvc
           - os: macos-15-intel
             target: x86_64-apple-darwin
-          - os: macos-14
+          # Snapshot verification executes the target backend, so Apple
+          # Silicon must be built and verified on an ARM64 macOS runner.
+          - os: macos-15
             target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -78,6 +80,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify target matches runner architecture
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          RUNNER_ARCH: ${{ runner.arch }}
+        run: |
+          case "$TARGET" in
+            x86_64-*) expected=X64 ;;
+            aarch64-*) expected=ARM64 ;;
+            *) echo "Unsupported runtime target architecture: $TARGET" >&2; exit 1 ;;
+          esac
+          if [ "$RUNNER_ARCH" != "$expected" ]; then
+            echo "Snapshot jobs execute their target binaries; target $TARGET requires $expected but runner is $RUNNER_ARCH" >&2
+            exit 1
+          fi
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:

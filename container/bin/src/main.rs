@@ -9,28 +9,32 @@ mod dashboard;
 mod environment_process;
 mod library_worker_mode;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use container_controller::{
-    artifact_sha256_matches, CapabilityBroker, CompiledTaskGraph, ContainerTaskLoadError,
-    ContainerTaskLoader, EnvironmentId, EnvironmentProfile, EnvironmentRegistry,
-    ExecutionProvenance, LoadedTaskImage, Runtime, RuntimeConfig, RuntimeImageTaskRegistry,
-    TaskExecution, TaskExecutionProfileStore, TaskExecutionSample, TaskProfileKey, WorkCost,
+    artifact_sha256_matches, CapabilityBroker, CompiledCapabilityKind, CompiledCapabilitySlot,
+    CompiledTaskGraph, ContainerTaskLoadError, ContainerTaskLoader, EnvironmentId,
+    EnvironmentProfile, EnvironmentRegistry, ExecutionProvenance, LoadedTaskImage, Runtime,
+    RuntimeConfig, RuntimeImageTaskRegistry, TaskExecution, TaskExecutionProfileStore,
+    TaskExecutionSample, TaskProfileKey, WorkCost,
 };
 use container_execute::{CapabilityHost, ExecutionLimits, WasmExecutor};
 use container_ipc::{
     decode_request, read_frame, read_worker_capability_result, read_worker_input, write_frame,
-    write_worker_capability_call, write_worker_result, Request, Response, WorkerCapabilityCall,
-    WorkerCapabilityResult, WorkerResultFrame, CAPABILITY_ABI_VERSION, MAX_ARTIFACT_BYTES,
-    MAX_AWAIT_RESULT_MS, MAX_EXECUTION_INPUT_BYTES, MAX_EXECUTION_OUTPUT_BYTES, PROTOCOL_VERSION,
+    write_worker_capability_call, write_worker_result, CapabilityGrant, CapabilityKind, Request,
+    Response, WorkerCapabilityCall, WorkerCapabilityResult, WorkerResultFrame,
+    CAPABILITY_ABI_VERSION, MAX_ARTIFACT_BYTES, MAX_AWAIT_RESULT_MS,
+    MAX_CAPABILITY_GRANTS_PER_MANIFEST, MAX_CAPABILITY_PAYLOAD_BYTES, MAX_EXECUTION_INPUT_BYTES,
+    MAX_EXECUTION_OUTPUT_BYTES, PROTOCOL_VERSION,
 };
 use resource_limits::ResourceLimits;
 use sandbox_primitives::{install_restricted_seccomp, set_no_new_privileges, SandboxPolicy};
@@ -47,8 +51,58 @@ const MONITOR_LOG_KEEP_BYTES: u64 = 4 * 1024 * 1024;
 static EVENT_LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 type ActiveTaskPinMap = std::collections::HashMap<String, (Arc<LoadedTaskImage>, WorkCost, usize)>;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CtiGraphOutcome {
+    output: Vec<u8>,
+    error: Option<String>,
+    elapsed_ms: u64,
+    cancelled: bool,
+}
+
+struct CtiGraphExecution {
+    cancelled: Arc<AtomicBool>,
+    result: Mutex<Option<CtiGraphOutcome>>,
+    started: Instant,
+}
+
 static CTI_ACTIVE_TASKS: OnceLock<Mutex<ActiveTaskPinMap>> = OnceLock::new();
+static CTI_GRAPH_EXECUTIONS: OnceLock<
+    Mutex<std::collections::HashMap<String, Arc<CtiGraphExecution>>>,
+> = OnceLock::new();
+static NEXT_CTI_GRAPH_EXECUTION: AtomicU64 = AtomicU64::new(1);
+static NEXT_CTI_CAPABILITY_CALL: AtomicU64 = AtomicU64::new(1);
 static CTI_PROFILES: OnceLock<TaskExecutionProfileStore> = OnceLock::new();
+
+fn graph_executions() -> &'static Mutex<std::collections::HashMap<String, Arc<CtiGraphExecution>>> {
+    CTI_GRAPH_EXECUTIONS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+fn graph_execution(id: &str) -> Option<Arc<CtiGraphExecution>> {
+    graph_executions()
+        .lock()
+        .expect("CTI graph execution table poisoned")
+        .get(id)
+        .cloned()
+}
+
+fn wait_for_graph_result(
+    execution: &CtiGraphExecution,
+    timeout: Duration,
+) -> Option<CtiGraphOutcome> {
+    let started = Instant::now();
+    loop {
+        if let Some(result) = execution
+            .result
+            .lock()
+            .expect("CTI graph result poisoned")
+            .clone()
+        {
+            return Some(result);
+        }
+        let remaining = timeout.checked_sub(started.elapsed())?;
+        thread::sleep(remaining.min(Duration::from_millis(10)));
+    }
+}
 
 fn active_task_pins() -> &'static Mutex<ActiveTaskPinMap> {
     CTI_ACTIVE_TASKS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
@@ -61,6 +115,17 @@ fn task_profiles() -> &'static TaskExecutionProfileStore {
 /// Drop immutable Task pins only after the actual Environment worker finishes.
 /// This is also the live Phase-6 profile recording point.
 fn reap_completed_cti_executions(runtime: &Runtime) {
+    graph_executions()
+        .lock()
+        .expect("CTI graph execution table poisoned")
+        .retain(|_, execution| {
+            let completed = execution
+                .result
+                .lock()
+                .expect("CTI graph result poisoned")
+                .is_some();
+            !completed || execution.started.elapsed() < Duration::from_secs(600)
+        });
     let ids: Vec<String> = active_task_pins()
         .lock()
         .expect("CTI execution pin table poisoned")
@@ -666,7 +731,7 @@ fn run_control_server(
                     if let Err(err) = handle_connection(
                         stream,
                         &token,
-                        &runtime,
+                        runtime,
                         &accepting,
                         &capability_broker,
                         &task_loader,
@@ -694,37 +759,144 @@ fn resolve_container_task(
     task_registry.lookup_or_install(task_loader, runtime_image, task_oid)
 }
 
-/// Admit the conservative compiler-emitted single-WASM Task through the
-/// existing isolated Environment/Swamp worker lifecycle. No CTI-declared
-/// capability becomes trusted merely because it appeared in a .bin.
+// Convert compiler capability slots to the broker's frozen logical target names.
+fn compiled_capability_identity(slot: &CompiledCapabilitySlot) -> (CapabilityKind, String) {
+    match slot.kind {
+        CompiledCapabilityKind::PublicHttp => (CapabilityKind::Network, "public-http".to_string()),
+        CompiledCapabilityKind::Storage => {
+            (CapabilityKind::Storage, format!("storage:{}", slot.owner))
+        }
+        CompiledCapabilityKind::Video => (CapabilityKind::Video, format!("module:{}", slot.owner)),
+        CompiledCapabilityKind::Service => {
+            (CapabilityKind::Service, format!("service:{}", slot.owner))
+        }
+    }
+}
+
+/// Convert the compiler-owned CTI capability table into the exact manifest
+/// consumed by the existing Controller broker. This grants only logical
+/// operations declared by RELC; the worker still has to pass broker
+/// authorization for every individual host call.
+fn lower_cti_capability_grants(
+    slots: &[CompiledCapabilitySlot],
+) -> Result<Vec<CapabilityGrant>, String> {
+    let mut grouped = BTreeMap::<(i32, String), BTreeSet<String>>::new();
+    for slot in slots {
+        let (kind, target) = compiled_capability_identity(slot);
+        grouped
+            .entry((kind.abi_code(), target))
+            .or_default()
+            .insert(slot.operation.clone());
+    }
+    if grouped.len() > MAX_CAPABILITY_GRANTS_PER_MANIFEST {
+        return Err(format!(
+            "CTI requires {} capability grants; Controller permits at most {}",
+            grouped.len(),
+            MAX_CAPABILITY_GRANTS_PER_MANIFEST
+        ));
+    }
+
+    grouped
+        .into_iter()
+        .map(|((kind_code, target), operations)| {
+            let kind = CapabilityKind::from_abi_code(kind_code)
+                .ok_or_else(|| format!("CTI lowered unknown capability kind {kind_code}"))?;
+            Ok(CapabilityGrant {
+                kind,
+                target,
+                operations: operations.into_iter().collect(),
+                max_request_bytes: MAX_CAPABILITY_PAYLOAD_BYTES as u64,
+                max_response_bytes: MAX_CAPABILITY_PAYLOAD_BYTES as u64,
+            })
+        })
+        .collect()
+}
+
+/// Admit the compiler-emitted single-WASM Task through the existing isolated
+/// Environment/Swamp worker lifecycle. CTI capabilities are translated into
+/// exact broker grants and remain subject to per-call authorization.
+fn lower_cti_multi_input_for_wasm(input: &[u8]) -> Result<Vec<u8>, String> {
+    let bundle = container_ipc::CtiMultiInput::decode(input)
+        .map_err(|error| format!("invalid CTI multi-input bundle: {error}"))?;
+    let sources = bundle
+        .entries
+        .into_iter()
+        .map(|entry| {
+            let (slot_type, value) = match entry.slot_type {
+                container_ipc::SlotType::Bytes => {
+                    ("bytes", serde_json::Value::String(hex::encode(entry.bytes)))
+                }
+                container_ipc::SlotType::Utf8 => {
+                    let value = String::from_utf8(entry.bytes)
+                        .map_err(|error| format!("CTI UTF-8 input is invalid: {error}"))?;
+                    ("utf8", serde_json::Value::String(value))
+                }
+                container_ipc::SlotType::Object => {
+                    let value = serde_json::from_slice(&entry.bytes)
+                        .map_err(|error| format!("CTI object input is not valid JSON: {error}"))?;
+                    ("object", value)
+                }
+                other => {
+                    return Err(format!(
+                        "CTI multi-input does not support scalar Slot type {other:?}"
+                    ));
+                }
+            };
+            Ok(serde_json::json!({
+                "source_node": entry.source_node,
+                "slot_type": slot_type,
+                "value": value,
+            }))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    serde_json::to_vec(&serde_json::json!({
+        "cti_multi_input": container_ipc::CTI_MULTI_INPUT_VERSION,
+        "sources": sources,
+    }))
+    .map_err(|error| error.to_string())
+}
+
 fn submit_compiled_task(
     task: Arc<LoadedTaskImage>,
     request: &container_ipc::ExecuteTaskRequest,
-    runtime: &Runtime,
+    runtime: Arc<Runtime>,
     broker: &CapabilityBroker,
+    environment_processes: Arc<environment_process::EnvironmentProcessSupervisor>,
 ) -> Result<String, (&'static str, String)> {
     let fail = |message: String| ("TASK_EXECUTION_INVALID", message);
-    let compiled = TaskExecution::new(Arc::clone(&task), &request.input, Duration::from_secs(60))
-        .map_err(fail)?;
-    if !compiled.is_single_wasm_graph() {
+    let mut compiled =
+        TaskExecution::new(Arc::clone(&task), &request.input, Duration::from_secs(60))
+            .map_err(fail)?;
+    let grants = lower_cti_capability_grants(compiled.capability_slots())
+        .map_err(|message| ("TASK_CAPABILITY_INVALID", message))?;
+    if !compiled.is_supported_host_graph() {
         return Err((
             "TASK_NODE_UNSUPPORTED",
-            "CTI contains a graph requiring execution adapters not yet available".into(),
+            "CTI graph contains node kinds, capability classes, or bindings without an installed trusted adapter".into(),
         ));
     }
-    if !CompiledTaskGraph::has_no_capability_nodes(&task).map_err(fail)? {
-        return Err((
-            "TASK_CAPABILITY_UNSUPPORTED",
-            "CTI requires privileged capability nodes; Controller will not bypass authority".into(),
-        ));
-    }
-    let wasm = CompiledTaskGraph::embedded_wasm(&task)
-        .map_err(fail)?
-        .ok_or((
-            "TASK_CODE_UNAVAILABLE",
-            "CTI does not embed executable WASM".into(),
-        ))?;
-    let artifact_hash = hex::encode(container_ipc::cti_sha256(&wasm));
+    let has_wasm_nodes = compiled
+        .graph
+        .nodes
+        .values()
+        .any(|node| node.kind == container_ipc::CtiNodeKind::WasmBlock);
+    let (artifact_hash, wasm_artifact) =
+        match CompiledTaskGraph::embedded_wasm(&task).map_err(fail)? {
+            Some(wasm) => (hex::encode(container_ipc::cti_sha256(&wasm)), Some(wasm)),
+            None if !has_wasm_nodes => {
+                let image_bytes = task
+                    .image()
+                    .encode()
+                    .map_err(|error| ("TASK_IMAGE_INVALID", error.to_string()))?;
+                (hex::encode(container_ipc::cti_sha256(&image_bytes)), None)
+            }
+            None => {
+                return Err((
+                    "TASK_CODE_UNAVAILABLE",
+                    "CTI WASM nodes have no embedded executable artifact".into(),
+                ));
+            }
+        };
     let source_id = CompiledTaskGraph::root_source_id(&task).map_err(fail)?;
     let environment = match request.environment.as_str() {
         "general" => runtime.select_environment_profile(EnvironmentProfile::General),
@@ -738,11 +910,11 @@ fn submit_compiled_task(
     let exact_environment = environment.to_string();
     let generation = runtime.environment_generation(environment);
 
-    // Materialization is hash-checked, then bound only to the exact root
-    // compiled identity. The empty manifest provides no host authority.
-    runtime
-        .register_artifact(&artifact_hash, wasm)
-        .map_err(|e| ("TASK_CODE_INVALID", e))?;
+    if let Some(wasm) = wasm_artifact.as_deref() {
+        runtime
+            .register_artifact(&artifact_hash, wasm.to_vec())
+            .map_err(|e| ("TASK_CODE_INVALID", e))?;
+    }
     broker
         .register_artifact_binding(
             &request.runtime_image,
@@ -760,7 +932,7 @@ fn submit_compiled_task(
                 source_id: source_id.clone(),
                 capability_abi: CAPABILITY_ABI_VERSION,
                 environment: exact_environment.clone(),
-                grants: Vec::new(),
+                grants,
             },
             generation,
         )
@@ -790,25 +962,178 @@ fn submit_compiled_task(
         runtime_image: request.runtime_image.clone(),
         source_id,
         capability_abi: CAPABILITY_ABI_VERSION,
-        environment: exact_environment.clone(),
+        environment: exact_environment,
         generation,
     };
-    let execution_id = runtime
-        .submit_with_policy(
-            environment,
-            artifact_hash,
-            cost,
-            ResourceLimits::default(),
-            SandboxPolicy::default(),
-            Some(provenance),
-            0,
-            request.input.clone(),
-        )
-        .to_string();
-    active_task_pins()
+
+    let execution_id = format!(
+        "cti-{}-{:016x}",
+        std::process::id(),
+        NEXT_CTI_GRAPH_EXECUTION.fetch_add(1, Ordering::Relaxed)
+    );
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let state = Arc::new(CtiGraphExecution {
+        cancelled: Arc::clone(&cancelled),
+        result: Mutex::new(None),
+        started: Instant::now(),
+    });
+    graph_executions()
         .lock()
-        .expect("CTI execution pin table poisoned")
-        .insert(execution_id.clone(), (task, cost, request.input.len()));
+        .expect("CTI graph execution table poisoned")
+        .insert(execution_id.clone(), Arc::clone(&state));
+
+    let thread_execution_id = execution_id.clone();
+    let worker_execution_id = thread_execution_id.clone();
+    let graph_bindings = compiled.graph.bindings.clone();
+    let capability_slots = compiled.capability_slots().to_vec();
+    let thread_provenance = provenance.clone();
+    let spawn = thread::Builder::new()
+        .name(format!("rbe-cti-graph-{}", task.task_oid()))
+        .spawn(move || {
+            let started = Instant::now();
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                compiled.run_parallel(&cancelled, 4, |node, _image, input| {
+                    match node.kind {
+                        container_ipc::CtiNodeKind::WasmBlock => {
+                            let wasm_input = if node.dependencies.len() >= 2 {
+                                lower_cti_multi_input_for_wasm(input)?
+                            } else {
+                                input.to_vec()
+                            };
+                            let wasm_input_len = wasm_input.len();
+                            let inner_id = runtime
+                                .submit_with_policy(
+                                    environment,
+                                    artifact_hash.clone(),
+                                    cost,
+                                    ResourceLimits::default(),
+                                    SandboxPolicy::default(),
+                                    Some(provenance.clone()),
+                                    0,
+                                    wasm_input,
+                                )
+                                .to_string();
+                            active_task_pins()
+                                .lock()
+                                .expect("CTI execution pin table poisoned")
+                                .insert(inner_id.clone(), (Arc::clone(&task), cost, wasm_input_len));
+
+                            let dispatched_at = Instant::now();
+                            loop {
+                                if cancelled.load(Ordering::Acquire) {
+                                    runtime.cancel(&inner_id);
+                                }
+                                if let Some(outcome) =
+                                    runtime.wait_for_result(&inner_id, Duration::from_millis(10))
+                                {
+                                    if outcome.cancelled {
+                                        return Err(outcome
+                                            .error
+                                            .unwrap_or_else(|| "execution cancelled".into()));
+                                    }
+                                    if let Some(error) = outcome.error {
+                                        return Err(error);
+                                    }
+                                    return Ok(outcome.output);
+                                }
+                                if dispatched_at.elapsed() >= Duration::from_secs(60) {
+                                    runtime.cancel(&inner_id);
+                                    return Err(
+                                        "CTI WASM node exceeded its 60-second dispatch limit".into()
+                                    );
+                                }
+                            }
+                        }
+                        container_ipc::CtiNodeKind::CapabilityCall
+                        | container_ipc::CtiNodeKind::ServiceCall
+                        | container_ipc::CtiNodeKind::QuickDb
+                        | container_ipc::CtiNodeKind::Cleanup => {
+                            let binding = graph_bindings.get(&node.id).ok_or_else(|| {
+                                format!("CTI capability node {} has no binding", node.id)
+                            })?;
+                            let slot = capability_slots
+                                .get(binding.capability_slot as usize)
+                                .filter(|_| {
+                                    binding.capability_slot
+                                        != container_ipc::container_task_image::CTI_NO_SLOT
+                                })
+                                .ok_or_else(|| {
+                                    format!("CTI capability node {} has no capability slot", node.id)
+                                })?;
+                            let (kind, target) = compiled_capability_identity(slot);
+                            let payload = match node.kind {
+                                container_ipc::CtiNodeKind::QuickDb => {
+                                    if binding.cleanup_scope
+                                        == container_ipc::container_task_image::CTI_NO_CLEANUP_SCOPE
+                                    {
+                                        return Err(format!(
+                                            "CTI QuickDB node {} has no cleanup scope",
+                                            node.id
+                                        ));
+                                    }
+                                    let args: serde_json::Value =
+                                        serde_json::from_slice(input).map_err(|error| {
+                                            format!(
+                                                "CTI QuickDB node {} input is not a JSON argument array: {error}",
+                                                node.id
+                                            )
+                                        })?;
+                                    if !args.is_array() {
+                                        return Err(format!(
+                                            "CTI QuickDB node {} input must be a JSON argument array",
+                                            node.id
+                                        ));
+                                    }
+                                    serde_json::to_vec(&serde_json::json!({
+                                        "scope_id": binding.cleanup_scope,
+                                        "args": args,
+                                    }))
+                                    .map_err(|error| error.to_string())?
+                                }
+                                container_ipc::CtiNodeKind::Cleanup => {
+                                    serde_json::to_vec(&serde_json::json!({
+                                        "scope_id": binding.cleanup_scope,
+                                    }))
+                                    .map_err(|error| error.to_string())?
+                                }
+                                _ => input.to_vec(),
+                            };
+                            let call = WorkerCapabilityCall {
+                                call_id: NEXT_CTI_CAPABILITY_CALL.fetch_add(1, Ordering::Relaxed),
+                                kind,
+                                target,
+                                operation: slot.operation.clone(),
+                                payload,
+                            };
+                            environment_processes.dispatch_graph_capability(
+                                &thread_provenance,
+                                &worker_execution_id,
+                                call,
+                            )
+                        }
+                        other => Err(format!("unsupported CTI node kind {other:?}")),
+                    }
+                })
+            }))
+            .unwrap_or_else(|_| Err("CTI graph execution worker panicked".into()));
+            let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+            let mut result_slot = state.result.lock().expect("CTI graph result poisoned");
+            let outcome = CtiGraphOutcome {
+                output: result.as_ref().ok().cloned().unwrap_or_default(),
+                error: result.err(),
+                elapsed_ms,
+                cancelled: state.cancelled.load(Ordering::Acquire),
+            };
+            *result_slot = Some(outcome);
+        });
+    if let Err(error) = spawn {
+        graph_executions()
+            .lock()
+            .expect("CTI graph execution table poisoned")
+            .remove(&thread_execution_id);
+        return Err(("TASK_EXECUTION_START_FAILED", error.to_string()));
+    }
+
     Ok(execution_id)
 }
 
@@ -829,12 +1154,12 @@ fn task_load_error_code(error: &ContainerTaskLoadError) -> &'static str {
 fn handle_connection(
     mut stream: TcpStream,
     token: &str,
-    runtime: &Runtime,
+    runtime: Arc<Runtime>,
     accepting: &AtomicBool,
     capability_broker: &CapabilityBroker,
     task_loader: &ContainerTaskLoader,
     task_registry: &RuntimeImageTaskRegistry,
-    environment_processes: &environment_process::EnvironmentProcessSupervisor,
+    environment_processes: &Arc<environment_process::EnvironmentProcessSupervisor>,
 ) -> anyhow::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let request = decode_request(&read_frame(&mut reader)?)?;
@@ -1064,7 +1389,13 @@ fn handle_connection(
                     request.task_oid,
                 ) {
                     Ok(Some(task)) => {
-                        match submit_compiled_task(task, &request, runtime, capability_broker) {
+                        match submit_compiled_task(
+                            task,
+                            &request,
+                            Arc::clone(&runtime),
+                            capability_broker,
+                            Arc::clone(environment_processes),
+                        ) {
                             Ok(execution_id) => {
                                 emit_event("task_execution_accepted", &execution_id);
                                 Response::Accepted {
@@ -1193,42 +1524,89 @@ fn handle_connection(
             } else {
                 let timeout =
                     Duration::from_millis(request.timeout_ms.clamp(1, MAX_AWAIT_RESULT_MS));
-                match runtime.wait_for_result(&request.execution_id, timeout) {
-                    Some(outcome) if outcome.cancelled => Response::ExecutionFailed {
-                        request_id: request.request_id,
-                        execution_id: request.execution_id,
-                        code: "EXECUTION_CANCELLED".into(),
-                        message: outcome
-                            .error
-                            .unwrap_or_else(|| "execution was cancelled".into()),
-                        elapsed_ms: outcome.elapsed_ms,
-                    },
-                    Some(outcome) if outcome.error.is_some() => Response::ExecutionFailed {
-                        request_id: request.request_id,
-                        execution_id: request.execution_id,
-                        code: "EXECUTION_FAILED".into(),
-                        message: outcome.error.unwrap_or_else(|| "execution failed".into()),
-                        elapsed_ms: outcome.elapsed_ms,
-                    },
-                    Some(outcome) if outcome.output.len() > MAX_EXECUTION_OUTPUT_BYTES => {
-                        Response::ExecutionFailed {
+                if let Some(graph) = graph_execution(&request.execution_id) {
+                    match wait_for_graph_result(&graph, timeout) {
+                        Some(outcome) if outcome.cancelled => Response::ExecutionFailed {
                             request_id: request.request_id,
                             execution_id: request.execution_id,
-                            code: "EXECUTION_OUTPUT_TOO_LARGE".into(),
-                            message: "execution output exceeds the Container IPC limit".into(),
+                            code: "EXECUTION_CANCELLED".into(),
+                            message: outcome
+                                .error
+                                .unwrap_or_else(|| "execution was cancelled".into()),
                             elapsed_ms: outcome.elapsed_ms,
+                        },
+                        Some(outcome) if outcome.error.is_some() => Response::ExecutionFailed {
+                            request_id: request.request_id,
+                            execution_id: request.execution_id,
+                            code: "EXECUTION_FAILED".into(),
+                            message: outcome.error.unwrap_or_else(|| "execution failed".into()),
+                            elapsed_ms: outcome.elapsed_ms,
+                        },
+                        Some(outcome) if outcome.output.len() > MAX_EXECUTION_OUTPUT_BYTES => {
+                            Response::ExecutionFailed {
+                                request_id: request.request_id,
+                                execution_id: request.execution_id,
+                                code: "EXECUTION_OUTPUT_TOO_LARGE".into(),
+                                message: "execution output exceeds the Container IPC limit".into(),
+                                elapsed_ms: outcome.elapsed_ms,
+                            }
                         }
+                        Some(outcome) => Response::ExecutionFinished {
+                            request_id: request.request_id,
+                            execution_id: request.execution_id,
+                            output: outcome.output,
+                            elapsed_ms: outcome.elapsed_ms,
+                        },
+                        None => Response::ExecutionPending {
+                            request_id: request.request_id,
+                            execution_id: request.execution_id,
+                        },
                     }
-                    Some(outcome) => Response::ExecutionFinished {
-                        request_id: request.request_id,
-                        execution_id: request.execution_id,
-                        output: outcome.output,
-                        elapsed_ms: outcome.elapsed_ms,
-                    },
-                    None => Response::ExecutionPending {
-                        request_id: request.request_id,
-                        execution_id: request.execution_id,
-                    },
+                } else if request.execution_id.starts_with("cti-") {
+                    Response::Error {
+                        request_id: Some(request.request_id),
+                        code: "NOT_FOUND".into(),
+                        message: "CTI graph execution is unknown or its retained result expired"
+                            .into(),
+                    }
+                } else {
+                    match runtime.wait_for_result(&request.execution_id, timeout) {
+                        Some(outcome) if outcome.cancelled => Response::ExecutionFailed {
+                            request_id: request.request_id,
+                            execution_id: request.execution_id,
+                            code: "EXECUTION_CANCELLED".into(),
+                            message: outcome
+                                .error
+                                .unwrap_or_else(|| "execution was cancelled".into()),
+                            elapsed_ms: outcome.elapsed_ms,
+                        },
+                        Some(outcome) if outcome.error.is_some() => Response::ExecutionFailed {
+                            request_id: request.request_id,
+                            execution_id: request.execution_id,
+                            code: "EXECUTION_FAILED".into(),
+                            message: outcome.error.unwrap_or_else(|| "execution failed".into()),
+                            elapsed_ms: outcome.elapsed_ms,
+                        },
+                        Some(outcome) if outcome.output.len() > MAX_EXECUTION_OUTPUT_BYTES => {
+                            Response::ExecutionFailed {
+                                request_id: request.request_id,
+                                execution_id: request.execution_id,
+                                code: "EXECUTION_OUTPUT_TOO_LARGE".into(),
+                                message: "execution output exceeds the Container IPC limit".into(),
+                                elapsed_ms: outcome.elapsed_ms,
+                            }
+                        }
+                        Some(outcome) => Response::ExecutionFinished {
+                            request_id: request.request_id,
+                            execution_id: request.execution_id,
+                            output: outcome.output,
+                            elapsed_ms: outcome.elapsed_ms,
+                        },
+                        None => Response::ExecutionPending {
+                            request_id: request.request_id,
+                            execution_id: request.execution_id,
+                        },
+                    }
                 }
             }
         }
@@ -1283,6 +1661,21 @@ fn handle_connection(
                     code: "AUTH_FAILED".into(),
                     message: "container control authentication failed".into(),
                 }
+            } else if let Some(graph) = graph_execution(&request.execution_id) {
+                let result = graph.result.lock().expect("CTI graph result poisoned");
+                if result.is_none() {
+                    graph.cancelled.store(true, Ordering::Release);
+                    emit_event("task_graph_cancel", &request.execution_id);
+                    Response::Cancelled {
+                        request_id: request.request_id,
+                    }
+                } else {
+                    Response::Error {
+                        request_id: Some(request.request_id),
+                        code: "NOT_FOUND".into(),
+                        message: "execution has already completed".into(),
+                    }
+                }
             } else if runtime.cancel(&request.execution_id) {
                 emit_event("execution_cancel", &request.execution_id);
                 Response::Cancelled {
@@ -1307,7 +1700,7 @@ fn handle_connection(
                 Response::Inspection {
                     request_id: request.request_id,
                     body: inspection_body(
-                        runtime,
+                        &runtime,
                         request.execution_id,
                         accepting.load(Ordering::Acquire),
                         environment_processes,
@@ -1690,7 +2083,7 @@ fn value_after(args: &[String], flag: &str) -> Option<String> {
 mod execute_task_phase4_tests {
     use super::*;
     use container_controller::{ContainerTaskAssembler, ContainerTaskAssemblyInput};
-    use container_ipc::{CtiSection, CtiSectionKind, CTI_SECTION_REQUIRED};
+    use container_ipc::{CtiNodeKind, CtiSection, CtiSectionKind};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_root() -> PathBuf {
@@ -1701,14 +2094,155 @@ mod execute_task_phase4_tests {
         std::env::temp_dir().join(format!("rbe-execute-task-{}-{nonce}", std::process::id()))
     }
 
-    fn required_sections() -> Vec<CtiSection> {
-        CtiSectionKind::REQUIRED
+    fn current_target_id() -> u32 {
+        let abi = if cfg!(target_env = "msvc") {
+            "msvc"
+        } else if cfg!(target_env = "gnu") {
+            "gnu"
+        } else if cfg!(target_env = "musl") {
+            "musl"
+        } else if cfg!(target_env = "sgx") {
+            "sgx"
+        } else {
+            "native"
+        };
+        let label = format!(
+            "{}-{}-{}-{}{}",
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            abi,
+            std::mem::size_of::<usize>() * 8,
+            if cfg!(target_endian = "little") {
+                "le"
+            } else {
+                "be"
+            }
+        );
+        let digest = container_ipc::cti_sha256(label.as_bytes());
+        u32::from_be_bytes(
+            digest[..4]
+                .try_into()
+                .expect("SHA-256 prefix is four bytes"),
+        )
+    }
+
+    fn push_u16(out: &mut Vec<u8>, value: u16) {
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn push_u32(out: &mut Vec<u8>, value: u32) {
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn required_sections(
+        runtime_image: [u8; 32],
+        task_oid: u16,
+        semantic: [u8; 32],
+    ) -> Vec<CtiSection> {
+        let mut oid_table = Vec::new();
+        push_u16(&mut oid_table, 1);
+        push_u16(&mut oid_table, task_oid);
+        push_u16(&mut oid_table, 0);
+        push_u16(&mut oid_table, 0);
+
+        let mut graph = Vec::new();
+        push_u16(&mut graph, 1);
+        push_u16(&mut graph, 0);
+        push_u32(&mut graph, 0);
+        push_u32(&mut graph, 1);
+        push_u32(&mut graph, 0);
+        push_u16(&mut graph, CtiNodeKind::Return as u16);
+        push_u16(&mut graph, 0);
+        for _ in 0..4 {
+            push_u32(&mut graph, u32::MAX);
+        }
+
+        let mut slot_layout = Vec::new();
+        push_u16(&mut slot_layout, 1);
+        push_u16(&mut slot_layout, 0);
+        push_u32(
+            &mut slot_layout,
+            container_ipc::CTI_DEFAULT_ARENA_BYTES as u32,
+        );
+        push_u16(&mut slot_layout, container_ipc::CTI_MAX_SLOTS as u16);
+        push_u16(&mut slot_layout, 0);
+
+        let mut capabilities = Vec::new();
+        push_u16(&mut capabilities, 1);
+        push_u16(&mut capabilities, 0);
+
+        let mut code = Vec::new();
+        push_u16(&mut code, 1);
+        push_u16(&mut code, 1);
+        code.push(0);
+        code.extend_from_slice(&[0; 3]);
+        code.extend_from_slice(&[0; 32]);
+        push_u32(&mut code, 0);
+        code.push(0);
+        push_u32(&mut code, 0);
+
+        let mut resource_policy = Vec::new();
+        push_u16(&mut resource_policy, 1);
+        push_u16(&mut resource_policy, 0);
+        push_u32(
+            &mut resource_policy,
+            container_ipc::CTI_DEFAULT_ARENA_BYTES as u32,
+        );
+        push_u32(&mut resource_policy, 0);
+        resource_policy.extend_from_slice(&0u64.to_be_bytes());
+
+        let mut log_events = Vec::new();
+        push_u16(&mut log_events, container_ipc::CTI_LOG_ABI_VERSION);
+        push_u16(&mut log_events, 0);
+
+        let mut source_files = Vec::new();
+        push_u16(&mut source_files, 1);
+        push_u16(&mut source_files, 0);
+        push_u32(&mut source_files, 0);
+
+        let mut source_map = Vec::new();
+        push_u16(&mut source_map, 1);
+        push_u16(&mut source_map, 0);
+        push_u32(&mut source_map, 0);
+
+        let mut error_sites = Vec::new();
+        push_u16(&mut error_sites, 1);
+        push_u16(&mut error_sites, 0);
+        push_u32(&mut error_sites, 0);
+
+        let mut dependencies = Vec::new();
+        push_u16(&mut dependencies, 1);
+        push_u16(&mut dependencies, 0);
+        push_u32(&mut dependencies, 0);
+        push_u32(&mut dependencies, 0);
+
+        let mut checksums = Vec::new();
+        push_u16(&mut checksums, 1);
+        push_u16(
+            &mut checksums,
+            container_controller::CTI_COMPILER_ABI_VERSION,
+        );
+        checksums.extend_from_slice(&runtime_image);
+        checksums.extend_from_slice(&semantic);
+        checksums.extend_from_slice(&[0; 32]);
+
+        let sections = [
+            (CtiSectionKind::OidTable, oid_table),
+            (CtiSectionKind::Graph, graph),
+            (CtiSectionKind::SlotLayout, slot_layout),
+            (CtiSectionKind::Capabilities, capabilities),
+            (CtiSectionKind::Code, code),
+            (CtiSectionKind::ResourcePolicy, resource_policy),
+            (CtiSectionKind::LogEvents, log_events),
+            (CtiSectionKind::SourceFiles, source_files),
+            (CtiSectionKind::SourceMap, source_map),
+            (CtiSectionKind::ErrorSites, error_sites),
+            (CtiSectionKind::Dependencies, dependencies),
+            (CtiSectionKind::Checksums, checksums),
+        ];
+        sections
             .into_iter()
-            .map(|kind| CtiSection {
-                kind: kind.code(),
-                flags: CTI_SECTION_REQUIRED,
-                data: vec![kind.code() as u8],
-            })
+            .map(|(kind, data)| CtiSection::required(kind, data))
             .collect()
     }
 
@@ -1728,9 +2262,9 @@ mod execute_task_phase4_tests {
                     runtime_image_sha256: runtime_image,
                     task_semantic_sha256: [0xcd; 32],
                     entry_node: 0,
-                    target_id: 1,
+                    target_id: current_target_id(),
                     flags: 0,
-                    sections: required_sections(),
+                    sections: required_sections(runtime_image, task_oid, [0xcd; 32]),
                 },
             )
             .unwrap();
@@ -1745,5 +2279,116 @@ mod execute_task_phase4_tests {
         assert_eq!(resolved.runtime_image_sha256(), runtime_image);
         assert!(registry.lookup(&runtime_image, task_oid).is_some());
         let _ = fs::remove_dir_all(root);
+    }
+}
+
+#[cfg(test)]
+mod cti_graph_execution_tests {
+    use super::*;
+
+    #[test]
+    fn multi_input_wasm_adapter_preserves_source_ids_and_slot_types() {
+        let bundle = container_ipc::CtiMultiInput {
+            entries: vec![
+                container_ipc::CtiMultiInputEntry {
+                    source_node: 2,
+                    slot_type: container_ipc::SlotType::Utf8,
+                    bytes: b"hello".to_vec(),
+                },
+                container_ipc::CtiMultiInputEntry {
+                    source_node: 5,
+                    slot_type: container_ipc::SlotType::Object,
+                    bytes: br#"{"ready":true}"#.to_vec(),
+                },
+            ],
+        };
+        let encoded = bundle.encode().unwrap();
+        let lowered = lower_cti_multi_input_for_wasm(&encoded).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&lowered).unwrap();
+        assert_eq!(
+            value["cti_multi_input"],
+            container_ipc::CTI_MULTI_INPUT_VERSION
+        );
+        assert_eq!(value["sources"][0]["source_node"], 2);
+        assert_eq!(value["sources"][0]["slot_type"], "utf8");
+        assert_eq!(value["sources"][0]["value"], "hello");
+        assert_eq!(value["sources"][1]["source_node"], 5);
+        assert_eq!(value["sources"][1]["slot_type"], "object");
+        assert_eq!(value["sources"][1]["value"]["ready"], true);
+    }
+
+    #[test]
+    fn cti_capability_slots_lower_to_exact_grouped_controller_grants() {
+        let slots = vec![
+            CompiledCapabilitySlot {
+                slot: 0,
+                kind: CompiledCapabilityKind::Service,
+                owner: "auth".into(),
+                operation: "login".into(),
+                sources: vec!["service:gateway".into()],
+            },
+            CompiledCapabilitySlot {
+                slot: 1,
+                kind: CompiledCapabilityKind::Service,
+                owner: "auth".into(),
+                operation: "logout".into(),
+                sources: vec!["service:gateway".into()],
+            },
+            CompiledCapabilitySlot {
+                slot: 2,
+                kind: CompiledCapabilityKind::Storage,
+                owner: "users".into(),
+                operation: "read".into(),
+                sources: vec!["service:gateway".into()],
+            },
+        ];
+        let grants = lower_cti_capability_grants(&slots).unwrap();
+        assert_eq!(grants.len(), 2);
+        let service = grants
+            .iter()
+            .find(|grant| grant.kind == CapabilityKind::Service)
+            .unwrap();
+        assert_eq!(service.target, "service:auth");
+        assert_eq!(service.operations, vec!["login", "logout"]);
+        let storage = grants
+            .iter()
+            .find(|grant| grant.kind == CapabilityKind::Storage)
+            .unwrap();
+        assert_eq!(storage.target, "storage:users");
+        assert_eq!(storage.operations, vec!["read"]);
+    }
+
+    #[test]
+    fn graph_result_wait_handles_pending_and_completed_states() {
+        let execution = CtiGraphExecution {
+            cancelled: Arc::new(AtomicBool::new(false)),
+            result: Mutex::new(None),
+            started: Instant::now(),
+        };
+        assert!(wait_for_graph_result(&execution, Duration::from_millis(1)).is_none());
+
+        let expected = CtiGraphOutcome {
+            output: b"done".to_vec(),
+            error: None,
+            elapsed_ms: 7,
+            cancelled: false,
+        };
+        *execution.result.lock().unwrap() = Some(expected.clone());
+        assert_eq!(
+            wait_for_graph_result(&execution, Duration::from_millis(1)),
+            Some(expected)
+        );
+    }
+
+    #[test]
+    fn graph_cancellation_flag_is_shared_with_worker_state() {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let execution = CtiGraphExecution {
+            cancelled: Arc::clone(&cancelled),
+            result: Mutex::new(None),
+            started: Instant::now(),
+        };
+        execution.cancelled.store(true, Ordering::Release);
+        assert!(cancelled.load(Ordering::Acquire));
     }
 }

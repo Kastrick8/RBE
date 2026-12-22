@@ -363,14 +363,90 @@ async fn dispatch_request(
             "invalid logical service operation",
         );
     }
-    let args: Vec<Value> = match serde_json::from_slice(&request.payload) {
-        Ok(args) => args,
-        Err(_) => {
+    let quick_db_operation = match service_quick_db_operation(&request.operation) {
+        Ok(operation) => operation,
+        Err(()) => {
             return error(
-                "CAPABILITY_SERVICE_ARGS_INVALID",
-                "service capability payload must be a JSON argument array",
+                "CAPABILITY_HOST_INVALID_OPERATION",
+                "Service QuickDB operation must be quickdb- followed by a valid operation name",
             )
         }
+    };
+    let oid_operation = match service_oid_operation(&request.operation) {
+        Ok(operation) => operation,
+        Err(()) => {
+            return error(
+                "CAPABILITY_HOST_INVALID_OPERATION",
+                "native Service OID operation must be oid- followed by a valid REL OID",
+            )
+        }
+    };
+    let cleanup_scope_operation = request.operation == "cleanup";
+    let (quick_db_scope, cleanup_scope, args) = if quick_db_operation.is_some() {
+        let envelope: Value = match serde_json::from_slice(&request.payload) {
+            Ok(envelope) => envelope,
+            Err(_) => {
+                return error(
+                    "CAPABILITY_SERVICE_ARGS_INVALID",
+                    "QuickDB capability payload must contain scope_id and args",
+                )
+            }
+        };
+        let scope_id = envelope
+            .get("scope_id")
+            .and_then(Value::as_u64)
+            .and_then(|scope| u32::try_from(scope).ok())
+            .filter(|scope| *scope != u32::MAX);
+        let Some(scope_id) = scope_id else {
+            return error(
+                "CAPABILITY_HOST_INVALID_SCOPE",
+                "QuickDB capability requires a valid cleanup scope ID",
+            );
+        };
+        let Some(args) = envelope.get("args").and_then(Value::as_array) else {
+            return error(
+                "CAPABILITY_SERVICE_ARGS_INVALID",
+                "QuickDB capability args must be a JSON array",
+            );
+        };
+        (Some(scope_id), None, args.clone())
+    } else if cleanup_scope_operation {
+        let envelope: Value = match serde_json::from_slice(&request.payload) {
+            Ok(envelope) => envelope,
+            Err(_) => {
+                return error(
+                    "CAPABILITY_HOST_INVALID_SCOPE",
+                    "cleanup capability payload must contain scope_id",
+                )
+            }
+        };
+        let scope_id = envelope
+            .get("scope_id")
+            .and_then(Value::as_u64)
+            .and_then(|scope| u32::try_from(scope).ok())
+            .filter(|scope| *scope != u32::MAX);
+        let Some(scope_id) = scope_id else {
+            return error(
+                "CAPABILITY_HOST_INVALID_SCOPE",
+                "cleanup capability requires a valid cleanup scope ID",
+            );
+        };
+        (None, Some(scope_id), Vec::new())
+    } else {
+        let args = if oid_operation.is_some() && request.payload.is_empty() {
+            Vec::new()
+        } else {
+            match serde_json::from_slice(&request.payload) {
+                Ok(args) => args,
+                Err(_) => {
+                    return error(
+                        "CAPABILITY_SERVICE_ARGS_INVALID",
+                        "service capability payload must be a JSON argument array",
+                    )
+                }
+            }
+        };
+        (None, None, args)
     };
     let manager = match services.read().await.clone() {
         Some(manager) => manager,
@@ -382,7 +458,26 @@ async fn dispatch_request(
         }
     };
 
-    let value = match manager.call(service_name, &request.operation, args).await {
+    let service_call = if let Some(scope_id) = cleanup_scope {
+        manager
+            .cleanup_scope(service_name, &request.execution_id, scope_id)
+            .await
+    } else if let (Some(scope_id), Some(operation)) = (quick_db_scope, quick_db_operation) {
+        manager
+            .quick_db_call(
+                service_name,
+                &request.execution_id,
+                scope_id,
+                operation,
+                args,
+            )
+            .await
+    } else if let Some(oid) = oid_operation {
+        manager.call_oid(service_name, oid, args).await
+    } else {
+        manager.call(service_name, &request.operation, args).await
+    };
+    let value = match service_call {
         Ok(value) => value,
         Err(call_error) => {
             tracing::warn!(
@@ -427,6 +522,27 @@ async fn dispatch_request(
         call_id: request.call_id,
         payload,
     }
+}
+
+fn service_quick_db_operation(operation: &str) -> Result<Option<&str>, ()> {
+    let Some(value) = operation.strip_prefix("quickdb-") else {
+        return Ok(None);
+    };
+    if value.is_empty() || !valid_logical_name(value, MAX_CAPABILITY_TARGET_BYTES) {
+        return Err(());
+    }
+    Ok(Some(value))
+}
+
+fn service_oid_operation(operation: &str) -> Result<Option<u16>, ()> {
+    let Some(value) = operation.strip_prefix("oid-") else {
+        return Ok(None);
+    };
+    let oid = value.parse::<u16>().map_err(|_| ())?;
+    if !(30_458..=u16::MAX).contains(&oid) {
+        return Err(());
+    }
+    Ok(Some(oid))
 }
 
 fn valid_runtime_image(value: &str) -> bool {
@@ -575,6 +691,27 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn service_capability_quickdb_operation_is_explicit_and_nonempty() {
+        assert_eq!(service_quick_db_operation("quickdb-add"), Ok(Some("add")));
+        assert_eq!(
+            service_quick_db_operation("quickdb-stats"),
+            Ok(Some("stats"))
+        );
+        assert_eq!(service_quick_db_operation("quickdb-"), Err(()));
+        assert_eq!(service_quick_db_operation("login"), Ok(None));
+    }
+
+    #[test]
+    fn service_capability_oid_operation_is_strictly_bounded() {
+        assert_eq!(service_oid_operation("oid-30458"), Ok(Some(30_458)));
+        assert_eq!(service_oid_operation("oid-65535"), Ok(Some(u16::MAX)));
+        assert_eq!(service_oid_operation("oid-30457"), Err(()));
+        assert_eq!(service_oid_operation("oid-65536"), Err(()));
+        assert_eq!(service_oid_operation("oid-not-an-oid"), Err(()));
+        assert_eq!(service_oid_operation("login"), Ok(None));
+    }
+
     use super::*;
 
     #[test]

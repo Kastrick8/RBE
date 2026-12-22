@@ -848,6 +848,24 @@ pub enum ServiceRequest {
         function: String,
         args: Vec<Value>,
     },
+    /// Invoke a verified public native Service export through its stable REL OID.
+    CallOid {
+        token: String,
+        oid: u16,
+        args: Vec<Value>,
+    },
+    QuickDb {
+        token: String,
+        execution_id: String,
+        scope_id: u32,
+        operation: String,
+        args: Vec<Value>,
+    },
+    CleanupScope {
+        token: String,
+        execution_id: String,
+        scope_id: u32,
+    },
     Event {
         token: String,
         event: Value,
@@ -878,6 +896,9 @@ impl ServiceRequest {
         match self {
             Self::Health { token }
             | Self::Call { token, .. }
+            | Self::CallOid { token, .. }
+            | Self::QuickDb { token, .. }
+            | Self::CleanupScope { token, .. }
             | Self::Event { token, .. }
             | Self::MemoryGet { token, .. }
             | Self::MemorySet { token, .. }
@@ -937,6 +958,49 @@ impl ServiceLifecycle {
 
 pub trait ServiceExecutor: Send + Sync {
     fn call<'a>(&'a self, function: &'a str, args: Vec<Value>) -> ServiceExecutionFuture<'a>;
+
+    /// OID dispatch is opt-in. Interpreted executors remain fail-closed unless
+    /// they have an authoritative OID-to-export mapping of their own.
+    fn call_oid<'a>(&'a self, oid: u16, _args: Vec<Value>) -> ServiceExecutionFuture<'a> {
+        Box::pin(async move {
+            Err(ServiceExecutionError::new(
+                "SVC4101",
+                format!("native Service OID dispatch is unavailable for OID {oid}"),
+            ))
+        })
+    }
+
+    /// Dispatch an explicitly brokered QuickDB operation inside the owning
+    /// Service process. The default is fail-closed for executors without a
+    /// Service-local QuickDB instance.
+    fn quick_db_call<'a>(
+        &'a self,
+        _execution_id: &'a str,
+        _scope_id: u32,
+        operation: &'a str,
+        _args: Vec<Value>,
+    ) -> ServiceExecutionFuture<'a> {
+        Box::pin(async move {
+            Err(ServiceExecutionError::new(
+                "SVC4214",
+                format!("Service-local QuickDB operation {operation:?} is unavailable"),
+            ))
+        })
+    }
+
+    /// Release resources created by a CTI cleanup scope in this Service.
+    fn cleanup_scope<'a>(
+        &'a self,
+        _execution_id: &'a str,
+        scope_id: u32,
+    ) -> ServiceExecutionFuture<'a> {
+        Box::pin(async move {
+            Err(ServiceExecutionError::new(
+                "SVC4215",
+                format!("Service cleanup scope {scope_id} is unavailable"),
+            ))
+        })
+    }
 
     fn lifecycle<'a>(
         &'a self,
@@ -1216,6 +1280,33 @@ async fn dispatch(
             )
         }
         ServiceRequest::Call { function, args, .. } => match executor.call(&function, args).await {
+            Ok(value) => ok(value),
+            Err(error) => execution_error_response(error, false),
+        },
+        ServiceRequest::CallOid { oid, args, .. } => match executor.call_oid(oid, args).await {
+            Ok(value) => ok(value),
+            Err(error) => execution_error_response(error, false),
+        },
+        ServiceRequest::QuickDb {
+            execution_id,
+            scope_id,
+            operation,
+            args,
+            ..
+        } => {
+            match executor
+                .quick_db_call(&execution_id, scope_id, &operation, args)
+                .await
+            {
+                Ok(value) => ok(value),
+                Err(error) => execution_error_response(error, false),
+            }
+        }
+        ServiceRequest::CleanupScope {
+            execution_id,
+            scope_id,
+            ..
+        } => match executor.cleanup_scope(&execution_id, scope_id).await {
             Ok(value) => ok(value),
             Err(error) => execution_error_response(error, false),
         },
@@ -1539,6 +1630,21 @@ pub fn pause_for_interactive_exit() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn service_call_oid_request_round_trips_without_a_symbolic_name() {
+        let request = ServiceRequest::CallOid {
+            token: "a".repeat(64),
+            oid: 30_458,
+            args: Vec::new(),
+        };
+        let encoded = serde_json::to_vec(&request).unwrap();
+        let decoded: ServiceRequest = serde_json::from_slice(&encoded).unwrap();
+        assert!(matches!(
+            decoded,
+            ServiceRequest::CallOid { oid: 30_458, args, .. } if args.is_empty()
+        ));
+    }
+
     #[test]
     fn malformed_ipc_classifier_identifies_http_probes() {
         assert_eq!(

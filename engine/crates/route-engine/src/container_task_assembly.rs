@@ -17,7 +17,8 @@ use container_controller::{
     CTI_COMPILER_ABI_VERSION,
 };
 use container_ipc::container_task_image::{
-    cti_sha256, CtiSection, CtiSectionKind, CTI_DEFAULT_ARENA_BYTES, CTI_MAX_SLOTS,
+    cti_sha256, CtiSection, CtiSectionKind, CTI_DEFAULT_ARENA_BYTES, CTI_GRAPH_ABI_VERSION,
+    CTI_MAX_SLOTS,
 };
 use sha2::{Digest, Sha256};
 
@@ -453,9 +454,12 @@ fn lower_sections(
             CtiSectionKind::OidTable,
             encode_oid_table(task_oid, &required_oids)?,
         ),
-        CtiSection::required(CtiSectionKind::Graph, encode_graph(task)?),
+        CtiSection::required(CtiSectionKind::Graph, encode_graph(task, oid_bindings)?),
         CtiSection::required(CtiSectionKind::SlotLayout, encode_slot_layout()),
-        CtiSection::required(CtiSectionKind::Capabilities, encode_capabilities(task)?),
+        CtiSection::required(
+            CtiSectionKind::Capabilities,
+            encode_capabilities(task, oid_bindings)?,
+        ),
         CtiSection::required(CtiSectionKind::Code, encode_code(task, image)?),
         CtiSection::required(CtiSectionKind::ResourcePolicy, encode_resource_policy()),
         CtiSection::required(CtiSectionKind::LogEvents, encode_log_events(task)?),
@@ -495,7 +499,10 @@ fn encode_oid_table(
     Ok(out)
 }
 
-fn encode_graph(task: &ContainerTaskPlan) -> Result<Vec<u8>, ContainerTaskAssemblyError> {
+fn encode_graph(
+    task: &ContainerTaskPlan,
+    oid_bindings: &BTreeMap<String, u16>,
+) -> Result<Vec<u8>, ContainerTaskAssemblyError> {
     let mut nodes = task.graph.nodes.clone();
     nodes.sort_by_key(|node| node.id);
     if nodes.windows(2).any(|pair| pair[0].id == pair[1].id) {
@@ -513,7 +520,10 @@ fn encode_graph(task: &ContainerTaskPlan) -> Result<Vec<u8>, ContainerTaskAssemb
 
     let valid = nodes.iter().map(|node| node.id).collect::<BTreeSet<_>>();
     let mut out = Vec::new();
-    push_u16(&mut out, CTI_SECTION_PAYLOAD_VERSION);
+    // GRAPH ABI v2 adds an explicit binding record to every node. Older
+    // GRAPH v1 images remain readable by Controller, but the compiler now
+    // emits v2 so execution never infers code/slot ownership from node order.
+    push_u16(&mut out, CTI_GRAPH_ABI_VERSION);
     push_u16(&mut out, 0);
     push_u32(&mut out, task.graph.entry_node);
     push_u32(
@@ -562,6 +572,49 @@ fn encode_graph(task: &ContainerTaskPlan) -> Result<Vec<u8>, ContainerTaskAssemb
         for dependency in node.dependencies {
             push_u32(&mut out, dependency);
         }
+        match node.binding {
+            Some(mut binding) => {
+                if let Some(symbol) = node.entry_oid_symbol.as_deref() {
+                    if node.kind != engine_core::CtiNodeKind::ServiceCall
+                        || !task.required_oid_symbols.contains(symbol)
+                    {
+                        return Err(ContainerTaskAssemblyError::InvalidTask(format!(
+                            "Task {:?} node {} has an invalid symbolic Service OID binding {:?}",
+                            task.canonical_id, node.id, symbol
+                        )));
+                    }
+                    binding.entry_oid = oid_bindings.get(symbol).copied().ok_or_else(|| {
+                        ContainerTaskAssemblyError::InvalidTask(format!(
+                            "Task {:?} node {} references unbound Service OID symbol {:?}",
+                            task.canonical_id, node.id, symbol
+                        ))
+                    })?;
+                }
+                out.push(1);
+                out.push(0);
+                push_u16(&mut out, binding.artifact_index);
+                push_u16(&mut out, binding.entry_oid);
+                push_u16(&mut out, binding.capability_slot);
+                push_u16(&mut out, binding.input_slot);
+                push_u16(&mut out, binding.output_slot);
+                push_u16(&mut out, 0);
+                push_u32(&mut out, binding.cleanup_scope);
+            }
+            None => {
+                if node.entry_oid_symbol.is_some() {
+                    return Err(ContainerTaskAssemblyError::InvalidTask(format!(
+                        "Task {:?} node {} has a Service OID symbol without a binding",
+                        task.canonical_id, node.id
+                    )));
+                }
+                out.push(0);
+                out.push(0);
+                for _ in 0..6 {
+                    push_u16(&mut out, 0);
+                }
+                push_u32(&mut out, 0);
+            }
+        }
     }
     Ok(out)
 }
@@ -576,7 +629,10 @@ fn encode_slot_layout() -> Vec<u8> {
     out
 }
 
-fn encode_capabilities(task: &ContainerTaskPlan) -> Result<Vec<u8>, ContainerTaskAssemblyError> {
+fn encode_capabilities(
+    task: &ContainerTaskPlan,
+    oid_bindings: &BTreeMap<String, u16>,
+) -> Result<Vec<u8>, ContainerTaskAssemblyError> {
     let mut slots = task.capability_slots.clone();
     slots.sort_by_key(|slot| slot.slot);
     if slots.windows(2).any(|pair| pair[0].slot == pair[1].slot) {
@@ -616,7 +672,31 @@ fn encode_capabilities(task: &ContainerTaskPlan) -> Result<Vec<u8>, ContainerTas
             RuntimeCapabilityRequirement::Service { service, operation } => {
                 push_u16(&mut out, 4);
                 push_string(&mut out, service)?;
-                push_string(&mut out, operation)?;
+                let resolved_operation = if let Some(symbol) = operation.strip_prefix("oid-symbol:")
+                {
+                    if slot.node_kind != engine_core::CtiNodeKind::ServiceCall {
+                        return Err(ContainerTaskAssemblyError::InvalidTask(format!(
+                            "Task {:?} uses a Service OID operation on a non-ServiceCall slot",
+                            task.canonical_id
+                        )));
+                    }
+                    let oid = oid_bindings.get(symbol).copied().ok_or_else(|| {
+                        ContainerTaskAssemblyError::InvalidTask(format!(
+                            "Task {:?} has no reconciled OID for Service export {:?}",
+                            task.canonical_id, symbol
+                        ))
+                    })?;
+                    if !(30_458..=u16::MAX).contains(&oid) {
+                        return Err(ContainerTaskAssemblyError::InvalidTask(format!(
+                            "Task {:?} Service export OID {oid} is outside the REL range",
+                            task.canonical_id
+                        )));
+                    }
+                    format!("oid-{oid}")
+                } else {
+                    operation.clone()
+                };
+                push_string(&mut out, &resolved_operation)?;
             }
         }
         push_u16(
@@ -983,11 +1063,115 @@ class Route { get(req) { return response.json(package_registry.npmMetadata("mail
         )
         .expect("evaluator module calls must not require nonexistent native records");
         assert_eq!(report.artifacts.len(), 1);
+        let encoded = std::fs::read(&report.artifacts[0].path).unwrap();
+        let image = container_ipc::ContainerTaskImage::decode(&encoded).unwrap();
+        let graph = image
+            .sections
+            .iter()
+            .find(|section| section.kind == CtiSectionKind::Graph.code())
+            .unwrap();
+        assert_eq!(u16::from_be_bytes([graph.data[0], graph.data[1]]), 2);
+        // GRAPH v2 binds its root WASM node to artifact 0 and Slots 0 -> 1.
+        assert_eq!(graph.data[36], 1);
+        assert_eq!(u16::from_be_bytes([graph.data[38], graph.data[39]]), 0);
+        assert_eq!(u16::from_be_bytes([graph.data[44], graph.data[45]]), 0);
+        assert_eq!(u16::from_be_bytes([graph.data[46], graph.data[47]]), 1);
         assert!(compiled.container_tasks.all_oids_bound());
         assert!(!cache
             .index()
             .rel_bindings
             .contains_key("module_package_registry_npmMetadata"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn service_export_graph_serializes_the_reconciled_service_oid() {
+        let mut compiled = crate::relc_linked_image::compile_runtime_image_with_linked_rel(
+            "server Main {}",
+            vec![crate::relc::PhysicalRelSource::new(
+                crate::source_registry::RelSourceKind::Service,
+                "ready",
+                "service/ready.service",
+                ":service[name = ready]\nexport function check() { return true; }",
+            )],
+            &serde_json::json!({}),
+        )
+        .unwrap();
+        assert!(compiled.native_services.native_services.contains("ready"));
+
+        let root = std::env::temp_dir().join(format!(
+            "rbe-task-service-oid-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut cache = OidCache::open_or_rebuild(&root).unwrap();
+        let expected_oid = cache
+            .index_mut()
+            .assign_rel_binding("service_ready_check")
+            .unwrap();
+        let report = assemble_container_task_cache(
+            &root,
+            &compiled.image,
+            &mut compiled.container_tasks,
+            &mut cache,
+            &BTreeSet::new(),
+        )
+        .expect("a linked Service export must lower to a bound ServiceCall node");
+        assert_eq!(report.artifacts.len(), 1);
+
+        let encoded = std::fs::read(&report.artifacts[0].path).unwrap();
+        let image = container_ipc::ContainerTaskImage::decode(&encoded).unwrap();
+        let graph = image
+            .sections
+            .iter()
+            .find(|section| section.kind == CtiSectionKind::Graph.code())
+            .unwrap();
+        assert_eq!(u16::from_be_bytes([graph.data[0], graph.data[1]]), 2);
+        assert_eq!(
+            u16::from_be_bytes([graph.data[16], graph.data[17]]),
+            engine_core::CtiNodeKind::ServiceCall as u16
+        );
+        assert_eq!(u16::from_be_bytes([graph.data[40], graph.data[41]]), 0);
+        assert_eq!(u16::from_be_bytes([graph.data[42], graph.data[43]]), 0);
+
+        let capabilities = image
+            .sections
+            .iter()
+            .find(|section| section.kind == CtiSectionKind::Capabilities.code())
+            .unwrap();
+        assert_eq!(
+            u16::from_be_bytes([capabilities.data[2], capabilities.data[3]]),
+            1
+        );
+        assert_eq!(
+            u16::from_be_bytes([capabilities.data[4], capabilities.data[5]]),
+            0
+        );
+        assert_eq!(
+            u16::from_be_bytes([capabilities.data[6], capabilities.data[7]]),
+            engine_core::CtiNodeKind::ServiceCall as u16
+        );
+        assert_eq!(
+            u16::from_be_bytes([capabilities.data[8], capabilities.data[9]]),
+            4
+        );
+        let mut cursor = 10;
+        let owner_length =
+            u32::from_be_bytes(capabilities.data[cursor..cursor + 4].try_into().unwrap()) as usize;
+        cursor += 4;
+        let owner = std::str::from_utf8(&capabilities.data[cursor..cursor + owner_length]).unwrap();
+        cursor += owner_length;
+        let operation_length =
+            u32::from_be_bytes(capabilities.data[cursor..cursor + 4].try_into().unwrap()) as usize;
+        cursor += 4;
+        let operation =
+            std::str::from_utf8(&capabilities.data[cursor..cursor + operation_length]).unwrap();
+        assert_eq!(owner, "ready");
+        assert_eq!(operation, format!("oid-{expected_oid}"));
+        assert!(compiled.container_tasks.all_oids_bound());
         std::fs::remove_dir_all(root).unwrap();
     }
 

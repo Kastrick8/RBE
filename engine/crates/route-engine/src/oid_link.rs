@@ -708,6 +708,28 @@ mod tests {
     }
 
     #[test]
+    fn changed_package_artifact_reassigns_unpinned_export_oids() {
+        let first = reconcile_package_oids(
+            &BTreeMap::new(),
+            &[package("1.0.0", 'a', &["receive", "send"])],
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let old_send = first["mail"].bindings["lib_mail_send"];
+        let second = reconcile_package_oids(
+            &first,
+            &[package("2.0.0", 'b', &["send"])],
+            &BTreeSet::new(),
+        )
+        .unwrap();
+
+        let new_send = second["mail"].bindings["lib_mail_send"];
+        assert_ne!(new_send, old_send);
+        assert_eq!(new_send, 20_086);
+        assert!(!second["mail"].owned_oids.contains(&old_send));
+    }
+
+    #[test]
     fn compatible_pinned_package_oid_is_retained() {
         let first = reconcile_package_oids(
             &BTreeMap::new(),

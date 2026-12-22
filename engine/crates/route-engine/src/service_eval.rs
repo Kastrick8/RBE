@@ -4,8 +4,8 @@
 //! files. Host-only capabilities (`memory` and `quickDB`) are injected
 //! explicitly instead of becoming ambient powers of the language runtime.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use serde_json::Value as JsonValue;
 use service_controller::{
@@ -20,6 +20,20 @@ use crate::module_eval::{
 use crate::module_runtime::ModuleProgram;
 use crate::runtime_env::RuntimeEnv;
 
+#[derive(Default)]
+struct QuickDbScope {
+    namespace: u64,
+    names: BTreeSet<String>,
+}
+
+#[derive(Default)]
+struct QuickDbScopeRegistry {
+    next_namespace: u64,
+    scopes: BTreeMap<(String, u32), QuickDbScope>,
+}
+
+type SharedQuickDbScopes = Arc<Mutex<QuickDbScopeRegistry>>;
+
 #[path = "quickdb.rs"]
 mod quickdb;
 use quickdb::{FilterConfig, FilterKind, FilterStats, QuickDb, QuickDbError};
@@ -30,6 +44,7 @@ struct ServiceHostCapabilities {
     quick_db: QuickDb,
     quick_db_classes: HashSet<String>,
     quick_db_init_errors: Vec<(String, String)>,
+    quick_db_scopes: SharedQuickDbScopes,
     runtime_env: Option<Arc<RuntimeEnv>>,
 }
 
@@ -65,6 +80,7 @@ impl ServiceHostCapabilities {
             quick_db,
             quick_db_classes,
             quick_db_init_errors,
+            quick_db_scopes: Arc::new(Mutex::new(QuickDbScopeRegistry::default())),
             runtime_env,
         }
     }
@@ -178,14 +194,109 @@ impl ServiceHostCapabilities {
         Ok(strings)
     }
 
+    fn call_quick_db_scoped(
+        &self,
+        execution_id: &str,
+        scope_id: u32,
+        function: &str,
+        args: &[Value],
+    ) -> Result<Value, ModuleEvalError> {
+        let mut scoped_args = args.to_vec();
+        if let Some(Value::String(name)) = args.first() {
+            let key = (execution_id.to_string(), scope_id);
+            // Keep ownership registration atomic with the QuickDB operation.
+            // Cleanup cannot pass this lock between create() and name tracking.
+            let mut registry = self
+                .quick_db_scopes
+                .lock()
+                .map_err(|_| eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned"))?;
+            let namespace = if let Some(scope) = registry.scopes.get(&key) {
+                scope.namespace
+            } else {
+                let namespace = registry.next_namespace;
+                registry.next_namespace =
+                    registry.next_namespace.checked_add(1).ok_or_else(|| {
+                        eval_error("SVC4215", "QuickDB cleanup namespace space exhausted")
+                    })?;
+                registry.scopes.insert(
+                    key.clone(),
+                    QuickDbScope {
+                        namespace,
+                        names: BTreeSet::new(),
+                    },
+                );
+                namespace
+            };
+            let internal_name = format!("__cti_internal_{namespace}_{name}");
+            scoped_args[0] = Value::String(internal_name.clone());
+            let value = self.call_quick_db(None, function, &scoped_args, true)?;
+            if matches!(function, "create" | "load" | "rebuild") {
+                if let Some(scope) = registry.scopes.get_mut(&key) {
+                    scope.names.insert(internal_name);
+                }
+            }
+            return Ok(value);
+        }
+        self.call_quick_db(None, function, &scoped_args, true)
+    }
+
+    fn cleanup_scope(&self, execution_id: &str, scope_id: u32) -> Result<(), ModuleEvalError> {
+        let mut registry = self
+            .quick_db_scopes
+            .lock()
+            .map_err(|_| eval_error("SVC4215", "QuickDB cleanup-scope lock is poisoned"))?;
+        let key = (execution_id.to_string(), scope_id);
+        let Some(scope) = registry.scopes.get(&key) else {
+            return Ok(());
+        };
+        // Retain ownership metadata if dropping any filter fails so cleanup can
+        // be retried instead of permanently losing the remaining filter names.
+        for name in &scope.names {
+            self.quick_db.drop_filter(name).map_err(quick_db_error)?;
+        }
+        registry.scopes.remove(&key);
+        Ok(())
+    }
+
     fn call_quick_db(
         &self,
         scope: Option<&str>,
         function: &str,
         args: &[Value],
+        allow_internal_names: bool,
     ) -> Result<Value, ModuleEvalError> {
         const MODULE: &str = "quickDB";
         self.ensure_initialized()?;
+        if !allow_internal_names {
+            if scope.is_some_and(|scope| scope.starts_with("__cti_internal_")) {
+                return Err(eval_error(
+                    "SVC4215",
+                    "QuickDB class names using the reserved CTI namespace are unavailable to Service code",
+                ));
+            }
+            let class_bound = scope.is_some_and(|scope| self.quick_db_classes.contains(scope));
+            let explicit_name = match function {
+                "create" | "drop" | "dropFilter" | "drop_filter" => true,
+                "len" => false,
+                "add" | "addMany" | "add_many" | "load" | "rebuild" | "mightContain"
+                | "might_contain" | "mightHave" | "might_have" | "definitelyMissing"
+                | "definitely_missing" | "missing" | "remove" | "removeKnown" | "remove_known" => {
+                    !class_bound || args.len() == 2
+                }
+                "seal" | "isReady" | "is_ready" | "clear" | "stats" => {
+                    !class_bound || args.len() == 1
+                }
+                _ => false,
+            };
+            if explicit_name
+                && matches!(args.first(), Some(Value::String(name)) if name.starts_with("__cti_internal_"))
+            {
+                return Err(eval_error(
+                    "SVC4215",
+                    "QuickDB filter names using the reserved CTI namespace are unavailable to Service code",
+                ));
+            }
+        }
         match function {
             "create" => {
                 expect_arity(MODULE, function, args, 2)?;
@@ -344,7 +455,7 @@ impl HostCapabilityCaller for ServiceHostCapabilities {
         Box::pin(async move {
             let value = match module {
                 "memory" => self.call_memory(function, &args)?,
-                "quickDB" => self.call_quick_db(scope.as_deref(), function, &args)?,
+                "quickDB" => self.call_quick_db(scope.as_deref(), function, &args, false)?,
                 "ENV" => {
                     let env = self.runtime_env.as_ref().ok_or_else(|| {
                         eval_error(
@@ -477,6 +588,43 @@ impl ServiceExecutor for ServiceProgramExecutor {
                 .await
                 .map_err(service_error)?;
             value_to_json(value).map_err(service_error)
+        })
+    }
+
+    fn quick_db_call<'a>(
+        &'a self,
+        execution_id: &'a str,
+        scope_id: u32,
+        operation: &'a str,
+        args: Vec<JsonValue>,
+    ) -> ServiceExecutionFuture<'a> {
+        Box::pin(async move {
+            self.host_capabilities
+                .ensure_initialized()
+                .map_err(service_error)?;
+            let args = args
+                .into_iter()
+                .map(json_to_value)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(service_error)?;
+            let value = self
+                .host_capabilities
+                .call_quick_db_scoped(execution_id, scope_id, operation, &args)
+                .map_err(service_error)?;
+            value_to_json(value).map_err(service_error)
+        })
+    }
+
+    fn cleanup_scope<'a>(
+        &'a self,
+        execution_id: &'a str,
+        scope_id: u32,
+    ) -> ServiceExecutionFuture<'a> {
+        Box::pin(async move {
+            self.host_capabilities
+                .cleanup_scope(execution_id, scope_id)
+                .map_err(service_error)?;
+            Ok(JsonValue::Bool(true))
         })
     }
 
@@ -894,6 +1042,106 @@ mod tests {
         let ready = block_on_ready(ServiceExecutor::call(&executor, "ready", vec![]))
             .expect("quickDB ready check failed");
         assert_eq!(ready, serde_json::json!(true));
+    }
+
+    #[test]
+    fn quick_db_internal_scope_namespace_is_reserved_from_service_code() {
+        let source = r#"
+            :import[quickDB]
+            :service[name = service-local-index]
+            export function reserve() {
+                return quickDB.create("__cti_internal_0_users", { capacity: 1000 });
+            }
+        "#;
+        let program = crate::parse_service_source(source).expect("service parse failed");
+        let executor = ServiceProgramExecutor::new(
+            program,
+            modules_for_test("quick-db-reserved"),
+            ServiceMemory::default(),
+        );
+        let error = block_on_ready(ServiceExecutor::call(&executor, "reserve", vec![]))
+            .expect_err("Service code must not be able to address CTI-owned filters");
+        assert_eq!(error.code, "SVC4215");
+    }
+
+    #[test]
+    fn quick_db_ipc_adapter_uses_the_owning_service_instance() {
+        let source = r#"
+            :import[quickDB]
+            :service[name = service-local-index]
+        "#;
+        let program = crate::parse_service_source(source).expect("service parse failed");
+        let executor = ServiceProgramExecutor::new(
+            program,
+            modules_for_test("quick-db-ipc"),
+            ServiceMemory::default(),
+        );
+        let call = |execution_id: &str, operation: &str, args: Vec<JsonValue>| {
+            block_on_ready(ServiceExecutor::quick_db_call(
+                &executor,
+                execution_id,
+                1,
+                operation,
+                args,
+            ))
+        };
+        let create = |execution_id: &str, value: &str| {
+            call(
+                execution_id,
+                "create",
+                vec![
+                    serde_json::json!("users"),
+                    serde_json::json!({ "capacity": 1000 }),
+                ],
+            )
+            .and_then(|_| {
+                call(
+                    execution_id,
+                    "add",
+                    vec![serde_json::json!("users"), serde_json::json!(value)],
+                )
+            })
+            .and_then(|_| call(execution_id, "seal", vec![serde_json::json!("users")]))
+        };
+
+        create("graph-run-1", "kate").expect("first QuickDB scope setup failed");
+        create("graph_run_1", "other").expect("second QuickDB scope setup failed");
+        let first_result = call(
+            "graph-run-1",
+            "mightContain",
+            vec![serde_json::json!("users"), serde_json::json!("kate")],
+        )
+        .expect("first Service-local QuickDB lookup failed");
+        let second_result = call(
+            "graph_run_1",
+            "mightContain",
+            vec![serde_json::json!("users"), serde_json::json!("other")],
+        )
+        .expect("second Service-local QuickDB lookup failed");
+        assert_eq!(first_result, serde_json::json!(true));
+        assert_eq!(second_result, serde_json::json!(true));
+
+        block_on_ready(ServiceExecutor::cleanup_scope(&executor, "graph-run-1", 1))
+            .expect("first QuickDB cleanup scope failed");
+        block_on_ready(ServiceExecutor::cleanup_scope(&executor, "graph-run-1", 1))
+            .expect("repeating QuickDB cleanup should be idempotent");
+        assert!(call(
+            "graph-run-1",
+            "mightContain",
+            vec![serde_json::json!("users"), serde_json::json!("kate")],
+        )
+        .is_err());
+        assert_eq!(
+            call(
+                "graph_run_1",
+                "mightContain",
+                vec![serde_json::json!("users"), serde_json::json!("other")],
+            )
+            .expect("second execution must survive first scope cleanup"),
+            serde_json::json!(true)
+        );
+        block_on_ready(ServiceExecutor::cleanup_scope(&executor, "graph_run_1", 1))
+            .expect("second QuickDB cleanup scope failed");
     }
 
     #[test]
